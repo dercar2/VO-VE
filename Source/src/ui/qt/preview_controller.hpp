@@ -154,6 +154,7 @@ class PreviewController final : public QObject {
     [[nodiscard]] const QString &selectedName() const noexcept {
         return selectedName_;
     }
+    [[nodiscard]] std::optional<std::uint64_t> selectedFileSize() const;
     [[nodiscard]] const QString &selectedColorSummary() const noexcept {
         return selectedColorSummary_;
     }
@@ -186,6 +187,7 @@ class PreviewController final : public QObject {
     [[nodiscard]] bool request_preview(const QModelIndex &index, std::uint16_t edge,
                                        preview::ThumbnailPriority priority);
     void update_selected_preview(const QModelIndex &index);
+    void update_selected_color_summary(const QModelIndex &index, bool current);
     void handle_selected_page_reply(PreviewReply reply);
     void update_page_navigation(std::uint32_t page_index, std::uint32_t page_count);
     void update_document_password_action(preview::helper_protocol::ResponseStatus status);

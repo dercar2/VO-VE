@@ -60,8 +60,8 @@ struct DragStatusMessage {
 //   changes, using TrashController's summary. Keep update_catalog_tools in Catalog,
 //   not in a forwarding update_status. Catalog clears messages explicitly with
 //   setOperationMessage({}) at the original navigation/refresh clear points.
-// - Selection publishes selection_status_text(); Preview publishes selectedName()
-//   and selectedColorSummary(). No formatting callback into MainWindow is needed.
+// - Selection publishes selection_status_text(); Preview publishes the current name,
+//   size and color summary. No formatting callback into MainWindow is needed.
 // - FileCommands status_changed -> setOperationMessage; activity_changed ->
 //   setOperationActivity({mutation_in_flight(), recovery_pending(), journal_blocked()}).
 //   Recovery is the old OR of directory/trash/file/delete/batch recovery flags.
@@ -81,13 +81,14 @@ struct DragStatusMessage {
 //   Backend operation/recovery state and catalog/action gating stay in their owners.
 class StatusPresenter final : public QObject {
   public:
-    explicit StatusPresenter(QLabel &status, OperationNotice *notice = nullptr,
+    explicit StatusPresenter(QLabel &status, QLabel &file_details, OperationNotice *notice = nullptr,
                              QObject *parent = nullptr);
     ~StatusPresenter() override;
 
     void setCatalogSnapshot(CatalogStatusSnapshot snapshot);
     void setSelectionSummary(QString summary);
-    void setSelectedFile(QString name, QString color_summary = {});
+    void setSelectedFile(QString name, std::optional<std::uint64_t> size = std::nullopt,
+                         QString color_summary = {});
     void setOperationMessage(QString message);
     void setOperationActivity(OperationStatusActivity activity);
     void setDragStatus(std::optional<DragStatusMessage> message);
@@ -112,9 +113,11 @@ class StatusPresenter final : public QObject {
     void advancePulse();
     void applyColor();
     [[nodiscard]] QString catalogText() const;
-    [[nodiscard]] QString withSelectionAndOperation(QString text, bool include_color) const;
+    [[nodiscard]] QString withSelectionAndOperation(QString text) const;
+    void renderFileDetails();
 
     QPointer<QLabel> status_;
+    QPointer<QLabel> fileDetails_;
     QPointer<OperationNotice> notice_;
     CatalogStatusSnapshot catalog_;
     OperationStatusActivity activity_;
@@ -123,6 +126,7 @@ class StatusPresenter final : public QObject {
     QString dragStatus_;
     std::optional<DragStatusMessage> dragMessage_;
     QString selectedName_;
+    std::optional<std::uint64_t> selectedSize_;
     QString selectedColorSummary_;
     QColor muted_{QStringLiteral("#5DA9B5")};
     QColor operationAccent_{QStringLiteral("#F5A623")};

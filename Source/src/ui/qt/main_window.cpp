@@ -75,7 +75,7 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
     delegate_ = std::make_unique<DirectoryItemDelegate>();
     w.listView->setModel(&catalog_->model());
     w.listView->setItemDelegate(delegate_.get());
-    status_ = std::make_unique<StatusPresenter>(*w.status, new OperationNotice(this));
+    status_ = std::make_unique<StatusPresenter>(*w.status, *w.fileDetails, new OperationNotice(this));
     preview_ = std::make_unique<PreviewController>(nullptr, std::move(preview_helper_override));
     preview_->attachViews({this, &catalog_->model(), w.listView, w.previewCanvas, w.previewName,
         w.previewModified, w.previewFormat, w.previewSupport, w.pageNavigation,
@@ -89,6 +89,7 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
         },
         .status_changed = [this] {
             if (status_ && preview_) status_->setSelectedFile(preview_->selectedName(),
+                                                             preview_->selectedFileSize(),
                                                              preview_->selectedColorSummary());
         },
     });

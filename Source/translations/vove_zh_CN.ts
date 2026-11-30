@@ -703,6 +703,14 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>混合</translation>
     </message>
     <message>
+        <source>No document profile</source>
+        <translation>未指定文档颜色配置文件</translation>
+    </message>
+    <message>
+        <source>Document profile unavailable</source>
+        <translation>无法确定文档颜色配置文件</translation>
+    </message>
+    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="713"/>
         <location filename="../src/ui/qt/main_window.cpp" line="5415"/>
         <source>A file with this name already exists</source>

@@ -76,6 +76,7 @@ struct ViewerWidgets {
     QLabel *previewFormat{};
     QLabel *previewSupport{};
     QLabel *status{};
+    QLabel *fileDetails{};
     NavigationButton *backButton{};
     NavigationButton *forwardButton{};
     NavigationButton *historyButton{};

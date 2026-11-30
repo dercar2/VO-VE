@@ -19,7 +19,7 @@ inline constexpr std::uint32_t kPsdCompositeHandlerVersion = 2;
 inline constexpr std::string_view kRawEmbeddedPreviewHandlerId = "raster.raw.embedded-preview";
 inline constexpr std::uint32_t kRawEmbeddedPreviewHandlerVersion = 1;
 inline constexpr std::string_view kMuPdfThumbnailHandlerId = "document.mupdf.pdf";
-inline constexpr std::uint32_t kMuPdfThumbnailHandlerVersion = 1;
+inline constexpr std::uint32_t kMuPdfThumbnailHandlerVersion = 2;
 inline constexpr std::string_view kPostScriptPreviewHandlerId = "document.postscript.preview";
 inline constexpr std::uint32_t kPostScriptPreviewHandlerVersion = 2;
 inline constexpr std::string_view kCdrEmbeddedPreviewHandlerId = "document.cdr.embedded-preview";
@@ -68,6 +68,7 @@ enum class ThumbnailPipelineStatus : std::uint8_t {
     memory_limit,
     processing_timed_out,
     worker_start_failed,
+    file_in_use,
 };
 
 enum class PreviewFreshness : std::uint8_t {

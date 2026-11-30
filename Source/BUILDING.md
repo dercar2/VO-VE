@@ -1,7 +1,7 @@
 # Building VO-VE
 
-Generated from clean tracked WORK at commit 4167126ea2cefbecca11b6fe1f6e8dd6e57b699c.
-Build label: UNIFIED-RECOVERY-20261127
+Generated from clean tracked WORK at commit 0ba5b2bc717f77b3a3042cc90969f45b691e7a1b.
+Build label: SWATCH-SMB-20261130
 In the public tag archive, this snapshot is the Source/ directory beside Site/.
 See PUBLIC-DISTRIBUTION.md (added during release assembly) for pinned supplement URLs
 and SHA-256 digests. LICENSE, THIRD_PARTY_NOTES.md and dependency notices accompany the source.

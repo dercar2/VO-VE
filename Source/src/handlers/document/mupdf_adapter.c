@@ -53,16 +53,110 @@ enum vove_color_space_bits {
     VOVE_COLOR_SEPARATION = 1U << 4U,
 };
 
+enum { VOVE_PDF_AUDIT_MAX_NAMES = 8 };
+
+struct vove_audit_name {
+    char label[sizeof(((struct vove_mupdf_result *)0)->color_profile)];
+    unsigned char digest[16];
+    int is_icc;
+};
+
 struct vove_color_audit_device {
     fz_device super;
     unsigned int color_spaces;
-    int conflicting_profiles;
-    char profile[97];
+    fz_colorspace *document_profile;
+    unsigned char document_digest[16];
+    size_t name_count;
+    int omitted_names;
+    struct vove_audit_name names[VOVE_PDF_AUDIT_MAX_NAMES];
 };
+
+static void copy_profile_label(char *out, size_t capacity, const char *name) {
+    size_t written = 0;
+    size_t remaining = strlen(name);
+    // MuPDF wraps the embedded ICC description as ICCBased(model,description).
+    if (strncmp(name, "ICCBased(", 9) == 0 && name[remaining - 1U] == ')') {
+        const char *separator = strchr(name + 9, ',');
+        if (separator != NULL && separator[1] != ')') {
+            remaining -= (size_t)(separator + 1 - name) + 1U;
+            name = separator + 1;
+        }
+    }
+    while (remaining != 0) {
+        int rune;
+        char bytes[FZ_UTFMAX];
+        const size_t consumed = (size_t)fz_chartorunen(&rune, name, remaining);
+        if (rune < 32 || (rune >= 127 && rune <= 159) || (rune >= 0x202A && rune <= 0x202E) ||
+            (rune >= 0x2066 && rune <= 0x2069))
+            rune = ' ';
+        const size_t length = (size_t)fz_runetochar(bytes, rune);
+        if (length >= capacity - written)
+            break;
+        memcpy(out + written, bytes, length);
+        written += length;
+        name += consumed;
+        remaining -= consumed;
+    }
+    out[written] = '\0';
+}
+
+static void audit_name(struct vove_color_audit_device *audit, const char *name,
+                       const unsigned char *digest) {
+    char label[sizeof(audit->names[0].label)];
+    if (name == NULL || name[0] == '\0')
+        return;
+    if (digest != NULL) {
+        for (size_t index = 0; index < audit->name_count; ++index) {
+            if (audit->names[index].is_icc &&
+                memcmp(audit->names[index].digest, digest, sizeof(audit->names[index].digest)) == 0)
+                return;
+        }
+    }
+    copy_profile_label(label, sizeof(label), name);
+    for (size_t index = 0; index < audit->name_count; ++index) {
+        if (strcmp(audit->names[index].label, label) == 0)
+            return;
+    }
+    if (audit->name_count == VOVE_PDF_AUDIT_MAX_NAMES) {
+        audit->omitted_names = 1;
+        return;
+    }
+    struct vove_audit_name *entry = &audit->names[audit->name_count++];
+    copy_text(entry->label, sizeof(entry->label), label);
+    if (digest != NULL) {
+        entry->is_icc = 1;
+        memcpy(entry->digest, digest, sizeof(entry->digest));
+    }
+}
+
+static void format_profile_label(char *out, size_t capacity, const char *document_name,
+                                 const struct vove_color_audit_device *audit) {
+    int omitted = audit->omitted_names;
+    int added = 0;
+    const int has_children = audit->name_count != 0;
+    const size_t suffix_space = sizeof(" (...)") - 1U;
+    copy_profile_label(out, has_children ? capacity - suffix_space : capacity, document_name);
+    size_t length = strlen(out);
+    for (size_t index = 0; index < audit->name_count; ++index) {
+        const char *name = audit->names[index].label;
+        const size_t name_length = strlen(name);
+        const size_t tail = index + 1U < audit->name_count || omitted ? sizeof(", ...)") : sizeof(")");
+        if (length + 2U + name_length + tail > capacity) {
+            omitted = 1;
+            continue;
+        }
+        length += (size_t)snprintf(out + length, capacity - length, "%s%s", added ? ", " : " (", name);
+        added = 1;
+    }
+    if (omitted)
+        copy_text(out + length, capacity - length, added ? ", ...)" : " (...)");
+    else if (added)
+        copy_text(out + length, capacity - length, ")");
+}
 
 static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *space) {
     struct vove_color_audit_device *audit = (struct vove_color_audit_device *)device;
-    const char *profile = NULL;
+    space = fz_base_colorspace(ctx, space);
     if (space == NULL)
         return;
     switch (fz_colorspace_type(ctx, space)) {
@@ -81,7 +175,7 @@ static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *
         break;
     case FZ_COLORSPACE_SEPARATION:
         audit->color_spaces |= VOVE_COLOR_SEPARATION;
-        profile = fz_colorspace_name(ctx, space);
+        audit_name(audit, fz_colorspace_name(ctx, space), NULL);
         break;
     case FZ_COLORSPACE_NONE:
     case FZ_COLORSPACE_INDEXED:
@@ -89,14 +183,12 @@ static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *
     }
     if (fz_colorspace_is_icc(ctx, space) && !fz_colorspace_is_device(ctx, space)) {
         const char *icc_name = fz_colorspace_name(ctx, space);
-        if (icc_name != NULL && strcmp(icc_name, "Lab") != 0)
-            profile = icc_name;
-    }
-    if (profile != NULL && profile[0] != '\0') {
-        if (audit->profile[0] == '\0')
-            copy_text(audit->profile, sizeof(audit->profile), profile);
-        else if (strcmp(audit->profile, profile) != 0)
-            audit->conflicting_profiles = 1;
+        if (icc_name == NULL || strcmp(icc_name, "CalRGB") == 0 || strcmp(icc_name, "CalGray") == 0)
+            return;
+        unsigned char digest[16];
+        fz_colorspace_digest(ctx, space, digest);
+        if (audit->document_profile == NULL || memcmp(audit->document_digest, digest, sizeof(digest)) != 0)
+            audit_name(audit, icc_name, digest);
     }
 }
 
@@ -389,7 +481,13 @@ void vove_mupdf_render_pdf(FILE *source, const struct vove_mupdf_request *reques
                     request->page_index >= (uint32_t)page_count)
                     fz_throw(ctx, FZ_ERROR_LIMIT, "document page count is outside limits");
                 page = fz_load_page(ctx, document, (int)request->page_index);
+                output_intent = fz_document_output_intent(ctx, document);
                 audit = new_color_audit_device(ctx);
+                if (fz_colorspace_is_icc(ctx, output_intent) &&
+                    !fz_colorspace_is_device(ctx, output_intent)) {
+                    audit->document_profile = output_intent;
+                    fz_colorspace_digest(ctx, output_intent, audit->document_digest);
+                }
                 fz_run_page(ctx, page, &audit->super, fz_identity, NULL);
                 fz_close_device(ctx, &audit->super);
                 bounds = fz_bound_page(ctx, page);
@@ -433,19 +531,15 @@ void vove_mupdf_render_pdf(FILE *source, const struct vove_mupdf_request *reques
                     }
                 }
 
-                output_intent = fz_document_output_intent(ctx, document);
-                result->color_model = audited_color_model(audit->color_spaces);
-                if (result->color_model == VOVE_MUPDF_COLOR_UNKNOWN)
-                    result->color_model = color_model(ctx, output_intent);
-                if (output_intent != NULL) {
-                    copy_text(result->color_profile, sizeof(result->color_profile),
-                              fz_colorspace_name(ctx, output_intent));
-                } else if (audit->conflicting_profiles) {
-                    copy_text(result->color_profile, sizeof(result->color_profile),
-                              "Multiple profiles");
-                } else {
-                    copy_text(result->color_profile, sizeof(result->color_profile), audit->profile);
-                }
+                result->color_model = audit->document_profile != NULL
+                                          ? color_model(ctx, audit->document_profile)
+                                          : audited_color_model(audit->color_spaces);
+                const char *document_name = audit->document_profile != NULL
+                                                ? fz_colorspace_name(ctx, audit->document_profile)
+                                                : "No document profile";
+                format_profile_label(result->color_profile, sizeof(result->color_profile),
+                                     document_name != NULL && document_name[0] != '\0'
+                                         ? document_name : "ICC profile", audit);
                 result->status = VOVE_MUPDF_SUCCESS;
                 result->width = (uint32_t)width;
                 result->height = (uint32_t)height;

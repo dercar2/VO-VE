@@ -61,6 +61,8 @@ QString preview_status_text(const preview::helper_protocol::ResponseStatus statu
     case Status::authentication_failed:
     case Status::permission_denied:
         return QCoreApplication::translate("MainWindow", "Cannot access the file");
+    case Status::file_in_use:
+        return QCoreApplication::translate("OperationNotice", "File is in use by another application");
     case Status::too_large:
         return QCoreApplication::translate("MainWindow", "Preview exceeds image processing limits");
     case Status::pdf_input_too_large:
@@ -118,11 +120,20 @@ QString localized_color_model(QString model) {
     return model;
 }
 
-QString color_summary(QString model, const QString &profile) {
+QString color_summary(QString model, QString profile,
+                      const preview::helper_protocol::PreviewProvenance provenance) {
+    if (provenance == preview::helper_protocol::PreviewProvenance::embedded_preview) {
+        return QCoreApplication::translate("MainWindow", "Document profile unavailable");
+    }
     if (model == QStringLiteral("CMYK") &&
         profile == QLatin1StringView(color::kUnprofiledCmykApproximation)) {
         return QCoreApplication::translate("MainWindow",
                                            "CMYK without profile · approximate colors");
+    }
+    const auto no_profile = QStringLiteral("No document profile");
+    if (profile == no_profile || profile.startsWith(no_profile + QStringLiteral(" ("))) {
+        profile.replace(0, no_profile.size(),
+                        QCoreApplication::translate("MainWindow", "No document profile"));
     }
     model = localized_color_model(std::move(model));
     if (profile.isEmpty()) {
@@ -212,7 +223,7 @@ void PreviewController::attachViews(PreviewViews views, PreviewCallbacks callbac
         if (first_frame) {
             update_page_navigation(0, 1);
             update_preview_support_label(true);
-            selectedColorSummary_ = QStringLiteral("RGB");
+            if (selectedColorSummary_.isEmpty()) selectedColorSummary_ = QStringLiteral("RGB");
             notifyStatus();
         }
     };
@@ -456,6 +467,7 @@ void PreviewController::restoreCatalogState(PreviewCatalogState state) {
     selectedEntryId_ = 0;
     views_.canvas->setPixmap({});
     views_.canvas->setText(QCoreApplication::translate("MainWindow", "Select a file"));
+    notifyStatus();
 }
 
 void PreviewController::pauseReaders() {
@@ -553,12 +565,12 @@ void PreviewController::retranslate() {
             "MainWindow", "Folder\n\nA mosaic will appear after thumbnails are connected"));
         update_preview_support_label(false);
     } else {
-        selectedColorSummary_ =
-            color_summary(current.data(DirectoryListModel::SourceColorModelRole).toString(),
-                          current.data(DirectoryListModel::SourceColorProfileRole).toString());
         if (selectedPageIndex_ == 0) {
             update_selected_preview(current);
         } else {
+            update_selected_color_summary(current, selectedPreview_ &&
+                same_source(*selectedPreview_, *entry) && selectedPreview_->page_index == selectedPageIndex_);
+            notifyStatus();
             const auto ready = !views_.canvas->pixmap().isNull();
             update_preview_support_label(ready);
             if (!ready) {
@@ -1020,6 +1032,13 @@ void PreviewController::handle_folder_mosaic(FolderMosaicReply reply) {
     }
 }
 
+std::optional<std::uint64_t> PreviewController::selectedFileSize() const {
+    if (selectedEntryId_ == 0) return std::nullopt;
+    const auto *entry = views_.model->entry_for_id(selectedEntryId_);
+    if (!entry || entry->kind != core::EntryKind::file) return std::nullopt;
+    return entry->size_bytes;
+}
+
 void PreviewController::selectedEntryChanged(const QModelIndex &index) {
     resetSelectedPreview();
     const auto *entry = views_.model->entry_at(index);
@@ -1086,14 +1105,17 @@ void PreviewController::update_selected_preview(const QModelIndex &index) {
     if (entry == nullptr || entry->id != selectedEntryId_) {
         return;
     }
+    const auto current = selectedPreview_ && same_source(*selectedPreview_, *entry) &&
+                         selectedPreview_->page_index == selectedPageIndex_;
+    update_selected_color_summary(index, current);
     if (selectedAnimationKey_ == animation_source_key(*entry) &&
         !selectedAnimationImage_.isNull()) {
         views_.canvas->set_animation_frame(selectedAnimationImage_, selectedAnimationKey_);
         update_page_navigation(0, 1);
+        if (selectedColorSummary_.isEmpty()) selectedColorSummary_ = QStringLiteral("RGB");
+        notifyStatus();
         return;
     }
-    const auto current = selectedPreview_ && same_source(*selectedPreview_, *entry) &&
-                         selectedPreview_->page_index == selectedPageIndex_;
     const auto image = current ? selectedPreview_->image : QImage{};
     views_.canvas->setProperty("previewSourceSize", image.size());
     views_.canvas->setProperty("previewRequestedEdge",
@@ -1138,13 +1160,29 @@ void PreviewController::update_selected_preview(const QModelIndex &index) {
         : selectedPageCount_ != 0                    ? selectedPageCount_
                                   : index.data(DirectoryListModel::PageCountRole).toUInt();
     update_page_navigation(selectedPageIndex_, page_count);
+    notifyStatus();
+}
+
+void PreviewController::update_selected_color_summary(const QModelIndex &index, const bool current) {
+    using Status = preview::helper_protocol::ResponseStatus;
+    const auto status = current ? QVariant(static_cast<int>(selectedPreview_->status))
+                                : index.data(DirectoryListModel::PreviewStatusRole);
+    const auto result = static_cast<Status>(status.toInt());
+    if ((!current && selectedPageIndex_ != 0) || !status.isValid() ||
+        (result != Status::success_cached && result != Status::success_offline_cached &&
+         result != Status::success_decoded)) {
+        selectedColorSummary_.clear();
+        return;
+    }
     const auto model = current ? selectedPreview_->source_color_model
                                : index.data(DirectoryListModel::SourceColorModelRole).toString();
     const auto profile = current
                              ? selectedPreview_->source_color_profile
                              : index.data(DirectoryListModel::SourceColorProfileRole).toString();
-    selectedColorSummary_ = color_summary(model, profile);
-    notifyStatus();
+    const auto provenance = current ? selectedPreview_->provenance
+        : static_cast<preview::helper_protocol::PreviewProvenance>(
+              index.data(DirectoryListModel::PreviewProvenanceRole).toInt());
+    selectedColorSummary_ = color_summary(model, profile, provenance);
 }
 
 void PreviewController::update_preview_support_label(const bool preview_ready) {
@@ -1447,7 +1485,6 @@ void PreviewController::handle_selected_page_reply(PreviewReply reply) {
     if ((reply.status == Status::success_cached || reply.status == Status::success_offline_cached ||
          reply.status == Status::success_decoded) &&
         !reply.image.isNull()) {
-        selectedColorSummary_ = color_summary(reply.source_color_model, reply.source_color_profile);
         views_.password->hide();
         if (reply.status != Status::success_offline_cached) {
             strictRevalidatedPreviews_.insert(

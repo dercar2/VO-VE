@@ -1,7 +1,7 @@
-# VO-VE 1.0.6 Distribution
+# VO-VE 1.0.7 Distribution
 
-Application source commit: 4167126ea2cefbecca11b6fe1f6e8dd6e57b699c.
-Build label: UNIFIED-RECOVERY-20261127.
+Application source commit: 0ba5b2bc717f77b3a3042cc90969f45b691e7a1b.
+Build label: SWATCH-SMB-20261130.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

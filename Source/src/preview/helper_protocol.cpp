@@ -163,6 +163,7 @@ struct HelloFields {
     case ResponseStatus::cancelled:
     case ResponseStatus::queue_busy:
     case ResponseStatus::source_unavailable:
+    case ResponseStatus::file_in_use:
     case ResponseStatus::color_profile_required:
     case ResponseStatus::password_required:
     case ResponseStatus::document_password_incorrect:

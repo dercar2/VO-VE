@@ -63,6 +63,26 @@ bool is_trash_favorite(const QListWidgetItem *item) {
     return item && item->data(favoriteKindRole).toInt() == trashFavoriteKind;
 }
 
+class FileDetailsLabel final : public QLabel {
+  public:
+    explicit FileDetailsLabel(QWidget *parent) : QLabel(parent) {
+        setObjectName(QStringLiteral("fileDetailsStatus"));
+        setTextFormat(Qt::PlainText);
+        setAlignment(Qt::AlignRight | Qt::AlignVCenter | Qt::AlignAbsolute);
+    }
+
+    QSize minimumSizeHint() const override { return {0, QLabel::minimumSizeHint().height()}; }
+
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        const auto area = contentsRect();
+        QPainter painter(this);
+        painter.setPen(palette().color(foregroundRole()));
+        painter.drawText(area, static_cast<int>(alignment()) | Qt::TextSingleLine,
+                         fontMetrics().elidedText(text(), Qt::ElideRight, area.width()));
+    }
+};
+
 struct ThemeColors {
     QString window;
     QString base;
@@ -448,6 +468,7 @@ void WindowShell::build_ui() {
     widgets_.reportIssueAction->setObjectName(QStringLiteral("reportIssueAction"));
     widgets_.mainMenu->addSeparator();
     auto *theme_row = new QWidget(widgets_.mainMenu);
+    theme_row->setLayoutDirection(Qt::LeftToRight);
     auto *theme_layout = new QHBoxLayout(theme_row);
     theme_layout->setContentsMargins(8, 3, 8, 3);
     theme_layout->setSpacing(8);
@@ -456,8 +477,10 @@ void WindowShell::build_ui() {
     widgets_.themeLabel->setIndent(18);
     widgets_.themeButtons = new QButtonGroup(theme_row);
     theme_layout->addWidget(widgets_.themeLabel);
-    theme_layout->addWidget(create_theme_switch(widgets_.themeButtons, theme_row));
     theme_layout->addStretch();
+    theme_layout->addWidget(create_theme_switch(widgets_.themeButtons, theme_row));
+    connect(widgets_.mainMenu, &QMenu::aboutToShow, widgets_.themeLabel,
+            [menu = widgets_.mainMenu, label = widgets_.themeLabel] { label->setFont(menu->font()); });
     auto *theme_action = new QWidgetAction(widgets_.mainMenu);
     theme_action->setObjectName(QStringLiteral("themeRowAction"));
     theme_action->setDefaultWidget(theme_row);
@@ -839,8 +862,12 @@ void WindowShell::build_ui() {
     widgets_.status->setObjectName(QStringLiteral("catalogStatus"));
     widgets_.status->setMinimumWidth(240);
     widgets_.status->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    window_.statusBar()->setSizeGripEnabled(false);
-    window_.statusBar()->addWidget(widgets_.status, 1);
+    widgets_.fileDetails = new FileDetailsLabel(&window_);
+    auto *footer = window_.statusBar();
+    footer->setLayoutDirection(Qt::LeftToRight);
+    footer->setSizeGripEnabled(false);
+    footer->addWidget(widgets_.status, 1);
+    footer->addPermanentWidget(widgets_.fileDetails);
 
     window_.setCentralWidget(central);
 }
@@ -882,7 +909,6 @@ void WindowShell::retranslate() {
     widgets_.previewFormat->setFont(preview_name_font);
     auto status_font = base_font;
     status_font.setPointSizeF(base_font.pointSizeF() * 0.9);
-    widgets_.status->setFont(status_font);
     widgets_.previewModified->setFont(status_font);
     widgets_.previewCanvas->set_indicator_font(widgets_.previewModified->font());
     widgets_.previewModified->refresh();

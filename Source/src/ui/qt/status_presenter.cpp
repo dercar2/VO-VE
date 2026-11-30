@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 namespace vove::ui {
@@ -46,8 +47,10 @@ QString format_drag_status(const DragStatusMessage &message) {
 
 } // namespace
 
-StatusPresenter::StatusPresenter(QLabel &status, OperationNotice *notice, QObject *parent)
-    : QObject(parent), status_(&status), notice_(notice), operationStatusPulseTimer_(this) {
+StatusPresenter::StatusPresenter(QLabel &status, QLabel &file_details, OperationNotice *notice,
+                                 QObject *parent)
+    : QObject(parent), status_(&status), fileDetails_(&file_details), notice_(notice),
+      operationStatusPulseTimer_(this) {
     operationStatusPulseTimer_.setInterval(80);
     operationStatusPulseTimer_.setTimerType(Qt::CoarseTimer);
     connect(&operationStatusPulseTimer_, &QTimer::timeout, this, &StatusPresenter::advancePulse);
@@ -67,8 +70,10 @@ void StatusPresenter::setSelectionSummary(QString summary) {
     render();
 }
 
-void StatusPresenter::setSelectedFile(QString name, QString color_summary) {
+void StatusPresenter::setSelectedFile(QString name, const std::optional<std::uint64_t> size,
+                                      QString color_summary) {
     selectedName_ = std::move(name);
+    selectedSize_ = size;
     selectedColorSummary_ = std::move(color_summary);
     render();
 }
@@ -108,15 +113,19 @@ const QString &StatusPresenter::operationMessage() const noexcept {
 void StatusPresenter::setThemeColors(QColor muted, QColor operation_accent) {
     muted_ = std::move(muted);
     operationAccent_ = std::move(operation_accent);
+    if (fileDetails_) {
+        auto palette = fileDetails_->palette();
+        palette.setColor(QPalette::WindowText, muted_);
+        fileDetails_->setPalette(palette);
+    }
     updatePulse();
 }
 
 void StatusPresenter::setInterfaceFont(const QFont &base_font) {
-    if (status_) {
-        auto font = base_font;
-        font.setPointSizeF(base_font.pointSizeF() * 0.9);
-        status_->setFont(font);
-    }
+    auto font = base_font;
+    font.setPointSizeF(base_font.pointSizeF() * 0.9);
+    if (status_) status_->setFont(font);
+    if (fileDetails_) fileDetails_->setFont(font);
 }
 
 void StatusPresenter::retranslate() {
@@ -132,19 +141,35 @@ void StatusPresenter::notifyFileInUse() {
     }
 }
 
-QString StatusPresenter::withSelectionAndOperation(QString text, const bool include_color) const {
+QString StatusPresenter::withSelectionAndOperation(QString text) const {
     if (!selectionSummary_.isEmpty()) {
         text = selectionSummary_;
     } else if (!selectedName_.isEmpty()) {
         text += QStringLiteral(" · %1").arg(selectedName_);
     }
-    if (selectionSummary_.isEmpty() && include_color && !selectedColorSummary_.isEmpty()) {
-        text += QStringLiteral(" · %1").arg(selectedColorSummary_);
-    }
     if (!operationStatus_.isEmpty()) {
         text += QStringLiteral(" · %1").arg(operationStatus_);
     }
     return text;
+}
+
+void StatusPresenter::renderFileDetails() {
+    if (!fileDetails_) return;
+    QString text;
+    if (selectionSummary_.isEmpty() && selectedSize_) {
+        const auto size = *selectedSize_;
+        const QLocale locale;
+        text = size <= static_cast<std::uint64_t>(std::numeric_limits<qint64>::max())
+                   ? locale.formattedDataSize(static_cast<qint64>(size))
+                   : QStringLiteral("%1 B").arg(locale.toString(static_cast<qulonglong>(size)));
+        if (!selectedColorSummary_.isEmpty()) text += QStringLiteral(" · ") + selectedColorSummary_;
+    }
+    if (fileDetails_->text() != text) {
+        fileDetails_->setText(text);
+        fileDetails_->setToolTip(text.isEmpty() ? QString{} :
+            QStringLiteral("<span>%1</span>").arg(text.toHtmlEscaped()));
+    }
+    fileDetails_->setVisible(!text.isEmpty());
 }
 
 QString StatusPresenter::catalogText() const {
@@ -171,13 +196,13 @@ QString StatusPresenter::catalogText() const {
                             .arg(visible).arg(total);
             }
         }
-        return withSelectionAndOperation(std::move(text), false);
+        return withSelectionAndOperation(std::move(text));
     }
     if (catalog_.global_search) {
         text = catalog_.search_status.isEmpty()
                    ? QCoreApplication::translate("MainWindow", "Global search…")
                    : catalog_.search_status;
-        return withSelectionAndOperation(std::move(text), true);
+        return withSelectionAndOperation(std::move(text));
     }
     switch (update.state) {
     case catalog::CatalogSessionState::loading:
@@ -233,7 +258,7 @@ QString StatusPresenter::catalogText() const {
         }
         break;
     }
-    text = withSelectionAndOperation(std::move(text), true);
+    text = withSelectionAndOperation(std::move(text));
     if (catalog_.recursive_view) {
         const auto mode = update.state == catalog::CatalogSessionState::loading
                               ? QCoreApplication::translate("MainWindow", "Reading subfolders…")
@@ -248,6 +273,7 @@ QString StatusPresenter::catalogText() const {
 }
 
 void StatusPresenter::render() {
+    renderFileDetails();
     if (!status_) {
         operationStatusPulseTimer_.stop();
         operationStatusPulsePhase_ = 0;

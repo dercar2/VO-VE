@@ -839,8 +839,14 @@ make_profile_snapshot(const std::span<const std::byte> bytes) noexcept {
 }
 
 [[nodiscard]] ThumbnailPipelineStatus
-map_source_error(const platform::SourceOpenErrorKind error) noexcept {
-    switch (error) {
+map_source_error(const platform::SourceOpenError &error) noexcept {
+#ifdef _WIN32
+    if (error.kind == platform::SourceOpenErrorKind::io_error &&
+        (error.platform_code == ERROR_SHARING_VIOLATION || error.platform_code == ERROR_LOCK_VIOLATION)) {
+        return ThumbnailPipelineStatus::file_in_use;
+    }
+#endif
+    switch (error.kind) {
     case platform::SourceOpenErrorKind::too_large:
         return ThumbnailPipelineStatus::resource_limit;
     case platform::SourceOpenErrorKind::none:
@@ -937,7 +943,7 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
     }
     auto opened = platform::open_read_only_source(path, kMaximumContainerSourceBytes);
     if (!opened.source || !opened.source->valid()) {
-        return {.status = map_source_error(opened.error.kind),
+        return {.status = map_source_error(opened.error),
                 .source = {},
                 .diagnostic = std::move(opened.error.detail)};
     }
@@ -1151,7 +1157,7 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
     }
     auto opened = platform::open_read_only_source(path, kMaximumContainerSourceBytes);
     if (!opened.source || !opened.source->valid()) {
-        return failure(map_source_error(opened.error.kind), opened.error.detail);
+        return failure(map_source_error(opened.error), opened.error.detail);
     }
     if (opened.source->size_bytes() != request.source.size_bytes ||
         opened.source->modified_unix_ns() != request.source.modified_unix_ns) {

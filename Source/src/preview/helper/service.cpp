@@ -110,6 +110,8 @@ map_provenance(const cache::PreviewProvenance provenance) noexcept {
         return protocol::ResponseStatus::memory_limit;
     case ThumbnailPipelineStatus::source_unavailable:
         return protocol::ResponseStatus::source_unavailable;
+    case ThumbnailPipelineStatus::file_in_use:
+        return protocol::ResponseStatus::file_in_use;
     case ThumbnailPipelineStatus::source_changed:
         return protocol::ResponseStatus::source_changed;
     case ThumbnailPipelineStatus::source_not_found:

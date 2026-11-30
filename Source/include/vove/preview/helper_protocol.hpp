@@ -77,6 +77,7 @@ enum class ResponseStatus : std::uint8_t {
     memory_limit = 22,
     processing_timed_out = 23,
     worker_start_failed = 24,
+    file_in_use = 25,
 };
 
 enum class PreviewProvenance : std::uint8_t {

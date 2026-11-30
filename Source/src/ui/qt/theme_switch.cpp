@@ -14,27 +14,10 @@
 namespace vove::ui {
 namespace {
 
-// Original Bezier contours and RGB colors from design/theme-connector.ai.
+// Original swatch shape and fill colors from design/theme-connector.ai.
 constexpr qreal stroke = 1.417;
-constexpr qreal first_center = 10.2843;
-constexpr qreal center_step = 20.8723;
-constexpr qreal swatch_bottom = 1.1153;
-
-const QPainterPath &capsule_path() {
-    static const auto path = [] {
-        QPainterPath result;
-        result.moveTo(0, 0);
-        result.lineTo(-62.913, 0);
-        result.cubicTo(-68.552, 0, -73.166, 4.614, -73.166, 10.253);
-        result.cubicTo(-73.166, 15.892, -68.552, 20.505, -62.913, 20.505);
-        result.lineTo(0, 20.505);
-        result.cubicTo(5.639, 20.505, 10.253, 15.892, 10.253, 10.253);
-        result.cubicTo(10.253, 4.614, 5.639, 0, 0, 0);
-        result.closeSubpath();
-        return QTransform::fromTranslate(73.166, 0).map(result);
-    }();
-    return path;
-}
+constexpr qreal swatch_height = 16.0;
+constexpr qreal gap_to_diameter = 1.0 / 3.0;
 
 const QPainterPath &swatch_path() {
     static const auto path = [] {
@@ -76,7 +59,7 @@ class ThemeSwitch final : public QWidget {
   public:
     ThemeSwitch(QButtonGroup *buttons, QWidget *parent) : QWidget(parent), buttons_(buttons) {
         setObjectName(QStringLiteral("themeSwitch"));
-        setFixedSize(72, 18);
+        setFixedSize(84, 18);
         setLayoutDirection(Qt::LeftToRight);
         buttons_->setExclusive(true);
         const std::array names{"themeWhite", "themeVanilla", "themeBlue", "themeDarkGray"};
@@ -92,10 +75,7 @@ class ThemeSwitch final : public QWidget {
             button->setAccessibleName(labels[static_cast<std::size_t>(index)]);
             const auto bounds = swatch_path().boundingRect().adjusted(-stroke / 2, -stroke / 2,
                                                                       stroke / 2, stroke / 2);
-            button->setGeometry(
-                artwork_transform()
-                    .mapRect(bounds.translated(first_center + center_step * index, swatch_bottom))
-                    .toAlignedRect());
+            button->setGeometry(swatch_transform(index).mapRect(bounds).toAlignedRect());
             buttons_->addButton(button, index);
         }
         connect(buttons_, &QButtonGroup::idToggled, this, [this] { update(); });
@@ -107,33 +87,31 @@ class ThemeSwitch final : public QWidget {
         const auto vanilla = QColor::fromRgbF(0.945F, 0.894F, 0.733F);
         const auto blue = QColor::fromRgbF(0.129F, 0.22F, 0.251F);
         const std::array fills{QColor(242, 242, 242), vanilla, blue, QColor(51, 51, 51)};
-        const std::array backgrounds{QColor(51, 51, 51), blue, vanilla, QColor(128, 128, 128)};
-        const std::array outlines{QColor(204, 204, 204), vanilla, blue, QColor(77, 77, 77)};
+        const auto light_fill_outline = QColor(112, 112, 112);
+        const auto dark_fill_outline = QColor(145, 145, 145);
+        const std::array outlines{light_fill_outline, light_fill_outline,
+                                  dark_fill_outline, dark_fill_outline};
         const auto orange = QColor::fromRgbF(1, 0.498F, 0);
-        const auto theme = static_cast<std::size_t>(selected);
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
-        painter.setTransform(artwork_transform());
-        painter.setBrush(backgrounds[theme]);
-        painter.setPen(QPen(backgrounds[theme], selected < 2 ? 1 : stroke));
-        painter.drawPath(capsule_path());
         for (int index = 0; index < static_cast<int>(fills.size()); ++index) {
-            painter.save();
-            painter.translate(first_center + center_step * index, swatch_bottom);
-            painter.setBrush(fills[static_cast<std::size_t>(index)]);
-            painter.setPen(QPen(index == selected ? orange : outlines[theme], stroke));
+            const auto swatch = static_cast<std::size_t>(index);
+            painter.setTransform(swatch_transform(index));
+            painter.setBrush(fills[swatch]);
+            painter.setPen(QPen(index == selected ? orange : outlines[swatch], stroke));
             painter.drawPath(swatch_path());
-            painter.restore();
         }
     }
 
   private:
-    QTransform artwork_transform() const {
-        const auto scale = std::min(width() / (83.419 + stroke), height() / (20.505 + stroke));
+    QTransform swatch_transform(const int index) const {
+        const auto bounds = swatch_path().boundingRect();
+        const auto scale = swatch_height / (bounds.height() + stroke);
+        const auto step = (bounds.width() + stroke) * (1.0 + gap_to_diameter);
         QTransform transform;
         transform.translate(width() / 2.0, height() / 2.0);
         transform.scale(scale, -scale);
-        transform.translate(-83.419 / 2, -20.505 / 2);
+        transform.translate((index - 1.5) * step, -bounds.center().y());
         return transform;
     }
 

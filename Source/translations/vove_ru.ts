@@ -703,6 +703,14 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>Смешанная</translation>
     </message>
     <message>
+        <source>No document profile</source>
+        <translation>Профиль документа не задан</translation>
+    </message>
+    <message>
+        <source>Document profile unavailable</source>
+        <translation>Профиль документа не определён</translation>
+    </message>
+    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="713"/>
         <location filename="../src/ui/qt/main_window.cpp" line="5415"/>
         <source>A file with this name already exists</source>
