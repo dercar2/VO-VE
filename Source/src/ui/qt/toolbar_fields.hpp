@@ -10,7 +10,13 @@ namespace vove::ui {
 
 enum class AppTheme : int;
 
-class AddressField final : public QLineEdit {
+class ToolbarTextField : public QLineEdit {
+  protected:
+    using QLineEdit::QLineEdit;
+    void contextMenuEvent(QContextMenuEvent *event) override;
+};
+
+class AddressField final : public ToolbarTextField {
   public:
     explicit AddressField(QWidget *parent);
     void set_theme(AppTheme theme);
@@ -22,7 +28,7 @@ class AddressField final : public QLineEdit {
     AppTheme theme_{};
 };
 
-class SearchField final : public QLineEdit {
+class SearchField final : public ToolbarTextField {
   public:
     explicit SearchField(QWidget *parent);
     void set_theme(AppTheme theme);

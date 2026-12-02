@@ -471,6 +471,14 @@ bool WindowFrame::nativeEventFilter(const QByteArray &event_type, void *message,
     case WM_NCMOUSELEAVE:
         set_maximize_hover(false);
         return false;
+    case WM_NCRBUTTONUP:
+        // The drag surface borrows HTCAPTION for native dragging, not for a mouse menu.
+        // Leave the system menu available through Alt+Space.
+        if (msg->wParam == HTCAPTION) {
+            *result = 0;
+            return true;
+        }
+        return false;
     case WM_NCLBUTTONDOWN:
     case WM_NCLBUTTONDBLCLK:
         if (msg->wParam == HTMAXBUTTON &&

@@ -9,6 +9,7 @@
 #include "selection_controller.hpp"
 #include "toolbar_fields.hpp"
 #include "ui_text.hpp"
+#include "vove/core/catalog_visibility.hpp"
 
 #include <QApplication>
 #include <QComboBox>
@@ -502,7 +503,9 @@ void CatalogController::handle_search_batch(search::SearchBatch batch) {
         finish_manual_refresh();
         return;
     }
-    std::erase_if(batch.entries, [this](const auto &entry) { return removed_search_path(entry.path_utf8); });
+    std::erase_if(batch.entries, [this](const auto &entry) {
+        return !core::visible_in_search_results(entry) || removed_search_path(entry.path_utf8);
+    });
     searchCount_ += static_cast<std::uint64_t>(batch.entries.size());
     if (!batch.entries.empty()) { model_.append_catalog(std::move(batch.entries)); views_.search_message->hide(); }
     searchTruncated_ = searchTruncated_ || batch.truncated;
@@ -784,7 +787,7 @@ void CatalogController::leave_trash() {
 void CatalogController::replace_trash_entries(std::vector<core::DirectoryEntry> entries,
                                               QHash<qulonglong, QString> tooltips) {
     preview_->startGeneration();
-    model_.replace_catalog(std::move(entries));
+    model_.replace_trash_catalog(std::move(entries));
     model_.set_tooltip_paths(std::move(tooltips));
     model_.set_filter(views_.filter->text());
     model_.set_sort(static_cast<core::SortField>(views_.sort->currentData().toInt()),

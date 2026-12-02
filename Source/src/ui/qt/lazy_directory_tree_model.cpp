@@ -1,4 +1,5 @@
 #include "lazy_directory_tree_model.hpp"
+#include "vove/core/catalog_visibility.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -414,7 +415,7 @@ void LazyDirectoryTreeModel::reconcile_children(
 
 void LazyDirectoryTreeModel::merge_batch(Node *parent, const catalog::CatalogBatch &batch) {
     for (const auto &entry : batch.entries) {
-        if (entry.kind != core::EntryKind::directory) {
+        if (entry.kind != core::EntryKind::directory || core::service_catalog_directory(entry.name_utf8)) {
             continue;
         }
         const auto chain = ancestor_paths(QString::fromUtf8(entry.path_utf8));

@@ -1,6 +1,7 @@
 #ifndef _WIN32
 
 #include "../search_protocol.hpp"
+#include "vove/core/catalog_visibility.hpp"
 #include "vove/core/directory_model.hpp"
 #include "vove/search/global_search.hpp"
 
@@ -501,11 +502,12 @@ int run(const SearchRequest &request) {
         const auto provider = run_plocate(
             *executable, database, *utf8_locale, patterns, raw_limit, [&](std::string path) {
                 if (!vove::search::path_is_within_allowed_roots(path, std::span(&root, 1U)) ||
-                    !name_contains_query(path, folded_query) || emitted.contains(path)) {
+                    !name_contains_query(path, folded_query) || emitted.contains(path) ||
+                    vove::core::has_service_catalog_ancestor(path)) {
                     return true;
                 }
                 auto entry = make_entry(path, accepted + 1U);
-                if (!entry) {
+                if (!entry || !vove::core::visible_in_preview_catalog(*entry)) {
                     return true;
                 }
                 if (accepted >= request.maximum_results) {
@@ -534,8 +536,8 @@ int run(const SearchRequest &request) {
         if (provider.stopped_early) {
             truncated = true;
         }
-        // An exact fit in one root does not establish whether later roots have more matches.
-        if (truncated) {
+        // Raw results can hit their per-root limit before filling the visible result budget.
+        if (truncated && accepted >= request.maximum_results) {
             break;
         }
     }

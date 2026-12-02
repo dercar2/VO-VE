@@ -7,6 +7,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 #include <functional>
 #include <optional>
 
@@ -68,22 +69,51 @@ class DropRouter final : public QObject {
                QObject *parent = nullptr);
     ~DropRouter() override;
     void clear_feedback();
-    [[nodiscard]] bool active() const noexcept { return feedbackActive_; }
+    [[nodiscard]] bool active() const noexcept { return feedback_.has_value() || dragScrollTimer_.isActive(); }
     bool eventFilter(QObject *watched, QEvent *event) override;
 
   private:
+    struct Target {
+        FavoritesView *favorite_view{};
+        QListWidgetItem *favorite_item{};
+        QString path;
+        bool pin{};
+        bool trash{};
+        bool transfer{};
+    };
+    struct ScrollHover {
+        int count{};
+        bool internal{};
+        bool needs_validation{};
+        bool can_pin{};
+        bool shift{};
+    };
+
     [[nodiscard]] static QString tr(const char *text);
+    [[nodiscard]] Target target_at(QAbstractItemView *view, bool header, QPoint position,
+                                   const DropState &state, bool internal, bool tree_drag) const;
     void set_pin_highlight(bool active);
     void set_favorite_target(FavoritesView *view, QListWidgetItem *item);
     void set_move_cursor(bool move);
     void set_status(bool transfer, bool move, int count, const QString &message = {});
+    void show_target_feedback(const Target &target, int count, bool shift, bool known_kind);
+    void clear_target_feedback();
+    bool update_drag_scroll(QAbstractItemView *view, QPoint position, const QMimeData *mime,
+                            ScrollHover hover);
+    void scroll_drag_target();
+    void stop_drag_scroll();
     DropViewPort views_;
     DirectoryListModel &model_;
     DropCallbacks callbacks_;
     QList<QPointer<QObject>> watched_;
     QPointer<QMimeData> externalMime_;
     QStringList externalPaths_;
-    bool feedbackActive_{};
+    QTimer dragScrollTimer_;
+    QPointer<QAbstractItemView> dragScrollView_;
+    QPointer<const QMimeData> dragScrollMime_;
+    QPoint dragScrollPosition_;
+    ScrollHover dragScrollHover_;
+    std::optional<DragStatusMessage> feedback_;
     bool cursorOverride_{};
 };
 

@@ -139,9 +139,9 @@ ThumbnailPipelineResult ThumbnailPipeline::fetch(const ThumbnailPipelineRequest 
         request.canonical_edge == 0 || request.canonical_edge > cache::kMaxArtifactDimension) {
         return failure(ThumbnailPipelineStatus::internal_error, "thumbnail request is invalid");
     }
-    // Temporary documents stay visible as files, but never reuse or generate graphic previews.
-    if (is_temporary_preview_source(request.source.source_identity_utf8)) {
-        return failure(ThumbnailPipelineStatus::unsupported, "temporary files have no preview");
+    // Do not read the file or reuse an earlier thumbnail for ignored service files.
+    if (is_service_preview_source(request.source.source_identity_utf8)) {
+        return failure(ThumbnailPipelineStatus::unsupported, "service files have no preview");
     }
 
     auto resolved_request = request;

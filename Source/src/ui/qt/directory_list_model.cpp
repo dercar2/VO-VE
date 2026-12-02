@@ -308,6 +308,15 @@ void DirectoryListModel::restore_snapshot(Snapshot snapshot) {
 }
 
 void DirectoryListModel::replace_catalog(std::vector<core::DirectoryEntry> entries) {
+    replace_entries(std::move(entries), false);
+}
+
+void DirectoryListModel::replace_trash_catalog(std::vector<core::DirectoryEntry> entries) {
+    replace_entries(std::move(entries), true);
+}
+
+void DirectoryListModel::replace_entries(std::vector<core::DirectoryEntry> entries,
+                                         const bool include_service_entries) {
     const auto same_entry = [](const auto &left, const auto &right) {
         return left.id == right.id && left.kind == right.kind &&
                left.name_utf8 == right.name_utf8 && left.path_utf8 == right.path_utf8 &&
@@ -316,10 +325,10 @@ void DirectoryListModel::replace_catalog(std::vector<core::DirectoryEntry> entri
                left.modified_unix_ns == right.modified_unix_ns;
     };
     const auto &current = model_.entries();
-    lastReplacementChanged_ = current.size() == entries.size()
-        ? !std::ranges::equal(current, entries, same_entry)
-        : !std::ranges::equal(current, entries | std::views::filter(core::visible_in_preview_catalog),
-                              same_entry);
+    auto visible = entries | std::views::filter([include_service_entries](const auto &entry) {
+        return core::visible_in_preview_catalog(entry, include_service_entries);
+    });
+    lastReplacementChanged_ = !std::ranges::equal(current, visible, same_entry);
     if (!lastReplacementChanged_) {
         return;
     }
@@ -328,7 +337,8 @@ void DirectoryListModel::replace_catalog(std::vector<core::DirectoryEntry> entri
     replacement.set_filter_key(std::string(model_.filter_key()));
     replacement.set_sort(model_.sort_field(), model_.sort_direction());
     const auto replacement_generation = replacement.begin_generation();
-    if (!replacement.replace_generation(replacement_generation, std::move(entries)) ||
+    if (!replacement.replace_generation(replacement_generation, std::move(entries),
+                                        include_service_entries) ||
         !replacement.finish_generation(replacement_generation)) {
         qFatal("DirectoryListModel could not replace its catalog generation");
     }

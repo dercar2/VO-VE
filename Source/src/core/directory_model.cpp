@@ -166,12 +166,14 @@ bool DirectoryModel::append_batch(const Generation generation,
 }
 
 bool DirectoryModel::replace_generation(const Generation generation,
-                                        std::vector<DirectoryEntry> entries) {
+                                        std::vector<DirectoryEntry> entries,
+                                        const bool include_service_entries) {
     if (!loading_ || generation != generation_) {
         return false;
     }
-    std::erase_if(entries,
-                  [](const DirectoryEntry &entry) { return !visible_in_preview_catalog(entry); });
+    std::erase_if(entries, [include_service_entries](const DirectoryEntry &entry) {
+        return !visible_in_preview_catalog(entry, include_service_entries);
+    });
     entries_ = std::move(entries);
     visible_indices_.clear();
     visible_directories_ = 0;

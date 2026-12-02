@@ -11,6 +11,7 @@
 #include <QDragMoveEvent>
 #include <QDropEvent>
 #include <QMimeData>
+#include <QScrollBar>
 #include <QSet>
 #include <QStyle>
 #include <QUrl>
@@ -26,6 +27,21 @@ bool trusted_internal_drop_source(const QObject *source, const QObject *view,
 }
 
 namespace {
+int drag_scroll_step(const QAbstractItemView &view, const QPoint position) {
+    const auto bounds = view.viewport()->rect();
+    if (!bounds.contains(position)) return 0;
+    const auto margin = std::min(32, bounds.height() / 3);
+    const auto above = position.y() - bounds.top();
+    const auto below = bounds.bottom() - position.y();
+    const auto depth = margin - std::min(above, below);
+    if (depth <= 0) return 0;
+    const auto step = view.verticalScrollMode() == QAbstractItemView::ScrollPerItem
+        ? 1 : 4 + 20 * depth / margin;
+    const auto *bar = view.verticalScrollBar();
+    return above < below ? -std::min(step, bar->value() - bar->minimum())
+                         : std::min(step, bar->maximum() - bar->value());
+}
+
 bool same_snapshot(const core::DirectoryEntry &left, const core::DirectoryEntry &right) {
     return left.kind == right.kind && left.path_utf8 == right.path_utf8 &&
            left.size_bytes == right.size_bytes && left.modified_unix_ns == right.modified_unix_ns &&
@@ -76,6 +92,8 @@ std::optional<QStringList> local_file_paths(const QMimeData *mime) {
 
 DropRouter::DropRouter(DropViewPort views, DirectoryListModel &model, DropCallbacks callbacks, QObject *parent)
     : QObject(parent), views_(std::move(views)), model_(model), callbacks_(std::move(callbacks)) {
+    dragScrollTimer_.setInterval(32);
+    connect(&dragScrollTimer_, &QTimer::timeout, this, &DropRouter::scroll_drag_target);
     const auto watch = [this](QObject *object) {
         if (!object || watched_.contains(object)) return;
         watched_.push_back(object);
@@ -99,6 +117,35 @@ DropRouter::~DropRouter() {
     clear_feedback();
 }
 QString DropRouter::tr(const char *text) { return QCoreApplication::translate("MainWindow", text); }
+
+DropRouter::Target DropRouter::target_at(QAbstractItemView *view, const bool header,
+                                        const QPoint position, const DropState &state,
+                                        const bool internal, const bool tree_drag) const {
+    Target target;
+    target.pin = header;
+    if (header || !view) return target;
+    if (view == views_.favorites.data()) target.favorite_view = views_.favorites;
+    else if (view == views_.trash_favorite.data()) target.favorite_view = views_.trash_favorite;
+    target.favorite_item = target.favorite_view ? target.favorite_view->itemAt(position) : nullptr;
+    target.trash = PlacesController::is_trash_favorite(target.favorite_item);
+    target.pin = view == views_.favorites.data() && (!target.favorite_item || tree_drag);
+    if (target.pin) return target;
+    if (target.favorite_item) {
+        target.transfer = true;
+        if (!target.trash) target.path = target.favorite_item->data(Qt::UserRole).toString();
+    } else if (view == views_.tree.data() && !tree_drag) {
+        target.path = view->indexAt(position).data(DirectoryTreeModel::PathRole).toString();
+        target.transfer = !target.path.isEmpty();
+    } else if (view == views_.catalog.data()) {
+        const auto index = view->indexAt(position);
+        const auto *entry = model_.entry_at(index);
+        if (entry && entry->kind == core::EntryKind::directory) target.path = QString::fromUtf8(entry->path_utf8);
+        else if (!internal || !index.isValid()) target.path = state.current_path;
+        target.transfer = !target.path.isEmpty();
+    }
+    return target;
+}
+
 void DropRouter::set_pin_highlight(bool active) {
     auto *header = views_.favorites_header.data();
     if (!header || header->property("pinDropActive").toBool() == active) return;
@@ -125,23 +172,97 @@ void DropRouter::set_move_cursor(bool move) {
     }
 }
 void DropRouter::set_status(bool transfer, bool move, int count, const QString &message) {
-    feedbackActive_ = true;
+    if (feedback_ && feedback_->transfer == transfer && feedback_->move == move &&
+        feedback_->count == count && feedback_->message == message) return;
+    feedback_ = DragStatusMessage{transfer, move, count, message};
     if (callbacks_.drag_status_changed)
-        callbacks_.drag_status_changed(DragStatusMessage{transfer, move, count, message});
+        callbacks_.drag_status_changed(feedback_);
 }
-void DropRouter::clear_feedback() {
+void DropRouter::show_target_feedback(const Target &target, const int count, const bool shift,
+                                      const bool known_kind) {
+    const auto move = target.trash || (target.transfer && shift);
+    set_pin_highlight(target.pin);
+    set_favorite_target(target.pin ? nullptr : target.favorite_view,
+                        target.pin ? nullptr : target.favorite_item);
+    set_move_cursor(move);
+    if (target.trash) set_status(false, true, count, tr("Move to VO-VE Trash: %1").arg(count));
+    else if (target.pin) set_status(false, false, count, known_kind
+        ? tr("Add folders to Favorites: %1").arg(count) : tr("Checking folders for Favorites\xE2\x80\xA6"));
+    else set_status(true, move, count);
+}
+void DropRouter::clear_target_feedback() {
     set_local_drag_move_feedback(false);
     if (cursorOverride_) { QApplication::restoreOverrideCursor(); cursorOverride_ = false; }
     set_pin_highlight(false);
     set_favorite_target(nullptr, nullptr);
+    if (feedback_) {
+        feedback_.reset();
+        if (callbacks_.drag_status_changed) callbacks_.drag_status_changed(std::nullopt);
+    }
+}
+
+void DropRouter::clear_feedback() {
+    stop_drag_scroll();
     externalMime_.clear();
     externalPaths_.clear();
-    if (std::exchange(feedbackActive_, false) && callbacks_.drag_status_changed)
-        callbacks_.drag_status_changed(std::nullopt);
+    clear_target_feedback();
+}
+
+bool DropRouter::update_drag_scroll(QAbstractItemView *view, const QPoint position,
+                                   const QMimeData *mime, const ScrollHover hover) {
+    if (!view || !view->isVisible() || !view->viewport()->acceptDrops() ||
+        drag_scroll_step(*view, position) == 0) {
+        stop_drag_scroll();
+        return false;
+    }
+    dragScrollView_ = view;
+    dragScrollMime_ = mime;
+    dragScrollPosition_ = position;
+    dragScrollHover_ = hover;
+    if (!dragScrollTimer_.isActive()) dragScrollTimer_.start();
+    return true;
+}
+
+void DropRouter::scroll_drag_target() {
+    const auto state = callbacks_.state ? callbacks_.state() : DropState{};
+    const auto view = dragScrollView_;
+    if (!view || !dragScrollMime_ || !view->isVisible() || !view->viewport()->acceptDrops() ||
+        (view == views_.catalog && (state.trash_view || state.global_search || state.recursive_view)) ||
+        (callbacks_.recovery_pending && callbacks_.recovery_pending()) ||
+        !callbacks_.can_transfer || !callbacks_.can_transfer() ||
+        (dragScrollHover_.needs_validation &&
+         (!callbacks_.can_validate_external || !callbacks_.can_validate_external()))) {
+        clear_feedback();
+        return;
+    }
+    const auto step = drag_scroll_step(*view, dragScrollPosition_);
+    if (step == 0) {
+        stop_drag_scroll();
+        return;
+    }
+    auto *bar = view->verticalScrollBar();
+    bar->setValue(bar->value() + step);
+    if (!view || dragScrollView_ != view) return;
+    const auto hover = dragScrollHover_;
+    const auto target = target_at(view, false, dragScrollPosition_, state, hover.internal, false);
+    const auto available = target.pin ? hover.can_pin :
+        target.transfer && !(hover.internal && state.global_search && target.trash);
+    if (available) show_target_feedback(target, hover.count, hover.shift, hover.internal);
+    else clear_target_feedback();
+}
+
+void DropRouter::stop_drag_scroll() {
+    dragScrollTimer_.stop();
+    dragScrollView_.clear();
+    dragScrollMime_.clear();
 }
 
 bool DropRouter::eventFilter(QObject *watched, QEvent *event) {
     if (!event || !watched_.contains(watched)) return false;
+    if (event->type() == QEvent::Hide && dragScrollView_ && watched == dragScrollView_->viewport()) {
+        clear_feedback();
+        return false;
+    }
     if (event->type() == QEvent::DragLeave) {
         clear_feedback();
         event->accept();
@@ -159,7 +280,10 @@ bool DropRouter::eventFilter(QObject *watched, QEvent *event) {
     const auto header = views_.favorites_header && watched == views_.favorites_header;
     const auto preview = (views_.preview_panel && watched == views_.preview_panel) ||
                          (views_.preview_canvas && watched == views_.preview_canvas);
-    auto *favorite_view = favorites ? views_.favorites.data() : trash_favorite ? views_.trash_favorite.data() : nullptr;
+    QAbstractItemView *target_view = catalog ? static_cast<QAbstractItemView *>(views_.catalog.data())
+        : tree ? static_cast<QAbstractItemView *>(views_.tree.data())
+        : favorites ? static_cast<QAbstractItemView *>(views_.favorites.data())
+        : trash_favorite ? static_cast<QAbstractItemView *>(views_.trash_favorite.data()) : nullptr;
     const auto reject = [this, drop] {
         clear_feedback();
         drop->ignore();
@@ -208,26 +332,7 @@ bool DropRouter::eventFilter(QObject *watched, QEvent *event) {
             return current && same_snapshot(*current, entry);
         }))) return reject();
     const auto position = drop->position().toPoint();
-    auto *favorite_target = favorite_view ? favorite_view->itemAt(position) : nullptr;
-    const auto trash_target = PlacesController::is_trash_favorite(favorite_target);
-    const auto pin = header || (favorites && (!favorite_target || tree_drag));
-    QString destination;
-    bool transfer{};
-    if (!pin) {
-        if (favorite_target) {
-            transfer = true;
-            if (!trash_target) destination = favorite_target->data(Qt::UserRole).toString();
-        } else if (tree && !tree_drag) {
-            destination = views_.tree->indexAt(position).data(DirectoryTreeModel::PathRole).toString();
-            transfer = !destination.isEmpty();
-        } else if (catalog) {
-            const auto index = views_.catalog->indexAt(position);
-            const auto *entry = model_.entry_at(index);
-            if (entry && entry->kind == core::EntryKind::directory) destination = QString::fromUtf8(entry->path_utf8);
-            else if (!internal || !index.isValid()) destination = state.current_path;
-            transfer = !destination.isEmpty();
-        }
-    }
+    const auto target = target_at(target_view, header, position, state, internal, tree_drag);
     QStringList paths;
     if (internal) for (const auto &entry : entries) paths.push_back(QString::fromUtf8(entry.path_utf8));
     else {
@@ -245,54 +350,59 @@ bool DropRouter::eventFilter(QObject *watched, QEvent *event) {
     const auto transfer_available = callbacks_.can_transfer && callbacks_.can_transfer();
     const auto recovery = callbacks_.recovery_pending && callbacks_.recovery_pending();
     const auto needs_validation = !internal || state.global_search;
-    const auto available = !paths.isEmpty() &&
-        ((pin && (!internal || directories_only(entries)) &&
-          (tree_drag || (!needs_validation || validate_available))) ||
-         (transfer && transfer_available && (!needs_validation || validate_available) &&
-          (!internal || objects_only(entries)) && !(internal && state.global_search && trash_target)));
+    const auto can_validate = !needs_validation || validate_available;
+    const auto can_pin = (!internal || directories_only(entries)) && (tree_drag || can_validate);
+    const auto can_transfer = transfer_available && can_validate && (!internal || objects_only(entries));
+    const auto available = !paths.isEmpty() && (target.pin ? can_pin :
+        target.transfer && can_transfer && !(internal && state.global_search && target.trash));
+    auto *scroll_view = !is_drop && !recovery && !paths.isEmpty() && can_transfer &&
+        (catalog || (!tree_drag && (tree || favorites))) ? target_view : nullptr;
+    const auto shift = drop->modifiers().testFlag(Qt::ShiftModifier);
+    const ScrollHover hover{static_cast<int>(paths.size()), internal, needs_validation, can_pin, shift};
+    const auto accept_hover = [drop](const bool scrolling) {
+        drop->setDropAction(Qt::CopyAction);
+        if (scrolling) static_cast<QDragMoveEvent *>(drop)->accept(QRect{});
+        else drop->accept();
+        return true;
+    };
     // Enter admits an authenticated catalog payload even over a gutter; later moves
     // still enforce the exact destination. Global results remain valid drag sources.
     if (is_enter && internal && !header && !recovery && !entries.isEmpty()) {
         clear_feedback();
-        drop->setDropAction(Qt::CopyAction);
-        drop->accept();
-        return true;
+        return accept_hover(update_drag_scroll(scroll_view, position, mime, hover));
     }
+    const auto scrolling = update_drag_scroll(scroll_view, position, mime, hover);
     if (!available) {
+        // An edge accepts the hover for scrolling even when the row under it cannot accept
+        // files. A real Drop still goes through the normal destination and operation checks.
+        if (scrolling) {
+            clear_target_feedback();
+            return accept_hover(true);
+        }
         reject();
-        if (transfer && recovery) set_status(false, false, 0,
+        if (target.transfer && recovery) set_status(false, false, 0,
             tr("An incomplete file operation must be resolved first. Press F5"));
         return true;
     }
-    const auto move = trash_target || (transfer && (drop->modifiers() & Qt::ShiftModifier));
-    const auto kind = (drop->modifiers() & Qt::ShiftModifier) ? fileops::FileTransferKind::move : fileops::FileTransferKind::copy;
+    const auto kind = shift ? fileops::FileTransferKind::move : fileops::FileTransferKind::copy;
     if (!is_drop) {
-        set_pin_highlight(pin);
-        set_favorite_target(!pin && favorite_target ? favorite_view : nullptr, !pin ? favorite_target : nullptr);
-        set_move_cursor(move);
-        const auto count = static_cast<int>(paths.size());
-        if (trash_target) set_status(false, true, count, tr("Move to VO-VE Trash: %1").arg(paths.size()));
-        else if (pin) set_status(false, false, count, internal || tree_drag
-            ? tr("Add folders to Favorites: %1").arg(paths.size()) : tr("Checking folders for Favorites\xE2\x80\xA6"));
-        else set_status(true, move, count);
-        drop->setDropAction(Qt::CopyAction);
-        drop->accept();
-        return true;
+        show_target_feedback(target, hover.count, shift, internal || tree_drag);
+        return accept_hover(scrolling);
     }
     // Capture all values before clearing feedback: validation/execution may navigate.
     clear_feedback();
     bool accepted{};
-    if (pin) {
+    if (target.pin) {
         if (tree_drag || (internal && !state.global_search)) {
             if (callbacks_.pin_requested) { callbacks_.pin_requested(paths); accepted = true; }
         } else if (callbacks_.begin_external_directory_validation)
             accepted = callbacks_.begin_external_directory_validation(paths);
     } else if (internal && !state.global_search) {
-        if (trash_target) {
+        if (target.trash) {
             if (callbacks_.trash_requested) accepted = callbacks_.trash_requested(entries);
-        } else if (callbacks_.transfer_requested) accepted = callbacks_.transfer_requested(entries, destination, kind);
+        } else if (callbacks_.transfer_requested) accepted = callbacks_.transfer_requested(entries, target.path, kind);
     } else if (callbacks_.begin_external_transfer_validation)
-        accepted = callbacks_.begin_external_transfer_validation(paths, destination, kind, trash_target,
+        accepted = callbacks_.begin_external_transfer_validation(paths, target.path, kind, target.trash,
             internal && state.global_search ? entries : QList<core::DirectoryEntry>{});
     if (accepted) { drop->setDropAction(Qt::CopyAction); drop->accept(); }
     else drop->ignore();

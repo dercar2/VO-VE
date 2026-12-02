@@ -1,7 +1,7 @@
-# VO-VE 1.0.7 Distribution
+# VO-VE 1.0.8 Distribution
 
-Application source commit: 0ba5b2bc717f77b3a3042cc90969f45b691e7a1b.
-Build label: SWATCH-SMB-20261130.
+Application source commit: ecb4f55abc1e0687c3dd004324696494c59609f9.
+Build label: DRAG-SCROLL-20261202-R2.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

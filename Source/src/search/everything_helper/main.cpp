@@ -5,6 +5,7 @@
 #include "Everything_IPC.h"
 
 #include "../search_protocol.hpp"
+#include "vove/core/catalog_visibility.hpp"
 #include "vove/search/global_search.hpp"
 
 #include <windows.h>
@@ -295,7 +296,7 @@ int run(const SearchRequest &request) {
         DWORD index{};
         for (; index < count && accepted < request.maximum_results; ++index) {
             auto entry = make_entry(index, accepted + 1U, filter);
-            if (entry.path_utf8.empty()) {
+            if (entry.path_utf8.empty() || !vove::core::visible_in_search_results(entry)) {
                 continue;
             }
             batch.entries.push_back(std::move(entry));

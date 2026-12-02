@@ -42,7 +42,8 @@ class DirectoryModel {
     append_reorders_visible_rows(std::span<const DirectoryEntry> entries) const noexcept;
     [[nodiscard]] bool append_batch(Generation generation, std::span<const DirectoryEntry> entries);
     [[nodiscard]] bool replace_generation(Generation generation,
-                                          std::vector<DirectoryEntry> entries);
+                                          std::vector<DirectoryEntry> entries,
+                                          bool include_service_entries = false);
     [[nodiscard]] bool finish_generation(Generation generation);
     [[nodiscard]] bool abort_generation(Generation generation);
 

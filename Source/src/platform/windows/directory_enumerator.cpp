@@ -409,9 +409,12 @@ void walk_recursive(RecursiveTraversal &scan, const HANDLE directory,
             }
             const std::wstring name(record->FileName, record->FileNameLength / sizeof(wchar_t));
             const auto child_path = path / name;
-            if (!recursive_name_excluded(name) &&
+            auto name_utf8 = wide_to_utf8(name);
+            const auto directory_entry = (record->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            const auto service_entry = directory_entry ? core::service_catalog_directory(name_utf8)
+                                                       : core::service_catalog_file(name_utf8);
+            if (!recursive_name_excluded(name_utf8) && !service_entry &&
                 (record->FileAttributes & FILE_ATTRIBUTE_HIDDEN) == 0) {
-                const auto directory_entry = (record->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
                 if ((record->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
                     scan.skip();
                 } else if (!directory_entry || scan.enter(depth + 1)) {
@@ -435,7 +438,7 @@ void walk_recursive(RecursiveTraversal &scan, const HANDLE directory,
                         } else {
                             core::DirectoryEntry entry;
                             entry.state = core::EntryState::metadata_ready;
-                            entry.name_utf8 = wide_to_utf8(name);
+                            entry.name_utf8 = std::move(name_utf8);
                             entry.path_utf8 = path_utf8(child_path);
                             entry.id = stable_entry_id(entry.path_utf8);
                             entry.size_bytes = (static_cast<std::uint64_t>(information.nFileSizeHigh) << 32U) |

@@ -200,8 +200,8 @@ CatalogView::CatalogView(QWidget *parent) : QListView(parent), renameTimer_(this
     recursiveOutline_->hide();
     verticalScrollBar()->parentWidget()->installEventFilter(this);
     horizontalScrollBar()->parentWidget()->installEventFilter(this);
-    // Inset only the thumbnails; stylesheet padding would shorten the scrollbar too.
-    setViewportMargins(32, 26, 0, 0);
+    // Keep the side inset without clipping scrolled tiles below the toolbar.
+    setViewportMargins(32, 0, 0, 0);
     setEditTriggers(QAbstractItemView::SelectedClicked);
     renameTimer_.setSingleShot(true);
     renameTimer_.setTimerType(Qt::PreciseTimer);

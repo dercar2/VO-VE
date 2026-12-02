@@ -3,10 +3,12 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QFocusEvent>
 #include <QHBoxLayout>
 #include <QIconEngine>
+#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyledItemDelegate>
@@ -183,7 +185,17 @@ class SortGroup final : public QWidget {
 
 } // namespace
 
-AddressField::AddressField(QWidget *parent) : QLineEdit(parent) {
+void ToolbarTextField::contextMenuEvent(QContextMenuEvent *event) {
+    if (auto *menu = createStandardContextMenu()) {
+        for (auto *action : menu->actions()) {
+            action->setIconVisibleInMenu(false);
+        }
+        menu->setAttribute(Qt::WA_DeleteOnClose);
+        menu->popup(event->globalPos());
+    }
+}
+
+AddressField::AddressField(QWidget *parent) : ToolbarTextField(parent) {
     setStyleSheet(QStringLiteral("QLineEdit { background: transparent; border: 0; "
                                  "padding: 1px 5px; min-height: 20px; }"));
 }
@@ -207,7 +219,7 @@ void AddressField::paintEvent(QPaintEvent *event) {
     draw_frame(painter, rect(), QColor(hasFocus() ? active_border : colors.border));
 }
 
-SearchField::SearchField(QWidget *parent) : QLineEdit(parent) {
+SearchField::SearchField(QWidget *parent) : ToolbarTextField(parent) {
     setStyleSheet(QStringLiteral("QLineEdit { background: transparent; border: 0; "
                                  "padding: 1px 8px; min-height: 0; }"));
     clear_ = addAction(QIcon{}, QLineEdit::TrailingPosition);

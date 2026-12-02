@@ -94,10 +94,11 @@ void walk_recursive(RecursiveTraversal &scan, const int parent,
             }
             return;
         }
-        const std::filesystem::path child_name(record->d_name);
-        if (recursive_name_excluded(child_name)) {
+        const std::string_view name_utf8(record->d_name);
+        if (recursive_name_excluded(name_utf8)) {
             continue;
         }
+        const std::filesystem::path child_name(record->d_name);
         const auto child_path = path / child_name;
         struct stat status{};
         if (::fstatat(descriptor, record->d_name, &status, AT_SYMLINK_NOFOLLOW) != 0) {
@@ -109,10 +110,12 @@ void walk_recursive(RecursiveTraversal &scan, const int parent,
             continue;
         }
         if (S_ISDIR(status.st_mode)) {
-            walk_recursive(scan, descriptor, child_name, child_path, depth + 1);
+            if (!core::service_catalog_directory(name_utf8)) {
+                walk_recursive(scan, descriptor, child_name, child_path, depth + 1);
+            }
             continue;
         }
-        if (!S_ISREG(status.st_mode)) {
+        if (!S_ISREG(status.st_mode) || core::service_catalog_file(name_utf8)) {
             continue;
         }
         // Check file mounts too; opening O_PATH neither reads contents nor blocks on a FIFO swap.
@@ -133,7 +136,7 @@ void walk_recursive(RecursiveTraversal &scan, const int parent,
         }
         core::DirectoryEntry entry;
         entry.state = core::EntryState::metadata_ready;
-        entry.name_utf8 = path_utf8(child_name);
+        entry.name_utf8 = name_utf8;
         entry.path_utf8 = path_utf8(child_path);
         entry.id = stable_entry_id(entry.path_utf8);
         entry.size_bytes = status.st_size >= 0 ? static_cast<std::uint64_t>(status.st_size) : 0;

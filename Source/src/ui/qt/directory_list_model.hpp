@@ -76,6 +76,7 @@ class DirectoryListModel final : public QAbstractListModel, public catalog::Dire
     void begin_catalog() override;
     void append_catalog(std::vector<core::DirectoryEntry> entries) override;
     void replace_catalog(std::vector<core::DirectoryEntry> entries) override;
+    void replace_trash_catalog(std::vector<core::DirectoryEntry> entries);
     void finish_catalog() override;
     void abort_catalog() override;
     [[nodiscard]] bool last_replacement_changed() const noexcept {
@@ -116,6 +117,7 @@ class DirectoryListModel final : public QAbstractListModel, public catalog::Dire
     [[nodiscard]] std::vector<std::filesystem::path> all_entry_names(const QString &parent = {}) const;
 
   private:
+    void replace_entries(std::vector<core::DirectoryEntry> entries, bool include_service_entries);
     void prune_previews();
     void mark_previews_status(int status);
     void rebuild_row_index();

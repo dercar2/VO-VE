@@ -1,7 +1,7 @@
 #pragma once
 
 #include "directory_enumerator.hpp"
-#include "vove/core/reserved_names.hpp"
+#include "vove/core/catalog_visibility.hpp"
 
 #include <chrono>
 #include <utility>
@@ -9,12 +9,8 @@
 namespace vove::platform::detail {
 
 // Apply before opening children, including TMP-named directories (subtree pruning).
-[[nodiscard]] inline bool recursive_name_excluded(const std::filesystem::path &name) {
-    const auto text = name.u8string();
-    const std::u8string_view view(text);
-    return view.empty() || view.front() == u8'.' || core::is_internal_filename(view) ||
-           (view.size() >= 4 && core::ascii_iequal(view.substr(view.size() - 4),
-                                                  std::u8string_view(u8".tmp")));
+[[nodiscard]] inline bool recursive_name_excluded(const std::string_view name) noexcept {
+    return name.empty() || name.front() == '.' || core::catalog_name_has_suffix(name, ".tmp");
 }
 
 [[nodiscard]] inline std::size_t recursive_metadata_cost(const core::DirectoryEntry &entry) {
