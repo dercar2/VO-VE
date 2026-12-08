@@ -26,6 +26,7 @@ struct NavigationViews {
     QAbstractButton *up{};
     QAbstractButton *history_button{};
     QWidget *dialog_owner{};
+    QAbstractButton *copy_address{};
 };
 
 struct NavigationActions {

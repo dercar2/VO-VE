@@ -47,7 +47,7 @@ vove_register_focused_controller_test(vove-directory-transfer-settings-tests)
 # No models, MainWindow, preview processes or file-command workflows are linked here.
 set(vove_window_shell_test_sources
     window_shell.cpp
-    add_favorite_button.cpp
+    places_header_button.cpp
     catalog_tool_button.cpp
     create_folder_button.cpp
     drag_views.cpp

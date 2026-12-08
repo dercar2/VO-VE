@@ -1333,6 +1333,11 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
                 .detail_utf8 = "opened source path differs from the requested path"};
     }
     if (request.mode == DeleteMode::permanent_remote) {
+        if (object_is_directory && same_path(stable_path_root(*source_path), *source_path)) {
+            return {.operation_id = request.operation_id, .status = OperationStatus::unsupported,
+                    .evidence = OperationEvidence::no_commit, .source_present = true,
+                    .confirmed_snapshot = {}, .detail_utf8 = "a share root is not a removable directory"};
+        }
         const auto remote_query = GetFileInformationByHandleEx(
                                       source.get(), FileRemoteProtocolInfo, &remote,
                                       sizeof(remote)) != FALSE;
@@ -1397,7 +1402,7 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
     const auto stable_directory =
         object_is_directory && request.expected_source.size_bytes == 0 &&
         same_object_identity(revision, request.expected_source.source_revision_utf8);
-    if (!exact_snapshot && !stable_directory) {
+    if (!exact_snapshot && !(stable_directory && is_trash_purge_mode(request.mode))) {
         return {.operation_id = request.operation_id,
                 .status = OperationStatus::source_changed,
                 .evidence = OperationEvidence::no_commit,
@@ -1776,6 +1781,13 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
                 .source_matches_expected = false,
                 .confirmed_snapshot = {},
                 .detail_utf8 = "delete handle closed but the source path is occupied"};
+    }
+    if (request.mode == DeleteMode::permanent_remote && object_is_directory &&
+        disposition_error == ERROR_DIR_NOT_EMPTY) {
+        return {.operation_id = request.operation_id, .status = OperationStatus::conflict,
+                .evidence = OperationEvidence::no_commit, .platform_code = disposition_error,
+                .source_present = true, .source_matches_expected = true, .confirmed_snapshot = {},
+                .detail_utf8 = "SMB directory is not physically empty"};
     }
     auto failure = windows_failure(request, disposition_error);
     failure.detail_utf8 = "handle delete disposition could not be set: " + failure.detail_utf8;

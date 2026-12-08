@@ -799,8 +799,22 @@ void FileCommandController::paste_objects() {
 }
 void FileCommandController::prompt_transfer_selected(fileops::FileTransferKind kind) { impl_->prompt_transfer_selected(kind); }
 void FileCommandController::prompt_rename_selected() { impl_->prompt_rename_selected(); }
-void FileCommandController::prompt_delete_selected() { impl_->prompt_delete_selected(); }
-void FileCommandController::prompt_create_directory() { impl_->prompt_create_directory(); }
+void FileCommandController::prompt_delete_selected(const bool permanently) {
+    impl_->prompt_delete_selected(permanently);
+}
+void FileCommandController::prompt_create_directory(const QString &suggested_name) {
+    impl_->prompt_create_directory(suggested_name);
+}
+void FileCommandController::paste_cut_objects(const QList<core::DirectoryEntry> &entries,
+                                              std::function<void()> complete) {
+    if (refresh_current_operation_journal_state() != CurrentOperationJournalState::none) {
+        impl_->publish_status();
+        return;
+    }
+    if (!can_paste_objects()) return;
+    static_cast<void>(impl_->start_object_transfer(entries, impl_->catalog().current_path,
+        fileops::FileTransferKind::move, false, {}, std::move(complete)));
+}
 void FileCommandController::show_unfinished_operation_dialog() { impl_->show_unfinished_operation_dialog(); }
 bool FileCommandController::start_transfer_selection(const QList<core::DirectoryEntry> &entries, const QString &destination, fileops::FileTransferKind kind) { return impl_->start_transfer_selection(entries, destination, kind); }
 bool FileCommandController::start_object_transfer(const QList<core::DirectoryEntry> &entries, const QString &destination, fileops::FileTransferKind kind, bool resume) { return impl_->start_object_transfer(entries, destination, kind, resume); }

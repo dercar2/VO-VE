@@ -456,6 +456,26 @@ preview</source>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Items inside selected folders: %1</source>
+        <translation>所选文件夹中的项目：%1</translation>
+    </message>
+    <message>
+        <source>This deletion cannot be undone</source>
+        <translation>此删除操作无法撤销</translation>
+    </message>
+    <message>
+        <source>Objects permanently deleted: %1</source>
+        <translation>已永久删除的项目：%1</translation>
+    </message>
+    <message>
+        <source>Permanent deletion did not finish. Check VO-VE Trash before retrying.</source>
+        <translation>永久删除未完成。重试前请检查 VO-VE 回收站。</translation>
+    </message>
+    <message>
+        <source>Permanent deletion paused. Press F5 for options.</source>
+        <translation>永久删除已暂停。按 F5 查看可用操作。</translation>
+    </message>
+    <message>
         <source>Interface:</source>
         <translation>界面：</translation>
     </message>
@@ -491,6 +511,34 @@ preview</source>
     <message>
         <source>Copy</source>
         <translation>复制</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation>剪切</translation>
+    </message>
+    <message>
+        <source>Delete empty network folders one at a time</source>
+        <translation>请逐个删除空的网络文件夹</translation>
+    </message>
+    <message>
+        <source>Delete this folder if it is empty?</source>
+        <translation>如果此文件夹为空，是否删除？</translation>
+    </message>
+    <message>
+        <source>Folder: %1&#10;On a network drive, only an empty folder can be deleted. This cannot be undone.</source>
+        <translation>文件夹：%1&#10;在网络驱动器上只能删除空文件夹。此操作无法撤销。</translation>
+    </message>
+    <message>
+        <source>I understand that the folder will be deleted permanently</source>
+        <translation>我明白此文件夹将被永久删除</translation>
+    </message>
+    <message>
+        <source>Empty folder deleted</source>
+        <translation>已删除空文件夹</translation>
+    </message>
+    <message>
+        <source>Folder was not deleted. Only empty network folders can be deleted</source>
+        <translation>未删除文件夹。只能删除空的网络文件夹</translation>
     </message>
     <message>
         <source>Paste</source>
@@ -1073,6 +1121,10 @@ The file does not contain a recognized embedded thumbnail</source>
         <location filename="../src/ui/qt/main_window.cpp" line="6808"/>
         <source>Next page</source>
         <translation>下一页</translation>
+    </message>
+    <message>
+        <source>Go to page</source>
+        <translation>跳转到页面</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="2119"/>
@@ -3486,6 +3538,14 @@ Stage: %2</source>
 </context>
 <context>
     <name>TrashRecoveryDialog</name>
+    <message>
+        <source>Recorded permanent deletions: %1 of %2</source>
+        <translation>已记录的永久删除：%1 / %2</translation>
+    </message>
+    <message>
+        <source>Retry continues permanent deletion. It cannot restore deleted items.</source>
+        <translation>重试将继续永久删除。已删除的项目无法恢复。</translation>
+    </message>
     <message><source>An operation could not be completed.</source><translation>操作未完成。</translation></message>
     <message><source>Stop…</source><translation>停止…</translation></message>
     <message><source>Copy operation details</source><translation>复制操作详情</translation></message>

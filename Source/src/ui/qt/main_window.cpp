@@ -95,7 +95,7 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
     });
     navigation_ = std::make_unique<NavigationController>(catalog_->model(), NavigationViews{
         w.listView, w.pathEdit, w.historyMenu, w.backButton, w.forwardButton, w.upButton,
-        w.historyButton, this}, NavigationActions{
+        w.historyButton, this, w.copyAddressButton}, NavigationActions{
         .ordinary_view = [this] { return catalog_->ordinary_view(); },
         .restore_allowed = [this] { return !catalog_->search_active() && !catalog_->trash_active(); },
         .trash_view = [this] { return catalog_->trash_active(); },
@@ -169,7 +169,7 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
     commands_->setObjectName(QStringLiteral("fileCommandController"));
     selection_ = std::make_unique<SelectionController>(*w.listView, catalog_->model(), SelectionActions{
         w.createFolderAction, w.renameAction, w.deleteAction, w.copyNamesAction, w.copyPathsAction,
-        w.copyObjectsAction, w.pasteObjectsAction, w.cancelPreviewAttemptAction}, SelectionCallbacks{
+        w.copyObjectsAction, w.pasteObjectsAction, w.cancelPreviewAttemptAction, w.cutObjectsAction}, SelectionCallbacks{
         .availability = [this] { return commands_->availability(); },
         .status = [this](QString text) { status_->setOperationMessage(std::move(text)); },
         .paste_requested = [this] { commands_->paste_objects(); },
@@ -187,6 +187,9 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
         .trash_menu_requested = [this](QPoint point) { trash_->show_context_menu(point); },
         .refresh_command_actions = [this] { refresh_selection_presentation(); },
         .selection_summary_changed = [this](QString text) { status_->setSelectionSummary(std::move(text)); },
+        .paste_cut_requested = [this](const QList<core::DirectoryEntry> &entries, std::function<void()> complete) {
+            commands_->paste_cut_objects(entries, std::move(complete));
+        },
     });
     places_ = std::make_unique<PlacesController>(PlacesViewPort{
         w.favorites, w.trashFavorite, w.directoryTree, w.favoritesScrollBar}, PlacesCallbacks{
@@ -277,9 +280,19 @@ void MainWindow::connect_commands() {
         navigation_->choose_directory(shell_->widgets().chooseFolderAction->text());
     });
     connect(w.addFavoriteButton, &QToolButton::clicked, this, [this] { places_->add_current_favorite(); });
-    connect(w.createFolderAction, &QAction::triggered, this, [this] { commands_->prompt_create_directory(); });
+    connect(w.createFolderAction, &QAction::triggered, this, [this] {
+        const auto *view = shell_->widgets().listView;
+        const auto current = view->currentIndex();
+        const auto *entry = view->selectionModel()->isSelected(current)
+                                ? catalog_->model().entry_at(current) : nullptr;
+        const auto suggested = entry && entry->kind == core::EntryKind::file
+            ? QFileInfo(QString::fromUtf8(entry->name_utf8)).completeBaseName() : QString{};
+        commands_->prompt_create_directory(suggested);
+    });
     connect(w.renameAction, &QAction::triggered, this, [this] { commands_->prompt_rename_selected(); });
     connect(w.deleteAction, &QAction::triggered, this, [this] { commands_->prompt_delete_selected(); });
+    connect(w.permanentDeleteAction, &QAction::triggered, this,
+            [this] { commands_->prompt_delete_selected(true); });
     connect(w.trashAction, &QAction::triggered, this, [this] { trash_->show(); });
     connect(w.settingsAction, &QAction::triggered, this, [this] { show_settings_dialog(); });
     connect(w.updateAction, &QAction::triggered, this, [this] { show_update_dialog(); });
@@ -335,6 +348,8 @@ void MainWindow::apply_selection_presentation(const FileSelectionActionState &st
     w.renameAction->setEnabled(state.rename_enabled);
     w.deleteAction->setText(state.delete_text);
     w.deleteAction->setEnabled(state.delete_enabled);
+    w.permanentDeleteAction->setText(QCoreApplication::translate("MainWindow", "Delete permanently"));
+    w.permanentDeleteAction->setEnabled(state.delete_enabled);
     if (selection_) selection_->apply_clipboard_actions(state.selection, presentedTrashView_);
 }
 void MainWindow::apply_command_actions(const FileCommandActionState &state) {

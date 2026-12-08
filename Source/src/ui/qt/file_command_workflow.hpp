@@ -151,7 +151,8 @@ class FileCommandController::Impl final : public QObject {
         const QString &destination, const fileops::FileTransferKind kind);
     bool start_object_transfer(const QList<core::DirectoryEntry> &entries,
         const QString &destination, const fileops::FileTransferKind kind,
-        const bool resume = false, const std::optional<QByteArray> &archive_record = std::nullopt);
+        const bool resume = false, const std::optional<QByteArray> &archive_record = std::nullopt,
+        std::function<void()> completed_move = {});
     bool start_file_transfer(const QList<core::DirectoryEntry> &entries,
         const QString &destination_directory,
         const fileops::FileTransferKind kind);
@@ -199,14 +200,14 @@ class FileCommandController::Impl final : public QObject {
         std::function<void(QList<core::DirectoryEntry>)> ready, const bool trash_target = false);
     void poll_directory_preparation();
     void fail_directory_preparation();
-    void prompt_create_directory();
+    void prompt_create_directory(const QString &suggested_name);
     void prompt_rename_selected();
     void submit_single_rename(const core::DirectoryEntry &entry,
         const QString &destination_name);
     void prompt_batch_rename_selected(const QList<core::DirectoryEntry> &entries);
     void submit_batch_rename(const fileops::BatchRenamePlan &plan,
         const QList<core::DirectoryEntry> &entries);
-    void prompt_delete_selected();
+    void prompt_delete_selected(bool permanently);
     void handle_rename_result(const fileops::OperationResult &result,
         PendingRenameOperation operation);
     void handle_create_directory_result(const fileops::OperationResult &result,
@@ -217,9 +218,12 @@ class FileCommandController::Impl final : public QObject {
     void handle_batch_rename_result(const fileops::BatchRenameResult &result);
     void handle_delete_progress(const fileops::PermanentDeleteProgress &progress);
     void handle_delete_result(const fileops::PermanentDeleteResult &result);
-    bool prompt_move_entries_to_trash(const QList<core::DirectoryEntry> &entries);
+    bool prompt_move_entries_to_trash(const QList<core::DirectoryEntry> &entries,
+        bool permanently = false);
     bool confirm_and_start_trash_move(const QList<core::DirectoryEntry> &entries);
-    bool submit_trash_move(const QList<core::DirectoryEntry> &entries);
+    bool submit_trash_move(const QList<core::DirectoryEntry> &entries, bool permanently = false);
+    bool confirm_captured_permanent_delete(const QList<core::DirectoryEntry> &entries,
+        std::size_t nested_entries);
     void handle_trash_progress(const fileops::TrashProgress &progress);
     void handle_trash_result(const fileops::TrashResult &result,
         const TrashOperationIntent intent);
@@ -317,6 +321,7 @@ class FileCommandController::Impl final : public QObject {
     catalog::RequestGeneration nextTransferProbeGeneration_{1};
     catalog::RequestGeneration nextDropProbeGeneration_{1};
     fileops::FileTransferKind activeTransferKind_{fileops::FileTransferKind::copy};
+    std::function<void()> pendingCutClipboardCompletion_;
     QStringList activeFileTransferSources_;
     QString directoryTransferRecoveryManifest_;
     QString directoryTransferRecoverySource_;

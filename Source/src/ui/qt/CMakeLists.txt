@@ -133,8 +133,8 @@ add_executable(vove-ui-qt WIN32
     round_button_artwork.hpp
     create_folder_button.cpp
     create_folder_button.hpp
-    add_favorite_button.cpp
-    add_favorite_button.hpp
+    places_header_button.cpp
+    places_header_button.hpp
     catalog_tool_button.cpp
     catalog_tool_button.hpp
     catalog_tool_artwork.hpp
@@ -654,8 +654,8 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
 
     add_executable(vove-add-favorite-button-tests
         ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ui/add_favorite_button_test.cpp
-        add_favorite_button.cpp
-        add_favorite_button.hpp)
+        places_header_button.cpp
+        places_header_button.hpp)
     target_include_directories(vove-add-favorite-button-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(vove-add-favorite-button-tests PRIVATE Qt6::Test Qt6::Widgets)
     vove_copy_cxx_runtime(vove-add-favorite-button-tests)
@@ -1249,8 +1249,8 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
         round_button_artwork.hpp
         create_folder_button.cpp
         create_folder_button.hpp
-        add_favorite_button.cpp
-        add_favorite_button.hpp
+        places_header_button.cpp
+        places_header_button.hpp
         catalog_tool_button.cpp
         catalog_tool_button.hpp
         catalog_tool_artwork.hpp
@@ -1398,10 +1398,13 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     add_test(NAME vove-settings-ui-tests COMMAND vove-qt-shell-tests)
     add_test(NAME vove-file-in-use-ui-tests COMMAND vove-qt-shell-tests)
     add_test(NAME vove-trash-error-ui-tests COMMAND vove-qt-shell-tests)
+    add_test(NAME vove-f8-ui-tests COMMAND vove-qt-shell-tests)
+    set_tests_properties(vove-f8-ui-tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_F8_ONLY=1" TIMEOUT 45)
     set_tests_properties(vove-trash-error-ui-tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_TRASH_ERROR_ONLY=1" TIMEOUT 60)
     if(WIN32)
-        set_tests_properties(vove-trash-error-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(vove-trash-error-ui-tests vove-f8-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
     endif()
     set_tests_properties(vove-file-in-use-ui-tests PROPERTIES
@@ -1526,6 +1529,9 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     vove_copy_cxx_runtime(vove-preview-pane-tests)
     vove_enable_warnings(vove-preview-pane-tests)
     add_test(NAME vove-preview-pane-tests COMMAND vove-preview-pane-tests)
+    add_test(NAME vove-page-jump-tests COMMAND vove-preview-pane-tests)
+    set_tests_properties(vove-page-jump-tests PROPERTIES TIMEOUT 90 LABELS ui-focused
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_TEST_PAGE_JUMP_ONLY=1")
     add_test(NAME vove-gif-animation-ui-tests COMMAND vove-preview-pane-tests)
     set_tests_properties(vove-gif-animation-ui-tests PROPERTIES TIMEOUT 90
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_TEST_GIF_UI_ONLY=1")
@@ -1537,7 +1543,7 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     endif()
     set_tests_properties(vove-preview-pane-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     if(WIN32)
-        set_tests_properties(vove-preview-pane-tests PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(vove-preview-pane-tests vove-page-jump-tests PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
     endif()
 

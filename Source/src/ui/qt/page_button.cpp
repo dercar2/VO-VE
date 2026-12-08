@@ -1,8 +1,11 @@
 #include "page_button.hpp"
 
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 
+#include <algorithm>
 #include <array>
 
 namespace vove::ui {
@@ -76,6 +79,121 @@ void PageButton::paintEvent(QPaintEvent *) {
         painter.setPen(QPen(QColor(QStringLiteral("#F5A623")), 1.4, Qt::SolidLine));
         painter.drawEllipse(QRectF(-12.5, -12.5, 25, 25));
     }
+}
+
+PageIndicator::PageIndicator(QWidget *parent) : QLineEdit(parent) {
+    setObjectName(QStringLiteral("pageIndicator"));
+    setAlignment(Qt::AlignCenter);
+    setLayoutDirection(Qt::LeftToRight);
+    setContextMenuPolicy(Qt::PreventContextMenu);
+    setInputMethodHints(Qt::ImhDigitsOnly);
+    setStyleSheet(QStringLiteral(
+        "QLineEdit { background: transparent; padding: 0 3px; border: 1px solid transparent;"
+        " border-radius: 4px; min-height: 0; }"
+        "QLineEdit:hover, QLineEdit:focus { border-color: #F5A623; }"));
+    cancel_edit();
+    fit_width();
+}
+
+void PageIndicator::set_page(const std::uint32_t index, const std::uint32_t count) {
+    if (index == index_ && count == count_) return;
+    const auto count_changed = count_ != count;
+    index_ = index;
+    count_ = count;
+    cancel_edit();
+    if (count_changed) fit_width();
+}
+
+void PageIndicator::fit_width() {
+    const auto digits = std::max<qsizetype>(4, QString::number(count_).size());
+    const auto metrics = fontMetrics();
+    int widest_digit{};
+    for (const auto digit : QStringLiteral("0123456789"))
+        widest_digit = std::max(widest_digit, metrics.horizontalAdvance(digit));
+    setFixedSize(static_cast<int>(2 * digits) * widest_digit +
+                     metrics.horizontalAdvance(QStringLiteral(" / ")) + 12,
+                 std::max(22, metrics.height() + 4));
+}
+
+void PageIndicator::cancel_edit() {
+    setReadOnly(true);
+    setCursor(Qt::PointingHandCursor);
+    setText(count_ > 1 ? QStringLiteral("%1 / %2").arg(index_ + 1U).arg(count_) : QString{});
+    deselect();
+}
+
+void PageIndicator::begin_edit() {
+    if (count_ < 2) return;
+    setReadOnly(false);
+    setCursor(Qt::IBeamCursor);
+    setText(QString::number(index_ + 1U));
+    selectAll();
+}
+
+std::optional<std::uint32_t> PageIndicator::accept_page() {
+    if (isReadOnly()) return std::nullopt;
+    std::uint64_t requested{};
+    for (const auto digit : text().trimmed()) {
+        if (!digit.isDigit()) {
+            selectAll();
+            return std::nullopt;
+        }
+        requested = requested * 10U + static_cast<unsigned>(digit.digitValue());
+        if (requested > count_) {
+            selectAll();
+            return std::nullopt;
+        }
+    }
+    if (requested == 0) {
+        selectAll();
+        return std::nullopt;
+    }
+    cancel_edit();
+    return static_cast<std::uint32_t>(requested - 1U);
+}
+
+bool PageIndicator::event(QEvent *event) {
+    if (event->type() == QEvent::ShortcutOverride) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->key() == Qt::Key_Escape && (!isReadOnly() || key->isAutoRepeat())) {
+            event->accept();
+            return true;
+        }
+    }
+    return QLineEdit::event(event);
+}
+
+void PageIndicator::changeEvent(QEvent *event) {
+    QLineEdit::changeEvent(event);
+    if (event->type() == QEvent::FontChange) fit_width();
+}
+
+void PageIndicator::focusOutEvent(QFocusEvent *event) {
+    if (!isReadOnly()) cancel_edit();
+    QLineEdit::focusOutEvent(event);
+}
+
+void PageIndicator::keyPressEvent(QKeyEvent *event) {
+    const auto enter = event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter;
+    if (enter && isReadOnly()) begin_edit();
+    else if (event->key() == Qt::Key_Escape && (!isReadOnly() || event->isAutoRepeat())) {
+        if (!isReadOnly()) cancel_edit();
+    }
+    else {
+        QLineEdit::keyPressEvent(event);
+        return;
+    }
+    event->accept();
+}
+
+void PageIndicator::mousePressEvent(QMouseEvent *event) {
+    if (event->button() == Qt::LeftButton && isReadOnly() && count_ > 1) {
+        setFocus(Qt::MouseFocusReason);
+        begin_edit();
+        event->accept();
+        return;
+    }
+    QLineEdit::mousePressEvent(event);
 }
 
 } // namespace vove::ui

@@ -205,6 +205,10 @@ void PreviewController::attachViews(PreviewViews views, PreviewCallbacks callbac
             requestSelectedPage(selectedPageIndex_ + 1U);
         }
     });
+    connect(views_.page_indicator, &QLineEdit::returnPressed, this, [this] {
+        if (const auto page = views_.page_indicator->accept_page(); page && *page != selectedPageIndex_)
+            requestSelectedPage(*page);
+    });
     connect(views_.password, &QToolButton::clicked, this,
             &PreviewController::promptForDocumentPassword);
     connect(views_.cancel_attempt, &QAction::triggered, this,
@@ -1040,6 +1044,7 @@ std::optional<std::uint64_t> PreviewController::selectedFileSize() const {
 }
 
 void PreviewController::selectedEntryChanged(const QModelIndex &index) {
+    views_.page_indicator->cancel_edit();
     resetSelectedPreview();
     const auto *entry = views_.model->entry_at(index);
     selectedCatalogEntryId_ = entry != nullptr ? static_cast<qulonglong>(entry->id) : 0;
@@ -1596,9 +1601,7 @@ void PreviewController::update_page_navigation(const std::uint32_t page_index,
     selectedPageCount_ = page_count;
     const auto multiple_pages = page_count > 1;
     views_.page_navigation->setVisible(multiple_pages);
-    views_.page_indicator->setText(
-        multiple_pages ? QStringLiteral("%1 / %2").arg(page_index + 1U).arg(page_count)
-                       : QString{});
+    views_.page_indicator->set_page(page_index, page_count);
     views_.previous_page->setEnabled(multiple_pages && page_index > 0);
     views_.next_page->setEnabled(multiple_pages && page_index + 1U < page_count);
 }

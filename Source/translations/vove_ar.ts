@@ -456,6 +456,26 @@ preview</source>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Items inside selected folders: %1</source>
+        <translation>العناصر داخل المجلدات المحددة: %1</translation>
+    </message>
+    <message>
+        <source>This deletion cannot be undone</source>
+        <translation>لا يمكن التراجع عن هذا الحذف</translation>
+    </message>
+    <message>
+        <source>Objects permanently deleted: %1</source>
+        <translation>العناصر المحذوفة نهائيًا: %1</translation>
+    </message>
+    <message>
+        <source>Permanent deletion did not finish. Check VO-VE Trash before retrying.</source>
+        <translation>لم يكتمل الحذف النهائي. تحقق من سلة مهملات VO-VE قبل المحاولة مجددًا.</translation>
+    </message>
+    <message>
+        <source>Permanent deletion paused. Press F5 for options.</source>
+        <translation>توقف الحذف النهائي مؤقتًا. اضغط F5 لعرض الخيارات.</translation>
+    </message>
+    <message>
         <source>Interface:</source>
         <translation>الواجهة:</translation>
     </message>
@@ -491,6 +511,34 @@ preview</source>
     <message>
         <source>Copy</source>
         <translation>نسخ</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation>قص</translation>
+    </message>
+    <message>
+        <source>Delete empty network folders one at a time</source>
+        <translation>احذف مجلدات الشبكة الفارغة واحدًا تلو الآخر</translation>
+    </message>
+    <message>
+        <source>Delete this folder if it is empty?</source>
+        <translation>هل تريد حذف هذا المجلد إذا كان فارغًا؟</translation>
+    </message>
+    <message>
+        <source>Folder: %1&#10;On a network drive, only an empty folder can be deleted. This cannot be undone.</source>
+        <translation>المجلد: %1&#10;لا يمكن حذف سوى المجلدات الفارغة على محرك الشبكة. لا يمكن التراجع عن هذا الإجراء.</translation>
+    </message>
+    <message>
+        <source>I understand that the folder will be deleted permanently</source>
+        <translation>أفهم أن المجلد سيُحذف نهائيًا</translation>
+    </message>
+    <message>
+        <source>Empty folder deleted</source>
+        <translation>حُذف المجلد الفارغ</translation>
+    </message>
+    <message>
+        <source>Folder was not deleted. Only empty network folders can be deleted</source>
+        <translation>لم يُحذف المجلد. لا يمكن حذف سوى مجلدات الشبكة الفارغة</translation>
     </message>
     <message>
         <source>Paste</source>
@@ -1083,6 +1131,10 @@ The file does not contain a recognized embedded thumbnail</source>
         <location filename="../src/ui/qt/main_window.cpp" line="6808"/>
         <source>Next page</source>
         <translation>الصفحة التالية</translation>
+    </message>
+    <message>
+        <source>Go to page</source>
+        <translation>انتقل إلى الصفحة</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="2119"/>
@@ -3501,6 +3553,14 @@ Stage: %2</source>
 </context>
 <context>
     <name>TrashRecoveryDialog</name>
+    <message>
+        <source>Recorded permanent deletions: %1 of %2</source>
+        <translation>عمليات الحذف النهائي المسجلة: %1 من %2</translation>
+    </message>
+    <message>
+        <source>Retry continues permanent deletion. It cannot restore deleted items.</source>
+        <translation>تؤدي إعادة المحاولة إلى متابعة الحذف النهائي. لا يمكن استعادة العناصر المحذوفة.</translation>
+    </message>
     <message><source>An operation could not be completed.</source><translation>لم تكتمل العملية.</translation></message>
     <message><source>Stop…</source><translation>إيقاف…</translation></message>
     <message><source>Copy operation details</source><translation>نسخ تفاصيل العملية</translation></message>

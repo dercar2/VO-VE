@@ -204,7 +204,8 @@ bool active_step_matches(const PermanentDeleteTransaction &transaction) {
                location == PermanentDeleteItemLocation::temporary;
     case PermanentDeleteStep::erase:
         return transaction.phase == PermanentDeletePhase::deleting &&
-               location == PermanentDeleteItemLocation::temporary;
+               location == (transaction.deletes_empty_directory() ? PermanentDeleteItemLocation::source
+                                                                  : PermanentDeleteItemLocation::temporary);
     case PermanentDeleteStep::none:
         break;
     }
@@ -215,11 +216,41 @@ bool active_step_matches(const PermanentDeleteTransaction &transaction) {
 
 bool valid_permanent_delete_transaction(const PermanentDeleteTransaction &transaction,
                                         std::string &detail_utf8) {
-    if (transaction.version != kPermanentDeleteTransactionVersion ||
+    if ((transaction.version != kPermanentDeleteTransactionVersion && !transaction.deletes_empty_directory()) ||
         transaction.operation_id == 0 || transaction.items.empty() ||
         transaction.items.size() > kMaximumPermanentDeleteItems) {
         detail_utf8 = "permanent-delete transaction header is invalid";
         return false;
+    }
+    if (transaction.deletes_empty_directory()) {
+        if (transaction.items.size() != 1 || transaction.phase != PermanentDeletePhase::deleting) {
+            detail_utf8 = "empty directory delete must be a direct single-object operation";
+            return false;
+        }
+        const auto &item = transaction.items.front();
+        if (!item.temporary.empty() || !expected_current(item) ||
+            (item.location != PermanentDeleteItemLocation::source &&
+             item.location != PermanentDeleteItemLocation::deleted) ||
+            transaction.active_index != 0 ||
+            !active_step_matches(transaction) ||
+            (transaction.active_step == PermanentDeleteStep::none &&
+             transaction.active_evidence != OperationEvidence::none) ||
+            (transaction.failure_status == OperationStatus::success &&
+             transaction.active_evidence != OperationEvidence::none)) {
+            detail_utf8 = "empty directory delete state is inconsistent";
+            return false;
+        }
+#ifdef _WIN32
+        return valid_delete_request({.operation_id = transaction.operation_id,
+                                     .object_kind = OperationObjectKind::directory,
+                                     .source = item.source, .expected_source = item.current_snapshot,
+                                     .source_parent_identity_utf8 = {}, .guard_path = {},
+                                     .expected_guard = {}, .guard_parent_identity_utf8 = {}},
+                                    detail_utf8);
+#else
+        detail_utf8 = "direct SMB directory delete requires Windows";
+        return false;
+#endif
     }
     if ((transaction.active_step == PermanentDeleteStep::none && transaction.active_index != 0) ||
         (transaction.active_step != PermanentDeleteStep::none &&
@@ -274,14 +305,26 @@ prepare_permanent_delete_transaction(const std::vector<PermanentDeleteSource> &s
     }
     PermanentDeleteTransaction transaction;
     transaction.operation_id = operation_id;
-    transaction.items.reserve(sources.size());
-    for (std::size_t index{}; index < sources.size(); ++index) {
-        transaction.items.push_back(
-            {.source = sources[index].path,
-             .temporary = temporary_path(sources[index].path, operation_id, index),
-             .current = sources[index].path,
-             .current_snapshot = sources[index].snapshot,
-             .location = PermanentDeleteItemLocation::source});
+    if (sources.size() == 1 && sources.front().kind == OperationObjectKind::directory) {
+        auto source = sources.front().path;
+        source.make_preferred();
+        transaction.version = kEmptyDirectoryDeleteTransactionVersion;
+        transaction.phase = PermanentDeletePhase::deleting;
+        transaction.items.push_back({.source = source, .temporary = {}, .current = source,
+                                     .current_snapshot = sources.front().snapshot});
+    } else {
+        transaction.items.reserve(sources.size());
+        for (std::size_t index{}; index < sources.size(); ++index) {
+            if (sources[index].kind != OperationObjectKind::regular_file) {
+                throw std::invalid_argument("permanent delete accepts a folder only by itself");
+            }
+            transaction.items.push_back(
+                {.source = sources[index].path,
+                 .temporary = temporary_path(sources[index].path, operation_id, index),
+                 .current = sources[index].path,
+                 .current_snapshot = sources[index].snapshot,
+                 .location = PermanentDeleteItemLocation::source});
+        }
     }
     std::string detail;
     if (!valid_permanent_delete_transaction(transaction, detail)) {

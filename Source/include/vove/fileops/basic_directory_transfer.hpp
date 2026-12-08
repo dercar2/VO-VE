@@ -9,6 +9,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -159,6 +160,10 @@ load_basic_directory_transfer_manifest(const std::filesystem::path &manifest_pat
 plan_basic_directory_copy(const BasicDirectoryTransferRequest &request);
 [[nodiscard]] BasicDirectoryTransferPlanResult
 plan_basic_directory_move(const BasicDirectoryTransferRequest &request);
+[[nodiscard]] bool
+matches_basic_directory_snapshot(const std::filesystem::path &root,
+                                 std::string_view root_revision,
+                                 std::span<const BasicDirectoryTransferEntry> entries);
 [[nodiscard]] BasicDirectoryTransferResult
 execute_basic_directory_copy(const BasicDirectoryTransferManifest &manifest,
                              const BasicDirectoryTransferProgressCallback &progress = {});

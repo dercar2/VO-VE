@@ -3,7 +3,7 @@
 namespace vove::ui {
 using namespace file_command_detail;
 
-void FileCommandController::Impl::prompt_create_directory() {
+void FileCommandController::Impl::prompt_create_directory(const QString &suggested_name) {
     if (createDirectoryInFlight_ || renameInFlight_ || deleteInFlight_ || transferInFlight_ ||
         fileTransferCoordinator_.busy() || fileOperationService_.busy() ||
         pendingRenameOperation_ || batchRenameCoordinator_.busy() ||
@@ -20,7 +20,9 @@ void FileCommandController::Impl::prompt_create_directory() {
         QInputDialog::getText(dialog_owner(), QCoreApplication::translate("MainWindow", "Create Folder"),
                               QCoreApplication::translate("MainWindow", "Folder name:"),
                               QLineEdit::Normal,
-                              QCoreApplication::translate("MainWindow", "New folder"), &accepted)
+                              suggested_name.isEmpty()
+                                  ? QCoreApplication::translate("MainWindow", "New folder")
+                                  : suggested_name, &accepted)
             .trimmed();
     if (!accepted || name.isEmpty()) {
         return;
@@ -300,7 +302,10 @@ void FileCommandController::Impl::submit_batch_rename(const fileops::BatchRename
     }
 }
 
-void FileCommandController::Impl::prompt_delete_selected() {
+void FileCommandController::Impl::prompt_delete_selected(const bool permanently) {
+    if (catalog().trash_view || trashConfirmationInProgress_) {
+        return;
+    }
     const auto entries = selected_entries_in_view_order();
     const auto all_deletable_objects =
         !entries.isEmpty() && std::ranges::all_of(entries, [](const auto &entry) {
@@ -332,8 +337,6 @@ void FileCommandController::Impl::prompt_delete_selected() {
     const auto all_remote = std::ranges::all_of(entries, is_remote);
     const auto any_remote = std::ranges::any_of(entries, is_remote);
     const auto all_local = std::ranges::all_of(entries, is_local);
-    const auto any_directory = std::ranges::any_of(
-        entries, [](const auto &entry) { return entry.kind == core::EntryKind::directory; });
 #else
     // POSIX uses the private same-parent VO-VE Trash for local and mounted network files.
     // The helper verifies the supplied identity and performs the rename inside the source
@@ -341,8 +344,9 @@ void FileCommandController::Impl::prompt_delete_selected() {
     constexpr bool all_remote = false;
     constexpr bool any_remote = false;
     constexpr bool all_local = true;
-    constexpr bool any_directory = false;
 #endif
+    const bool remote_folder = all_remote && std::ranges::any_of(
+        entries, [](const auto &entry) { return entry.kind == core::EntryKind::directory; });
     std::uint64_t total_bytes{};
     for (const auto &entry : entries) {
         total_bytes += entry.size_bytes;
@@ -361,22 +365,28 @@ void FileCommandController::Impl::prompt_delete_selected() {
             publish_status();
             return;
         }
-        static_cast<void>(prompt_move_entries_to_trash(entries));
+        static_cast<void>(prompt_move_entries_to_trash(entries, permanently));
         return;
     }
-    if (any_directory) {
+    if (remote_folder && entries.size() != 1) {
         operationStatus_ = QCoreApplication::translate(
-            "MainWindow", "VO-VE Trash is unavailable for network folders on Windows");
+            "MainWindow", "Delete empty network folders one at a time");
         publish_status();
         return;
     }
 
     QMessageBox confirmation(
         QMessageBox::Warning, QCoreApplication::translate("MainWindow", "Delete permanently?"),
-        QCoreApplication::translate("MainWindow", "Delete files: %1").arg(entries.size()),
+        remote_folder
+            ? QCoreApplication::translate("MainWindow", "Delete this folder if it is empty?")
+            : QCoreApplication::translate("MainWindow", "Delete files: %1").arg(entries.size()),
         QMessageBox::NoButton, dialog_owner());
     confirmation.setObjectName(QStringLiteral("permanentDeleteConfirmation"));
-    confirmation.setInformativeText(
+    confirmation.setInformativeText(remote_folder
+        ? QCoreApplication::translate("MainWindow",
+              "Folder: %1\nOn a network drive, only an empty folder can be deleted. This cannot be undone.")
+              .arg(QDir::toNativeSeparators(QString::fromUtf8(entries.front().path_utf8)))
+        :
         QCoreApplication::translate(
             "MainWindow",
             "Path: %1\nTotal size: %2\nTrash is not guaranteed on a network resource. "
@@ -385,7 +395,9 @@ void FileCommandController::Impl::prompt_delete_selected() {
             .arg(QLocale().formattedDataSize(static_cast<qint64>(total_bytes))));
     auto *acknowledge =
         new QCheckBox(QCoreApplication::translate(
-                          "MainWindow", "I understand that the files will be deleted permanently"),
+                          "MainWindow", remote_folder
+                              ? "I understand that the folder will be deleted permanently"
+                              : "I understand that the files will be deleted permanently"),
                       &confirmation);
     acknowledge->setObjectName(QStringLiteral("permanentDeleteAcknowledge"));
     confirmation.setCheckBox(acknowledge);
@@ -397,7 +409,11 @@ void FileCommandController::Impl::prompt_delete_selected() {
     confirmation.addButton(QCoreApplication::translate("MainWindow", "Cancel"),
                            QMessageBox::RejectRole);
     connect(acknowledge, &QCheckBox::toggled, remove, &QPushButton::setEnabled);
+    trashConfirmationInProgress_ = true;
+    update_rename_action();
     confirmation.exec();
+    trashConfirmationInProgress_ = false;
+    update_rename_action();
     if (confirmation.clickedButton() != remove || !acknowledge->isChecked()) {
         return;
     }
@@ -417,14 +433,15 @@ void FileCommandController::Impl::prompt_delete_selected() {
         publish_status();
         return;
     }
-
     std::vector<fileops::PermanentDeleteSource> sources;
     sources.reserve(static_cast<std::size_t>(entries.size()));
     for (const auto &entry : entries) {
         sources.push_back({.path = native_path(QString::fromUtf8(entry.path_utf8)),
                            .snapshot = {.size_bytes = entry.size_bytes,
                                         .modified_unix_ns = entry.modified_unix_ns,
-                                        .source_revision_utf8 = entry.source_revision_utf8}});
+                                        .source_revision_utf8 = entry.source_revision_utf8},
+                           .kind = entry.kind == core::EntryKind::directory ? fileops::OperationObjectKind::directory
+                                                                          : fileops::OperationObjectKind::regular_file});
     }
     operationStatus_ = QCoreApplication::translate("MainWindow", "Safe deletion: preparing…");
     set_delete_in_flight(true);
@@ -693,8 +710,9 @@ void FileCommandController::Impl::handle_delete_result(const fileops::PermanentD
     const auto owns_recovery = permanentDeleteCoordinator_.owns_recovery();
     set_property("permanentDeleteRecoveryPending", owns_recovery);
     if (result.ok()) {
-        operationStatus_ =
-            QCoreApplication::translate("MainWindow", "Files deleted: %1").arg(result.completed);
+        operationStatus_ = result.empty_directory
+            ? QCoreApplication::translate("MainWindow", "Empty folder deleted")
+            : QCoreApplication::translate("MainWindow", "Files deleted: %1").arg(result.completed);
         ports_.clear_selection();
         begin_preview_generation();
         refresh_directory_sources();
@@ -712,6 +730,13 @@ void FileCommandController::Impl::handle_delete_result(const fileops::PermanentD
             "MainWindow", "Deletion paused. Check the network and press F5");
         begin_preview_generation(false);
         ports_.mark_all_previews_unverified();
+    } else if (result.status == fileops::PermanentDeleteRunStatus::empty_directory_not_removed) {
+        operationStatus_ = QCoreApplication::translate(
+            "MainWindow", "Folder was not deleted. Only empty network folders can be deleted");
+        if (result.operation_status != fileops::OperationStatus::success &&
+            result.operation_status != fileops::OperationStatus::conflict) {
+            operationStatus_ += QStringLiteral(": ") + operation_status_text(result.operation_status);
+        }
     } else if (result.status == fileops::PermanentDeleteRunStatus::unsupported) {
         operationStatus_ = QCoreApplication::translate(
             "MainWindow", "This resource cannot be deleted safely using the selected method");

@@ -3,11 +3,13 @@
 #include "directory_list_model.hpp"
 
 #include <QAbstractButton>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QItemSelectionModel>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -39,6 +41,11 @@ NavigationController::NavigationController(DirectoryListModel &model, Navigation
     if (views_.back) connect(views_.back, &QAbstractButton::clicked, this, [this] { back(); });
     if (views_.forward) connect(views_.forward, &QAbstractButton::clicked, this, [this] { forward(); });
     if (views_.up) connect(views_.up, &QAbstractButton::clicked, this, [this] { up(); });
+    if (views_.copy_address) {
+        connect(views_.copy_address, &QAbstractButton::clicked, this, [this] {
+            if (!path_.isEmpty()) QGuiApplication::clipboard()->setText(QDir::toNativeSeparators(path_));
+        });
+    }
     if (views_.history) connect(views_.history, &QMenu::aboutToShow, this,
                                 [this] { rebuild_history_menu(); });
     if (views_.grid) {
@@ -83,6 +90,7 @@ void NavigationController::open(const QString &path, const bool add_to_history,
     ready_ = false;
     keyboard_current_ = false;
     if (views_.address) views_.address->setText(QDir::toNativeSeparators(path_));
+    if (views_.copy_address) views_.copy_address->setEnabled(true);
     call(actions_.settings_changed);
     if (actions_.open_directory) actions_.open_directory(path_);
     if (!pending_ && views_.grid) views_.grid->scrollToTop();
@@ -109,6 +117,7 @@ void NavigationController::choose_directory(const QString &title) {
     if (!chosen.isEmpty()) open(chosen);
 }
 void NavigationController::show_location_caption(const QString &caption) {
+    if (views_.copy_address) views_.copy_address->setEnabled(false);
     if (views_.address) views_.address->setText(caption);
 }
 void NavigationController::save() {

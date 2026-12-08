@@ -21,6 +21,7 @@ enum class PermanentDeleteRunStatus : std::uint8_t {
     recovery_required,
     journal_error,
     stopped,
+    empty_directory_not_removed,
 };
 
 struct PermanentDeleteProgress {
@@ -36,6 +37,7 @@ struct PermanentDeleteResult {
     std::size_t completed{};
     std::size_t total{};
     std::string detail_utf8;
+    bool empty_directory{};
 
     [[nodiscard]] bool ok() const noexcept {
         return status == PermanentDeleteRunStatus::success;

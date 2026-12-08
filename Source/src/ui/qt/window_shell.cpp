@@ -1,5 +1,4 @@
 #include "window_shell.hpp"
-#include "add_favorite_button.hpp"
 #include "catalog_tool_button.hpp"
 #include "create_folder_button.hpp"
 #include "drag_views.hpp"
@@ -8,6 +7,7 @@
 #include "main_menu_dialog.hpp"
 #include "navigation_button.hpp"
 #include "page_button.hpp"
+#include "places_header_button.hpp"
 #include "preview_modified_label.hpp"
 #include "preview_name_label.hpp"
 #include "scrollbar_style.hpp"
@@ -593,6 +593,14 @@ void WindowShell::build_ui() {
     widgets_.deleteAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     widgets_.deleteAction->setEnabled(false);
     widgets_.listView->addAction(widgets_.deleteAction);
+    widgets_.permanentDeleteAction =
+        new QAction(QCoreApplication::translate("MainWindow", "Delete permanently"), &window_);
+    widgets_.permanentDeleteAction->setObjectName(QStringLiteral("permanentDeleteAction"));
+    widgets_.permanentDeleteAction->setShortcut(QKeySequence(Qt::Key_F8));
+    widgets_.permanentDeleteAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    widgets_.permanentDeleteAction->setAutoRepeat(false);
+    widgets_.permanentDeleteAction->setEnabled(false);
+    widgets_.listView->addAction(widgets_.permanentDeleteAction);
     widgets_.copyNamesAction = new QAction(QCoreApplication::translate("MainWindow", "Copy name"), &window_);
     widgets_.copyNamesAction->setObjectName(QStringLiteral("copyNamesAction"));
     widgets_.cancelPreviewAttemptAction =
@@ -617,6 +625,11 @@ void WindowShell::build_ui() {
     widgets_.copyObjectsAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     widgets_.copyObjectsAction->setEnabled(false);
     widgets_.listView->addAction(widgets_.copyObjectsAction);
+    widgets_.cutObjectsAction = new QAction(QCoreApplication::translate("MainWindow", "Cut"), &window_);
+    widgets_.cutObjectsAction->setObjectName(QStringLiteral("cutObjectsAction"));
+    widgets_.cutObjectsAction->setShortcut(QKeySequence::Cut);
+    widgets_.cutObjectsAction->setShortcutVisibleInContextMenu(true);
+    widgets_.cutObjectsAction->setEnabled(false);
     widgets_.pasteObjectsAction = new QAction(QCoreApplication::translate("MainWindow", "Paste"), &window_);
     widgets_.pasteObjectsAction->setObjectName(QStringLiteral("pasteObjectsAction"));
     widgets_.pasteObjectsAction->setShortcut(QKeySequence::Paste);
@@ -650,14 +663,14 @@ void WindowShell::build_ui() {
     widgets_.favoritesHeader->setObjectName(QStringLiteral("favoritesHeader"));
     widgets_.favoritesHeader->setAcceptDrops(true);
     auto *favorites_header_layout = new QHBoxLayout(widgets_.favoritesHeader);
-    favorites_header_layout->setContentsMargins(8, 3, 8, 4);
     widgets_.favoritesTitle =
         new QLabel(QCoreApplication::translate("MainWindow", "Favorites"), favorites_panel);
     widgets_.favoritesTitle->setObjectName(QStringLiteral("sectionTitle"));
     widgets_.favoritesTitle->setAttribute(Qt::WA_TransparentForMouseEvents);
     favorites_header_layout->addWidget(widgets_.favoritesTitle);
     favorites_header_layout->addStretch(1);
-    widgets_.addFavoriteButton = new AddFavoriteButton(widgets_.favoritesHeader);
+    widgets_.addFavoriteButton =
+        new PlacesHeaderButton(PlacesHeaderButton::Glyph::add_favorite, widgets_.favoritesHeader);
     widgets_.addFavoriteButton->setObjectName(QStringLiteral("addFavoriteButton"));
     favorites_header_layout->addWidget(widgets_.addFavoriteButton);
     auto *favorites_body = new QWidget(favorites_panel);
@@ -733,7 +746,12 @@ void WindowShell::build_ui() {
     widgets_.directoryHeader->setObjectName(QStringLiteral("directoryHeader"));
     auto *directory_header_layout = new QHBoxLayout(widgets_.directoryHeader);
     const auto scroll_extent = window_.style()->pixelMetric(QStyle::PM_ScrollBarExtent);
-    directory_header_layout->setContentsMargins(scroll_extent, 3, scroll_extent, 4);
+    directory_header_layout->setSpacing(4);
+    widgets_.copyAddressButton =
+        new PlacesHeaderButton(PlacesHeaderButton::Glyph::copy_address, widgets_.directoryHeader);
+    widgets_.copyAddressButton->setObjectName(QStringLiteral("copyAddressButton"));
+    widgets_.copyAddressButton->setEnabled(false);
+    directory_header_layout->addWidget(widgets_.copyAddressButton);
     widgets_.pathEdit = new AddressField(widgets_.directoryHeader);
     widgets_.pathEdit->setObjectName(QStringLiteral("pathEdit"));
     widgets_.pathEdit->setClearButtonEnabled(false);
@@ -742,7 +760,7 @@ void WindowShell::build_ui() {
 
     widgets_.chooseFolderAction = widgets_.pathEdit->addAction(QIcon(), QLineEdit::TrailingPosition);
     widgets_.chooseFolderAction->setObjectName(QStringLiteral("chooseFolderAction"));
-    directory_header_layout->addWidget(widgets_.pathEdit);
+    directory_header_layout->addWidget(widgets_.pathEdit, 1);
 
     widgets_.directoryTree = new DirectoryTreeView(tree_panel);
     widgets_.directoryTree->setObjectName(QStringLiteral("directoryTree"));
@@ -795,11 +813,7 @@ void WindowShell::build_ui() {
         new PageButton(PageDirection::next, QCoreApplication::translate("MainWindow", "Next page"),
                        widgets_.pageNavigation);
     widgets_.nextPageButton->setObjectName(QStringLiteral("nextPage"));
-    widgets_.pageIndicator = new QLabel(widgets_.pageNavigation);
-    widgets_.pageIndicator->setObjectName(QStringLiteral("pageIndicator"));
-    widgets_.pageIndicator->setAlignment(Qt::AlignCenter);
-    widgets_.pageIndicator->setMinimumWidth(
-        widgets_.pageIndicator->fontMetrics().horizontalAdvance(QStringLiteral("0000 / 0000")));
+    widgets_.pageIndicator = new PageIndicator(widgets_.pageNavigation);
     page_navigation_layout->addStretch(1);
     page_navigation_layout->addWidget(widgets_.previousPageButton);
     page_navigation_layout->addWidget(widgets_.pageIndicator);
@@ -890,8 +904,19 @@ void WindowShell::retranslate() {
     widgets_.listView->verticalScrollBar()->setSingleStep(2 * widgets_.listView->fontMetrics().height());
     const auto header_height =
         std::max({widgets_.pathEdit->sizeHint().height(), widgets_.favoritesTitle->sizeHint().height(),
-                  widgets_.addFavoriteButton->height()}) +
+                  widgets_.addFavoriteButton->height(), widgets_.copyAddressButton->height()}) +
         7;
+    // Both headers follow the same direction as their views. Align the plus with the
+    // Favorites list/scrollbar boundary and keep the path field's trailing inset.
+    const auto set_header_insets = [](QWidget *header, const int leading, const int trailing) {
+        const auto rtl = header->isRightToLeft();
+        header->layout()->setContentsMargins(rtl ? trailing : leading, 3,
+                                             rtl ? leading : trailing, 4);
+    };
+    const auto rail_width = widgets_.favoritesScrollBar->sizeHint().width();
+    const auto half_add_width = (widgets_.addFavoriteButton->width() + 1) / 2;
+    set_header_insets(widgets_.favoritesHeader, 8, std::max(0, rail_width - half_add_width));
+    set_header_insets(widgets_.directoryHeader, 8, window_.style()->pixelMetric(QStyle::PM_ScrollBarExtent));
     widgets_.favoritesHeader->setFixedHeight(header_height);
     widgets_.directoryHeader->setFixedHeight(header_height);
     const auto trash_row_height = std::max(24, widgets_.trashFavorite->sizeHintForRow(0));
@@ -919,6 +944,7 @@ void WindowShell::retranslate() {
         button->setToolTip(text);
         button->setAccessibleName(text);
     };
+    set_tool_text(widgets_.copyAddressButton, QCoreApplication::translate("MainWindow", "Copy full path"));
     set_tool_text(widgets_.backButton, QCoreApplication::translate("MainWindow", "Back"));
     set_tool_text(widgets_.forwardButton, QCoreApplication::translate("MainWindow", "Forward"));
     set_tool_text(widgets_.historyButton, QCoreApplication::translate("MainWindow", "Navigation history"));
@@ -985,6 +1011,9 @@ void WindowShell::retranslate() {
     widgets_.trashAction->setText(QCoreApplication::translate("MainWindow", "VO-VE Trash…"));
     set_tool_text(widgets_.previousPageButton, QCoreApplication::translate("MainWindow", "Previous page"));
     set_tool_text(widgets_.nextPageButton, QCoreApplication::translate("MainWindow", "Next page"));
+    const auto page_label = QCoreApplication::translate("MainWindow", "Go to page");
+    widgets_.pageIndicator->setToolTip(page_label);
+    widgets_.pageIndicator->setAccessibleName(page_label);
     widgets_.passwordButton->setText(QCoreApplication::translate("MainWindow", "Enter password"));
     widgets_.passwordButton->setAccessibleName(
         QCoreApplication::translate("MainWindow", "Enter document password"));
@@ -1002,6 +1031,7 @@ void WindowShell::retranslate() {
         QCoreApplication::translate("MainWindow", "Cancel preview attempt"));
     widgets_.copyPathsAction->setText(QCoreApplication::translate("MainWindow", "Copy full path"));
     widgets_.copyObjectsAction->setText(QCoreApplication::translate("MainWindow", "Copy"));
+    widgets_.cutObjectsAction->setText(QCoreApplication::translate("MainWindow", "Cut"));
     widgets_.pasteObjectsAction->setText(QCoreApplication::translate("MainWindow", "Paste"));
     widgets_.listView->viewport()->update();
 }

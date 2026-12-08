@@ -776,7 +776,11 @@ bool valid_delete_request(const DeleteRequest &request, std::string &detail_utf8
         return false;
     }
     if (request.object_kind == OperationObjectKind::directory &&
-        !is_trash_purge_mode(request.mode)) {
+        !is_trash_purge_mode(request.mode)
+#ifdef _WIN32
+        && request.mode != DeleteMode::permanent_remote
+#endif
+    ) {
         detail_utf8 = "directory deletion is restricted to VO-VE Trash purge";
         return false;
     }
@@ -830,6 +834,17 @@ bool valid_delete_request(const DeleteRequest &request, std::string &detail_utf8
         }
     }
 #ifdef _WIN32
+    if (request.mode == DeleteMode::permanent_remote &&
+        request.object_kind == OperationObjectKind::directory &&
+        (request.expected_source.size_bytes != 0 ||
+         !valid_destination_filename(request.source.filename(), detail_utf8) ||
+         core::is_internal_filename(request.source.filename().u8string()) ||
+         !request.source_parent_identity_utf8.empty() || !request.guard_path.empty() ||
+         !request.expected_guard.source_revision_utf8.empty() || request.expected_guard.size_bytes != 0 ||
+         request.expected_guard.modified_unix_ns != 0 || !request.guard_parent_identity_utf8.empty())) {
+        if (detail_utf8.empty()) detail_utf8 = "remote empty directory request has invalid guards or path";
+        return false;
+    }
     if (!detail::valid_strong_delete_revision(request.expected_source.source_revision_utf8) ||
         stable_object_identity(request.expected_source.source_revision_utf8).empty()) {
         detail_utf8 = "delete request requires a strong local or typed SMB source identity";

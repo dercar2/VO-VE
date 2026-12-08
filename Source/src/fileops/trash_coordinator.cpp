@@ -2643,9 +2643,15 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                 .detail_utf8 = {}};
     }
 
+    struct PermanentDeleteRecords {
+        std::vector<std::byte> published;
+        std::vector<std::byte> rescue_plan;
+    };
+
     [[nodiscard]] TrashResult continue_transaction(TrashTransaction transaction,
                                                    const Progress &progress,
-                                                   const std::stop_token &stop) {
+                                                   const std::stop_token &stop,
+                                                   PermanentDeleteRecords *records = nullptr) {
         std::string detail;
         if (transaction.phase == TrashPhase::prepared) {
             const auto prepared = ensure_container(transaction);
@@ -2711,11 +2717,14 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         }
         if (transaction.phase == TrashPhase::prepared) {
 #ifdef _WIN32
-            const auto plan_payload = encode_trash_transaction(transaction);
+            auto plan_payload = encode_trash_transaction(transaction);
             if (!publish_manifest_copy(trash_rescue_plan_path(transaction), plan_payload,
                                        "trash rescue plan", detail)) {
                 return recovery_result(
                     transaction, {StepOutcome::journal_error, OperationStatus::io_error, detail});
+            }
+            if (records != nullptr) {
+                records->rescue_plan = std::move(plan_payload);
             }
 #endif
             transaction.phase = TrashPhase::moving;
@@ -2762,7 +2771,7 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         }
         if (transaction.phase == TrashPhase::published) {
             const auto path = manifest_path(options.manifest_directory, transaction.operation_id);
-            const auto expected = encode_trash_transaction(transaction);
+            auto expected = encode_trash_transaction(transaction);
 #ifdef _WIN32
             if (!publish_manifest_copy(trash_rescue_manifest_path(transaction), expected,
                                        "trash rescue manifest", detail) ||
@@ -2786,6 +2795,9 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                         .manifest_path = path,
                         .stored_paths = {},
                         .detail_utf8 = std::move(detail)};
+            }
+            if (records != nullptr) {
+                records->published = std::move(expected);
             }
             std::vector<std::filesystem::path> stored_paths;
             stored_paths.reserve(transaction.items.size());
@@ -3134,8 +3146,46 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                 .detail_utf8 = "trash purge phase is not recoverable"};
     }
 
+    std::optional<TrashResult>
+    confirm_captured_delete(const std::vector<TrashSource> &sources, const std::uint64_t operation_id,
+                            const PermanentDeleteConfirmation &confirm_delete,
+                            const std::stop_token &stop) {
+        if (!confirm_delete) return std::nullopt;
+        std::size_t nested_entries{};
+        for (const auto &source : sources) nested_entries += source.directory_entries.size();
+        if (!confirm_delete(nested_entries, stop) || stop.stop_requested()) {
+            return TrashResult{.status = TrashRunStatus::cancelled,
+                               .operation_status = OperationStatus::success,
+                               .total = sources.size(), .manifest_path = {}, .stored_paths = {},
+                               .detail_utf8 = {}};
+        }
+        if (nested_entries == 0 && std::ranges::none_of(sources, [](const auto &source) {
+                return source.kind == TrashItemKind::directory;
+            })) {
+            return std::nullopt;
+        }
+        auto current = sources;
+        if (const auto failed = capture_trash_directories(current, operation_id)) return failed;
+        if (!std::ranges::equal(sources, current, [](const auto &left, const auto &right) {
+                return std::ranges::equal(left.directory_entries, right.directory_entries,
+                    [](const auto &a, const auto &b) {
+                        return a.relative_path == b.relative_path && a.kind == b.kind &&
+                               a.size_bytes == b.size_bytes && a.modified_unix_ns == b.modified_unix_ns &&
+                               same_source_revision(a.source_revision_utf8, b.source_revision_utf8);
+                    });
+            })) {
+            return TrashResult{.status = TrashRunStatus::invalid_request,
+                               .operation_status = OperationStatus::source_changed,
+                               .total = sources.size(), .manifest_path = {}, .stored_paths = {},
+                               .detail_utf8 = "folder contents changed after deletion confirmation"};
+        }
+        return std::nullopt;
+    }
+
     [[nodiscard]] TrashResult run_new(const std::vector<TrashSource> &sources,
-                                      const Progress &progress, const std::stop_token &stop) {
+                                      const Progress &progress, const std::stop_token &stop,
+                                      const PermanentDeleteConfirmation &confirm_delete,
+                                      PermanentDeleteRecords *records) {
 #ifndef _WIN32
         if (!initialization_error.empty() || options.journal_path.empty() ||
             options.manifest_directory.empty() || sources.empty()) {
@@ -3183,6 +3233,9 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         if (const auto captured = capture_trash_directories(prepared_sources, operation_id)) {
             return *captured;
         }
+        if (const auto declined = confirm_captured_delete(prepared_sources, operation_id, confirm_delete, stop)) {
+            return *declined;
+        }
         if (const auto quota = verify_quota(prepared_sources, stop)) {
             return *quota;
         }
@@ -3226,7 +3279,7 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                     .stored_paths = {},
                     .detail_utf8 = std::move(detail)};
         }
-        return continue_transaction(std::move(transaction), progress, stop);
+        return continue_transaction(std::move(transaction), progress, stop, records);
 #else
         if (!initialization_error.empty() || options.journal_path.empty() ||
             options.manifest_directory.empty() || sources.empty()) {
@@ -3256,6 +3309,9 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         auto prepared_sources = sources;
         if (const auto captured = capture_trash_directories(prepared_sources, operation_id)) {
             return *captured;
+        }
+        if (const auto declined = confirm_captured_delete(prepared_sources, operation_id, confirm_delete, stop)) {
+            return *declined;
         }
         for (const auto &source : prepared_sources) {
             if (classify_delete_target(source.path) != DeleteTargetKind::local) {
@@ -3354,7 +3410,7 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                     .stored_paths = {},
                     .detail_utf8 = std::move(detail)};
         }
-        return continue_transaction(std::move(transaction), progress, stop);
+        return continue_transaction(std::move(transaction), progress, stop, records);
 #endif
     }
 
@@ -3533,9 +3589,20 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
 #endif
     }
 
+    [[nodiscard]] static bool exact_manifest_generations(const std::filesystem::path &path,
+                                                          const std::vector<std::byte> &payload) {
+        const DurableJournalStore store(path);
+        const auto primary = store.read_primary_generation();
+        const auto previous = store.read_previous_generation();
+        return primary.ok() && primary.payload == payload && previous.ok() &&
+               previous.payload == payload &&
+               store.read_physical_generation(DurableJournalGeneration::temporary).status ==
+                   DurableJournalStatus::not_found;
+    }
+
     [[nodiscard]] TrashResult run_purge_new(const std::filesystem::path &requested_manifest,
-                                            const Progress &progress, const std::stop_token &stop) {
-#ifndef _WIN32
+                                            const Progress &progress, const std::stop_token &stop,
+                                            const PermanentDeleteRecords *records = nullptr) {
         if (!initialization_error.empty() || requested_manifest.empty() ||
             !requested_manifest.is_absolute() || requested_manifest.extension() != ".vtrash") {
             return {.status = TrashRunStatus::invalid_request,
@@ -3551,7 +3618,10 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         const auto loaded = DurableJournalStore(requested_manifest).read();
         TrashTransaction transaction;
         std::string detail;
-        if (!loaded.ok() || !decode_trash_transaction(loaded.payload, transaction, detail) ||
+        if (records != nullptr && loaded.payload != records->published) {
+            detail = "published deletion manifest changed before purge";
+        }
+        if (!loaded.ok() || !detail.empty() || !decode_trash_transaction(loaded.payload, transaction, detail) ||
             transaction.phase != TrashPhase::published) {
             return {.status = TrashRunStatus::invalid_request,
                     .operation_status = OperationStatus::invalid_request,
@@ -3562,6 +3632,7 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                     .detail_utf8 = detail.empty() ? "trash manifest is invalid or unavailable"
                                                   : std::move(detail)};
         }
+#ifndef _WIN32
         if (!trusted_posix_trash_storage(transaction)) {
             return {.status = TrashRunStatus::invalid_request,
                     .operation_status = OperationStatus::invalid_request,
@@ -3581,56 +3652,7 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                     .stored_paths = {},
                     .detail_utf8 = "trash manifest is outside its owned location"};
         }
-        const auto published_payload = encode_trash_transaction(transaction);
-        if (!publish_manifest_copy(central, published_payload, "trash manifest", detail,
-                                   loaded.payload, true)) {
-            return {.status = TrashRunStatus::journal_error,
-                    .operation_status = OperationStatus::io_error,
-                    .completed = 0,
-                    .total = transaction.items.size(),
-                    .manifest_path = requested_manifest,
-                    .stored_paths = {},
-                    .detail_utf8 = std::move(detail)};
-        }
-        transaction.phase = TrashPhase::purge_prepared;
-        clear_active(transaction);
-        if (!persist(transaction, detail)) {
-            return {.status = TrashRunStatus::journal_error,
-                    .operation_status = OperationStatus::io_error,
-                    .completed = 0,
-                    .total = transaction.items.size(),
-                    .manifest_path = requested_manifest,
-                    .stored_paths = {},
-                    .detail_utf8 = std::move(detail)};
-        }
-        return continue_purge(std::move(transaction), progress, stop);
 #else
-        if (!initialization_error.empty() || requested_manifest.empty() ||
-            !requested_manifest.is_absolute() || requested_manifest.extension() != ".vtrash") {
-            return {.status = TrashRunStatus::invalid_request,
-                    .operation_status = OperationStatus::invalid_request,
-                    .completed = 0,
-                    .total = 0,
-                    .manifest_path = requested_manifest,
-                    .stored_paths = {},
-                    .detail_utf8 = initialization_error.empty()
-                                       ? "trash purge manifest path is invalid"
-                                       : initialization_error};
-        }
-        const auto loaded = DurableJournalStore(requested_manifest).read();
-        TrashTransaction transaction;
-        std::string detail;
-        if (!loaded.ok() || !decode_trash_transaction(loaded.payload, transaction, detail) ||
-            transaction.phase != TrashPhase::published) {
-            return {.status = TrashRunStatus::invalid_request,
-                    .operation_status = OperationStatus::invalid_request,
-                    .completed = 0,
-                    .total = 0,
-                    .manifest_path = requested_manifest,
-                    .stored_paths = {},
-                    .detail_utf8 = detail.empty() ? "trash manifest is invalid or unavailable"
-                                                  : std::move(detail)};
-        }
         const auto central = manifest_path(options.manifest_directory, transaction.operation_id);
         const auto rescue = trash_rescue_manifest_path(transaction);
         if (requested_manifest.lexically_normal() != central.lexically_normal() &&
@@ -3653,22 +3675,61 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                     .stored_paths = {},
                     .detail_utf8 = std::move(detail)};
         }
-        const auto published_payload = encode_trash_transaction(transaction);
-        const auto requested = requested_manifest.lexically_normal();
-        if (!publish_manifest_copy(rescue, published_payload, "trash rescue manifest", detail,
-                                   loaded.payload, requested == rescue.lexically_normal()) ||
-            !publish_manifest_copy(central, published_payload, "trash manifest", detail,
-                                   loaded.payload, requested == central.lexically_normal())) {
-            return {.status = TrashRunStatus::journal_error,
-                    .operation_status = OperationStatus::io_error,
-                    .completed = 0,
-                    .total = transaction.items.size(),
-                    .manifest_path = requested_manifest,
-                    .stored_paths = {},
-                    .detail_utf8 = std::move(detail)};
+#endif
+        if (records != nullptr) {
+            const auto verified = exact_manifest_generations(central, records->published)
+#ifdef _WIN32
+                && exact_manifest_generations(rescue, records->published)
+                && exact_manifest_generations(trash_rescue_plan_path(transaction), records->rescue_plan)
+#endif
+                ;
+            if (!verified) {
+                return {.status = TrashRunStatus::invalid_request,
+                        .operation_status = OperationStatus::conflict,
+                        .completed = 0, .total = transaction.items.size(),
+                        .manifest_path = requested_manifest, .stored_paths = {},
+                        .detail_utf8 = "deletion records changed before purge"};
+            }
+            for (const auto &item : transaction.items) {
+                if (stop.stop_requested()) break;
+                if (item.kind == TrashItemKind::directory &&
+                    !matches_basic_directory_snapshot(item.stored, item.current_snapshot.source_revision_utf8,
+                                                      item.directory_entries)) {
+                    return {.status = TrashRunStatus::invalid_request,
+                            .operation_status = OperationStatus::source_changed,
+                            .completed = 0, .total = transaction.items.size(),
+                            .manifest_path = requested_manifest, .stored_paths = {},
+                            .detail_utf8 = "staged folder no longer matches the confirmed contents"};
+                }
+            }
+        } else {
+            const auto published_payload = encode_trash_transaction(transaction);
+#ifdef _WIN32
+            const auto requested = requested_manifest.lexically_normal();
+            const auto saved = publish_manifest_copy(rescue, published_payload, "trash rescue manifest", detail,
+                                                     loaded.payload, requested == rescue.lexically_normal()) &&
+                               publish_manifest_copy(central, published_payload, "trash manifest", detail,
+                                                     loaded.payload, requested == central.lexically_normal());
+#else
+            const auto saved = publish_manifest_copy(central, published_payload, "trash manifest", detail,
+                                                     loaded.payload, true);
+#endif
+            if (!saved) {
+                return {.status = TrashRunStatus::journal_error,
+                        .operation_status = OperationStatus::io_error,
+                        .completed = 0, .total = transaction.items.size(),
+                        .manifest_path = requested_manifest, .stored_paths = {},
+                        .detail_utf8 = std::move(detail)};
+            }
         }
         transaction.phase = TrashPhase::purge_prepared;
         clear_active(transaction);
+        if (records != nullptr && stop.stop_requested()) {
+            return {.status = TrashRunStatus::cancelled,
+                    .operation_status = OperationStatus::success,
+                    .completed = 0, .total = transaction.items.size(),
+                    .manifest_path = requested_manifest, .stored_paths = {}, .detail_utf8 = {}};
+        }
         if (!persist(transaction, detail)) {
             return {.status = TrashRunStatus::journal_error,
                     .operation_status = OperationStatus::io_error,
@@ -3679,7 +3740,6 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                     .detail_utf8 = std::move(detail)};
         }
         return continue_purge(std::move(transaction), progress, stop);
-#endif
     }
 
     [[nodiscard]] TrashResult run_resume(const Progress &progress, const std::stop_token &stop,
@@ -3854,7 +3914,7 @@ TrashCoordinator::~TrashCoordinator() {
 }
 
 bool TrashCoordinator::start(std::vector<TrashSource> sources, Progress progress,
-                             Completion completion) {
+                             Completion completion, PermanentDeleteConfirmation confirm_delete) {
     const auto state = state_;
     if (sources.empty()) {
         return false;
@@ -3866,9 +3926,30 @@ bool TrashCoordinator::start(std::vector<TrashSource> sources, Progress progress
     }
     return state->launch(
         std::move(lease),
-        [state, sources = std::move(sources)](const Progress &callback,
-                                              const std::stop_token &stop) mutable {
-            return state->run_new(sources, callback, stop);
+        [state, sources = std::move(sources), confirm_delete = std::move(confirm_delete)](
+            const Progress &callback, const std::stop_token &stop) {
+            State::PermanentDeleteRecords records;
+            auto result = state->run_new(sources, callback, stop, confirm_delete,
+                                         confirm_delete ? &records : nullptr);
+            if (!confirm_delete || !result.ok()) {
+                return result;
+            }
+            // Until purge intent is durable the staged objects remain restorable. Resume of a
+            // move never infers consent to purge; only this confirmed call can cross that boundary.
+            if (stop.stop_requested() || records.published.empty()) {
+                result.status = TrashRunStatus::stopped;
+                result.operation_status = OperationStatus::unknown_outcome;
+                result.completed = 0;
+                result.permanent_delete_staged = true;
+                return result;
+            }
+            if (callback) {
+                callback({.phase = TrashPhase::purge_prepared, .completed = 0,
+                          .total = result.total, .source = {}});
+            }
+            auto purged = state->run_purge_new(result.manifest_path, callback, stop, &records);
+            purged.permanent_delete_staged = !purged.ok();
+            return purged;
         },
         std::move(progress), std::move(completion));
 }

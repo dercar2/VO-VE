@@ -12,6 +12,7 @@
 namespace vove::fileops {
 
 inline constexpr std::uint32_t kPermanentDeleteTransactionVersion = 1;
+inline constexpr std::uint32_t kEmptyDirectoryDeleteTransactionVersion = 2;
 inline constexpr std::size_t kMaximumPermanentDeleteItems = 10'000;
 
 enum class PermanentDeletePhase : std::uint8_t {
@@ -38,6 +39,7 @@ enum class PermanentDeleteStep : std::uint8_t {
 struct PermanentDeleteSource {
     std::filesystem::path path;
     SourceSnapshot snapshot;
+    OperationObjectKind kind{OperationObjectKind::regular_file};
 };
 
 struct PermanentDeleteItem {
@@ -58,6 +60,10 @@ struct PermanentDeleteTransaction {
     OperationStatus failure_status{OperationStatus::success};
     std::string failure_detail_utf8;
     std::vector<PermanentDeleteItem> items;
+
+    [[nodiscard]] bool deletes_empty_directory() const noexcept {
+        return version == kEmptyDirectoryDeleteTransactionVersion;
+    }
 };
 
 [[nodiscard]] bool valid_permanent_delete_transaction(const PermanentDeleteTransaction &transaction,

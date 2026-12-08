@@ -25,6 +25,7 @@ namespace vove::ui {
 
 class DirectoryListModel;
 class PageButton;
+class PageIndicator;
 class PreviewModifiedLabel;
 class PreviewNameLabel;
 class ZoomPreview;
@@ -69,7 +70,7 @@ struct PreviewViews {
     PageButton *previous_page{};
     PageButton *next_page{};
     QToolButton *password{};
-    QLabel *page_indicator{};
+    PageIndicator *page_indicator{};
     QAction *cancel_attempt{};
 };
 

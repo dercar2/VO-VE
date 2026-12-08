@@ -214,6 +214,8 @@ struct PermanentDeleteCoordinator::State : std::enable_shared_from_this<State> {
         return {.operation_id = step_operation_id(transaction, PermanentDeleteStep::erase, index),
                 .action = DeleteAction::execute,
                 .mode = DeleteMode::permanent_remote,
+                .object_kind = transaction.deletes_empty_directory() ? OperationObjectKind::directory
+                                                                     : OperationObjectKind::regular_file,
                 .source = item.current,
                 .expected_source = item.current_snapshot,
                 .source_parent_identity_utf8 = {},
@@ -409,7 +411,8 @@ struct PermanentDeleteCoordinator::State : std::enable_shared_from_this<State> {
                 .operation_status = step.status,
                 .completed = count_location(transaction, PermanentDeleteItemLocation::deleted),
                 .total = transaction.items.size(),
-                .detail_utf8 = step.detail};
+                .detail_utf8 = step.detail,
+                .empty_directory = transaction.deletes_empty_directory()};
     }
 
     [[nodiscard]] PermanentDeleteResult rollback(PermanentDeleteTransaction &transaction,
@@ -444,9 +447,41 @@ struct PermanentDeleteCoordinator::State : std::enable_shared_from_this<State> {
                     original_detail.empty() ? "permanent delete was rolled back" : original_detail};
     }
 
+    [[nodiscard]] PermanentDeleteResult finish_empty_directory(PermanentDeleteTransaction &transaction,
+                                                               const Progress &progress,
+                                                               const std::stop_token &stop,
+                                                               const bool resume) {
+        StepResult result{StepOutcome::no_commit, transaction.failure_status,
+                          transaction.failure_detail_utf8};
+        if (transaction.items.front().location == PermanentDeleteItemLocation::deleted) {
+            result = {StepOutcome::committed, OperationStatus::success, {}};
+        } else if (resume || transaction.active_step != PermanentDeleteStep::none) {
+            // A previous-generation record may predate dispatch of the erase.
+            transaction.active_step = PermanentDeleteStep::erase;
+            result = reconcile_active(transaction, stop);
+        } else if (!stop.stop_requested()) {
+            result = execute_step(transaction, 0, PermanentDeleteStep::erase, progress, stop);
+        }
+        // Rechecking a suspended operation never sends a second delete. In the
+        // no-commit case there is no hidden name or partial directory to restore.
+        if (result.outcome != StepOutcome::committed && result.outcome != StepOutcome::no_commit)
+            return recovery_result(transaction, result);
+        std::string detail;
+        if (!remove_journal(detail))
+            return recovery_result(transaction, {StepOutcome::journal_error, OperationStatus::io_error, detail});
+        const auto committed = result.outcome == StepOutcome::committed;
+        return {.status = committed ? PermanentDeleteRunStatus::success
+                                    : PermanentDeleteRunStatus::empty_directory_not_removed,
+                .operation_status = result.status, .completed = committed ? 1U : 0U, .total = 1U,
+                .detail_utf8 = std::move(result.detail), .empty_directory = true};
+    }
+
     [[nodiscard]] PermanentDeleteResult continue_transaction(PermanentDeleteTransaction transaction,
                                                              const Progress &progress,
-                                                             const std::stop_token &stop) {
+                                                             const std::stop_token &stop,
+                                                             const bool resume) {
+        if (transaction.deletes_empty_directory())
+            return finish_empty_directory(transaction, progress, stop, resume);
         std::string detail;
         if (transaction.active_step != PermanentDeleteStep::none) {
             const auto active_step = transaction.active_step;
@@ -562,7 +597,9 @@ struct PermanentDeleteCoordinator::State : std::enable_shared_from_this<State> {
                     .detail_utf8 = "an unfinished file operation must be recovered first"};
         }
         for (const auto &source : sources) {
-            const auto classification = inspect_delete_target(source.path);
+            auto path = source.path;
+            path.make_preferred();
+            const auto classification = inspect_delete_target(path);
             if (classification.kind == DeleteTargetKind::remote) {
                 continue;
             }
@@ -615,7 +652,7 @@ struct PermanentDeleteCoordinator::State : std::enable_shared_from_this<State> {
                     .total = transaction.items.size(),
                     .detail_utf8 = std::move(detail)};
         }
-        return continue_transaction(std::move(transaction), progress, stop);
+        return continue_transaction(std::move(transaction), progress, stop, false);
     }
 
     [[nodiscard]] PermanentDeleteResult run_resume(const Progress &progress,
@@ -636,7 +673,7 @@ struct PermanentDeleteCoordinator::State : std::enable_shared_from_this<State> {
                     .operation_status = OperationStatus::io_error,
                     .detail_utf8 = std::move(detail)};
         }
-        return continue_transaction(std::move(transaction), progress, stop);
+        return continue_transaction(std::move(transaction), progress, stop, true);
     }
 
     template <typename Job>

@@ -49,12 +49,14 @@ bool FileCommandController::Impl::start_transfer_selection(const QList<core::Dir
 
 bool FileCommandController::Impl::start_object_transfer(const QList<core::DirectoryEntry> &entries,
                                         const QString &destination, const fileops::FileTransferKind kind,
-                                        const bool resume, const std::optional<QByteArray> &archive_record) {
+                                        const bool resume, const std::optional<QByteArray> &archive_record,
+                                        std::function<void()> completed_move) {
     if (renameInFlight_ || deleteInFlight_ || transferInFlight_ || createDirectoryInFlight_ ||
         fileOperationService_.busy() || pendingRenameOperation_ || batchRenameCoordinator_.busy() ||
         permanentDeleteCoordinator_.busy() || trashCoordinator_.busy() ||
         objectTransferQueue_.busy() || fileTransferCoordinator_.busy() || directoryTransferService_.busy()) return false;
     if (!resume && refresh_current_operation_journal_state() != CurrentOperationJournalState::none) return false;
+    if (!resume) pendingCutClipboardCompletion_ = std::move(completed_move);
     ports_.clear_pending_mosaics();
     activeTransferKind_ = kind;
     set_transfer_in_flight(true);
@@ -96,6 +98,7 @@ bool FileCommandController::Impl::start_object_transfer(const QList<core::Direct
             }
             window->set_property("objectTransferDetail", result.detail);
             if (stopping || result.archived) {
+                if (result.archived) window->pendingCutClipboardCompletion_ = {};
                 window->publish_status();
                 return;
             }
@@ -103,6 +106,11 @@ bool FileCommandController::Impl::start_object_transfer(const QList<core::Direct
             for (const auto &path : result.published_paths)
                 window->allow_observed_global_search_path(path);
             window->reconcile_global_search_move(result.moved_sources);
+            if (!result.recovery) {
+                auto complete_cut = std::exchange(window->pendingCutClipboardCompletion_, {});
+                if (complete_cut && result.success &&
+                    static_cast<std::size_t>(result.moved_sources.size()) == result.total) complete_cut();
+            }
             window->begin_preview_generation();
             window->refresh_directory_sources();
             if (!window->catalog().global_search) window->poll_catalog();
@@ -115,7 +123,10 @@ bool FileCommandController::Impl::start_object_transfer(const QList<core::Direct
     const auto submitted = archive_record ? objectTransferQueue_.archive(*archive_record, completion)
         : resume ? objectTransferQueue_.resume(progress, conflict, completion)
         : objectTransferQueue_.start(kind, {entries.begin(), entries.end()}, native_path(destination), progress, conflict, completion);
-    if (!submitted) set_transfer_in_flight(false);
+    if (!submitted) {
+        if (!resume) pendingCutClipboardCompletion_ = {};
+        set_transfer_in_flight(false);
+    }
     return submitted;
 }
 

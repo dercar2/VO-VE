@@ -315,13 +315,19 @@ BatchRenameTransaction prepare_batch_transaction(const BatchRenamePlan &plan,
             plan.rows[index].destination.empty()) {
             throw std::invalid_argument("batch rename plan and source snapshot differ");
         }
+        // A Windows UNC root with forward slashes does not compare equal to its
+        // native spelling, which lexically_normal() uses for the journal checks.
+        auto source = sources[index].path;
+        source.make_preferred();
+        auto destination = plan.rows[index].destination;
+        destination.make_preferred();
         const auto temporary =
-            sources[index].path.parent_path() / path_from_utf8(temporary_leaf(operation_id, index));
+            source.parent_path() / path_from_utf8(temporary_leaf(operation_id, index));
         transaction.items.push_back(
-            {.source = sources[index].path,
+            {.source = source,
              .temporary = temporary,
-             .destination = plan.rows[index].destination,
-             .current = sources[index].path,
+             .destination = std::move(destination),
+             .current = std::move(source),
              .current_snapshot = {.size_bytes = sources[index].size_bytes,
                                   .modified_unix_ns = sources[index].modified_unix_ns,
                                   .source_revision_utf8 = sources[index].source_revision_utf8},

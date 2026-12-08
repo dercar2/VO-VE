@@ -456,6 +456,26 @@ preview</source>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>Items inside selected folders: %1</source>
+        <translation>Объектов внутри выбранных папок: %1</translation>
+    </message>
+    <message>
+        <source>This deletion cannot be undone</source>
+        <translation>Это удаление нельзя отменить</translation>
+    </message>
+    <message>
+        <source>Objects permanently deleted: %1</source>
+        <translation>Удалено окончательно: %1</translation>
+    </message>
+    <message>
+        <source>Permanent deletion did not finish. Check VO-VE Trash before retrying.</source>
+        <translation>Не удалось завершить окончательное удаление. Проверьте Корзину VO-VE перед повтором.</translation>
+    </message>
+    <message>
+        <source>Permanent deletion paused. Press F5 for options.</source>
+        <translation>Окончательное удаление приостановлено. Нажмите F5 для выбора действия.</translation>
+    </message>
+    <message>
         <source>Interface:</source>
         <translation>Интерфейс:</translation>
     </message>
@@ -491,6 +511,34 @@ preview</source>
     <message>
         <source>Copy</source>
         <translation>Копировать</translation>
+    </message>
+    <message>
+        <source>Cut</source>
+        <translation>Вырезать</translation>
+    </message>
+    <message>
+        <source>Delete empty network folders one at a time</source>
+        <translation>Удаляйте пустые сетевые папки по одной</translation>
+    </message>
+    <message>
+        <source>Delete this folder if it is empty?</source>
+        <translation>Удалить эту папку, если она пуста?</translation>
+    </message>
+    <message>
+        <source>Folder: %1&#10;On a network drive, only an empty folder can be deleted. This cannot be undone.</source>
+        <translation>Папка: %1&#10;На сетевом диске можно удалить только пустую папку. Отменить удаление нельзя.</translation>
+    </message>
+    <message>
+        <source>I understand that the folder will be deleted permanently</source>
+        <translation>Я понимаю, что папка будет удалена окончательно</translation>
+    </message>
+    <message>
+        <source>Empty folder deleted</source>
+        <translation>Пустая папка удалена</translation>
+    </message>
+    <message>
+        <source>Folder was not deleted. Only empty network folders can be deleted</source>
+        <translation>Папка не удалена. На сетевом диске можно удалять только пустые папки</translation>
     </message>
     <message>
         <source>Paste</source>
@@ -1077,6 +1125,10 @@ The file does not contain a recognized embedded thumbnail</source>
         <location filename="../src/ui/qt/main_window.cpp" line="6808"/>
         <source>Next page</source>
         <translation>Следующая страница</translation>
+    </message>
+    <message>
+        <source>Go to page</source>
+        <translation>Перейти к странице</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="2119"/>
@@ -3492,6 +3544,14 @@ Stage: %2</source>
 </context>
 <context>
     <name>TrashRecoveryDialog</name>
+    <message>
+        <source>Recorded permanent deletions: %1 of %2</source>
+        <translation>Записано окончательных удалений: %1 из %2</translation>
+    </message>
+    <message>
+        <source>Retry continues permanent deletion. It cannot restore deleted items.</source>
+        <translation>Повтор продолжит окончательное удаление. Уже удалённые объекты не восстановятся.</translation>
+    </message>
     <message><source>An operation could not be completed.</source><translation>Операция не завершена.</translation></message>
     <message><source>Stop…</source><translation>Прекратить…</translation></message>
     <message><source>Copy operation details</source><translation>Скопировать сведения об операции</translation></message>

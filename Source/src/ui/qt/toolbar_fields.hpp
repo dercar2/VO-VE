@@ -12,8 +12,7 @@ enum class AppTheme : int;
 
 class ToolbarTextField : public QLineEdit {
   protected:
-    using QLineEdit::QLineEdit;
-    void contextMenuEvent(QContextMenuEvent *event) override;
+    explicit ToolbarTextField(QWidget *parent);
 };
 
 class AddressField final : public ToolbarTextField {

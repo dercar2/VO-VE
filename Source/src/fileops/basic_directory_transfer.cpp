@@ -5052,6 +5052,30 @@ plan_basic_directory_move(const BasicDirectoryTransferRequest &request) {
     return plan_basic_directory_transfer_impl(request, FileTransferKind::move);
 }
 
+bool matches_basic_directory_snapshot(
+    const std::filesystem::path &root, const std::string_view root_revision,
+    const std::span<const BasicDirectoryTransferEntry> entries) {
+    const auto captured = capture_tree(root);
+    if (!captured.ok() || captured.entries.size() != entries.size() ||
+        !same_source_revision(captured.root_revision_utf8, root_revision)) {
+        return false;
+    }
+    std::unordered_map<std::filesystem::path, const BasicDirectoryTransferEntry *> expected;
+    expected.reserve(entries.size());
+    for (const auto &entry : entries) {
+        if (!expected.emplace(entry.relative_path, &entry).second) return false;
+    }
+    return std::ranges::all_of(captured.entries, [&](const auto &entry) {
+        const auto found = expected.find(entry.relative_path);
+        if (found == expected.end()) return false;
+        const auto &wanted = *found->second;
+        return entry.kind == wanted.kind && entry.size_bytes == wanted.size_bytes &&
+               (entry.kind == BasicDirectoryTransferEntryKind::directory ||
+                entry.modified_unix_ns == wanted.modified_unix_ns) &&
+               same_source_revision(entry.source_revision_utf8, wanted.source_revision_utf8);
+    });
+}
+
 BasicDirectoryTransferResult execute_basic_directory_copy_impl(
     const BasicDirectoryTransferManifest &manifest,
     const BasicDirectoryTransferProgressCallback &progress, ExecutionBoundaryPhase &boundary_phase,

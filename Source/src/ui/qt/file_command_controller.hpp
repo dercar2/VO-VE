@@ -31,7 +31,7 @@ enum class CurrentOperationJournalState : std::uint8_t {
 };
 
 enum class ExternalDirectoryDropIntent : std::uint8_t { open, pin, transfer };
-enum class TrashOperationIntent : std::uint8_t { move, restore, purge, cancel_move };
+enum class TrashOperationIntent : std::uint8_t { move, restore, purge, cancel_move, permanent_delete };
 
 struct FileCommandCatalogState {
     QString current_path;
@@ -159,12 +159,13 @@ class FileCommandController final : public QObject {
     [[nodiscard]] QString status() const;
     void clear_completed_status();
     void paste_objects();
+    void paste_cut_objects(const QList<core::DirectoryEntry> &entries, std::function<void()> complete);
     void set_trash_maximum_bytes(std::uint64_t maximum_bytes);
 
     void prompt_transfer_selected(fileops::FileTransferKind kind);
     void prompt_rename_selected();
-    void prompt_delete_selected();
-    void prompt_create_directory();
+    void prompt_delete_selected(bool permanently = false);
+    void prompt_create_directory(const QString &suggested_name = {});
     void show_unfinished_operation_dialog();
     [[nodiscard]] bool start_transfer_selection(const QList<core::DirectoryEntry> &entries,
         const QString &destination, fileops::FileTransferKind kind);

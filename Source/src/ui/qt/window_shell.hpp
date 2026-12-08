@@ -32,6 +32,7 @@ class DirectoryTreeView;
 class FavoritesView;
 class NavigationButton;
 class PageButton;
+class PageIndicator;
 class PreviewModifiedLabel;
 class PreviewNameLabel;
 class SearchField;
@@ -52,6 +53,7 @@ struct ViewerWidgets {
     QSplitter *mainSplitter{};
     QSplitter *placesSplitter{};
     AddressField *pathEdit{};
+    QToolButton *copyAddressButton{};
     QAction *chooseFolderAction{};
     QWidget *favoritesHeader{};
     QToolButton *addFavoriteButton{};
@@ -70,7 +72,7 @@ struct ViewerWidgets {
     PageButton *previousPageButton{};
     PageButton *nextPageButton{};
     QToolButton *passwordButton{};
-    QLabel *pageIndicator{};
+    PageIndicator *pageIndicator{};
     PreviewNameLabel *previewName{};
     PreviewModifiedLabel *previewModified{};
     QLabel *previewFormat{};
@@ -94,10 +96,12 @@ struct ViewerWidgets {
     QAction *createFolderAction{};
     QAction *renameAction{};
     QAction *deleteAction{};
+    QAction *permanentDeleteAction{};
     QAction *copyNamesAction{};
     QAction *cancelPreviewAttemptAction{};
     QAction *copyPathsAction{};
     QAction *copyObjectsAction{};
+    QAction *cutObjectsAction{};
     QAction *pasteObjectsAction{};
     QAction *trashAction{};
     QAction *settingsAction{};

@@ -1,9 +1,13 @@
 #include "file_command_workflow.hpp"
 
+#include <condition_variable>
+#include <mutex>
+
 namespace vove::ui {
 using namespace file_command_detail;
 
-bool FileCommandController::Impl::prompt_move_entries_to_trash(const QList<core::DirectoryEntry> &entries) {
+bool FileCommandController::Impl::prompt_move_entries_to_trash(
+    const QList<core::DirectoryEntry> &entries, const bool permanently) {
     const auto all_deletable_objects =
         !entries.isEmpty() && std::ranges::all_of(entries, [](const auto &entry) {
             return entry.kind == core::EntryKind::file || entry.kind == core::EntryKind::directory;
@@ -43,11 +47,18 @@ bool FileCommandController::Impl::prompt_move_entries_to_trash(const QList<core:
     }
     if (!directory_indices.isEmpty()) {
         prepare_directory_entries(entries, std::move(directory_indices),
-            [this](QList<core::DirectoryEntry> prepared) {
+            [this, permanently](QList<core::DirectoryEntry> prepared) {
                 set_rename_in_flight(false);
-                static_cast<void>(confirm_and_start_trash_move(prepared));
+                if (permanently) {
+                    static_cast<void>(submit_trash_move(prepared, true));
+                } else {
+                    static_cast<void>(confirm_and_start_trash_move(prepared));
+                }
             }, true);
         return true;
+    }
+    if (permanently) {
+        return submit_trash_move(entries, true);
     }
     return confirm_and_start_trash_move(entries);
 }
@@ -105,7 +116,43 @@ bool FileCommandController::Impl::confirm_and_start_trash_move(const QList<core:
     return submit_trash_move(entries);
 }
 
-bool FileCommandController::Impl::submit_trash_move(const QList<core::DirectoryEntry> &entries) {
+bool FileCommandController::Impl::confirm_captured_permanent_delete(
+    const QList<core::DirectoryEntry> &entries, const std::size_t nested_entries) {
+    const auto folders = std::ranges::count_if(
+        entries, [](const auto &entry) { return entry.kind == core::EntryKind::directory; });
+    QMessageBox confirmation(
+        QMessageBox::Warning, QCoreApplication::translate("MainWindow", "Delete permanently?"),
+        QCoreApplication::translate("MainWindow", "Objects: %1 · folders: %2 · files: %3")
+            .arg(entries.size()).arg(folders).arg(entries.size() - folders),
+        QMessageBox::NoButton, dialog_owner());
+    confirmation.setObjectName(QStringLiteral("permanentDeleteConfirmation"));
+    confirmation.setTextFormat(Qt::PlainText);
+    auto info = QDir::toNativeSeparators(QString::fromUtf8(entries.front().path_utf8));
+    if (entries.size() > 1) info += QStringLiteral("\n…");
+    if (folders != 0) {
+        info += QLatin1Char('\n') + QCoreApplication::translate(
+            "MainWindow", "Items inside selected folders: %1").arg(nested_entries);
+    }
+    confirmation.setInformativeText(info);
+    auto *acknowledge = new QCheckBox(
+        QCoreApplication::translate("MainWindow", "This deletion cannot be undone"), &confirmation);
+    acknowledge->setObjectName(QStringLiteral("permanentDeleteAcknowledge"));
+    confirmation.setCheckBox(acknowledge);
+    auto *remove = confirmation.addButton(
+        QCoreApplication::translate("MainWindow", "Delete permanently"), QMessageBox::DestructiveRole);
+    remove->setObjectName(QStringLiteral("permanentDeleteConfirmButton"));
+    remove->setEnabled(false);
+    auto *cancel = confirmation.addButton(
+        QCoreApplication::translate("MainWindow", "Cancel"), QMessageBox::RejectRole);
+    confirmation.setDefaultButton(cancel);
+    confirmation.setEscapeButton(cancel);
+    connect(acknowledge, &QCheckBox::toggled, remove, &QPushButton::setEnabled);
+    confirmation.exec();
+    return confirmation.clickedButton() == remove && acknowledge->isChecked();
+}
+
+bool FileCommandController::Impl::submit_trash_move(const QList<core::DirectoryEntry> &entries,
+                                                  const bool permanently) {
     if (refresh_current_operation_journal_state() != CurrentOperationJournalState::none ||
         renameInFlight_ || deleteInFlight_ || transferInFlight_ || createDirectoryInFlight_ ||
         fileTransferCoordinator_.busy() || fileOperationService_.busy() ||
@@ -114,7 +161,9 @@ bool FileCommandController::Impl::submit_trash_move(const QList<core::DirectoryE
         publish_status();
         return false;
     }
-    operationStatus_ = QCoreApplication::translate("MainWindow", "VO-VE Trash: preparing…");
+    operationStatus_ = permanently
+        ? QCoreApplication::translate("MainWindow", "Safe deletion: preparing…")
+        : QCoreApplication::translate("MainWindow", "VO-VE Trash: preparing…");
     set_delete_in_flight(true);
     publish_status();
     ports_.suspend_preview_dispatch();
@@ -140,6 +189,33 @@ bool FileCommandController::Impl::submit_trash_move(const QList<core::DirectoryE
              .restore_path = {}});
     }
     const QPointer<Impl> window(this);
+    const auto intent = permanently ? TrashOperationIntent::permanent_delete : TrashOperationIntent::move;
+    fileops::TrashCoordinator::PermanentDeleteConfirmation confirm_delete;
+    if (permanently) {
+        confirm_delete = [window, entries](const std::size_t nested_entries, const std::stop_token &stop) {
+            struct Decision {
+                std::mutex mutex;
+                std::condition_variable_any ready;
+                std::optional<bool> accepted;
+            };
+            const auto decision = std::make_shared<Decision>();
+            if (window.isNull() || stop.stop_requested() ||
+                !QMetaObject::invokeMethod(window, [window, entries, nested_entries, decision, stop] {
+                    if (window.isNull() || stop.stop_requested()) return;
+                    const auto accepted = window->confirm_captured_permanent_delete(entries, nested_entries);
+                    {
+                        std::scoped_lock lock(decision->mutex);
+                        decision->accepted = accepted;
+                    }
+                    decision->ready.notify_one();
+                }, Qt::QueuedConnection)) {
+                return false;
+            }
+            std::unique_lock lock(decision->mutex);
+            return decision->ready.wait(lock, stop, [&] { return decision->accepted.has_value(); }) &&
+                   *decision->accepted;
+        };
+    }
     const auto submitted = trashCoordinator_.start(
         std::move(sources),
         [window](fileops::TrashProgress progress) mutable {
@@ -154,18 +230,18 @@ bool FileCommandController::Impl::submit_trash_move(const QList<core::DirectoryE
                     Qt::QueuedConnection);
             }
         },
-        [window](fileops::TrashResult result) mutable {
+        [window, intent](fileops::TrashResult result) mutable {
             if (!window.isNull()) {
                 QMetaObject::invokeMethod(
                     window,
-                    [window, result = std::move(result)]() mutable {
+                    [window, intent, result = std::move(result)]() mutable {
                         if (!window.isNull()) {
-                            window->handle_trash_result(result, TrashOperationIntent::move);
+                            window->handle_trash_result(result, intent);
                         }
                     },
                     Qt::QueuedConnection);
             }
-        });
+        }, std::move(confirm_delete));
     if (!submitted) {
         set_delete_in_flight(false);
         resume_preview_dispatch(0);
@@ -245,13 +321,19 @@ void FileCommandController::Impl::handle_trash_result(const fileops::TrashResult
     notify_file_in_use(result.operation_status);
     const auto restoring = intent == TrashOperationIntent::restore;
     const auto purging = intent == TrashOperationIntent::purge;
+    const auto permanent_delete = intent == TrashOperationIntent::permanent_delete;
     const auto owns_recovery = trashCoordinator_.owns_recovery();
     set_property("trashRecoveryPending", owns_recovery);
-    if (result.ok()) {
+    if (result.status == fileops::TrashRunStatus::cancelled) {
+        operationStatus_.clear();
+    } else if (result.ok()) {
         operationStatus_ =
             intent == TrashOperationIntent::cancel_move
                 ? QCoreApplication::translate("TrashRecoveryDialog",
                       "Remaining moves cancelled. Kept in Trash: %1").arg(result.completed)
+            : permanent_delete
+                ? QCoreApplication::translate("MainWindow", "Objects permanently deleted: %1")
+                      .arg(result.completed)
             : purging     ? QCoreApplication::translate("MainWindow", "Files permanently deleted: %1")
                               .arg(result.completed)
             : restoring ? QCoreApplication::translate("MainWindow", "Files restored: %1")
@@ -287,11 +369,19 @@ void FileCommandController::Impl::handle_trash_result(const fileops::TrashResult
                             "MainWindow", "Deletion cancelled; original names were restored");
         refresh_directory_sources();
         poll_catalog();
+    } else if (result.permanent_delete_staged && !owns_recovery &&
+               !trashCoordinator_.recovery_pending()) {
+        operationStatus_ = QCoreApplication::translate(
+            "MainWindow", "Permanent deletion did not finish. Check VO-VE Trash before retrying.");
+        refresh_directory_sources();
+        poll_catalog(16);
+        start_trash_catalog_load(false);
     } else if (owns_recovery || result.status == fileops::TrashRunStatus::recovery_required ||
                result.status == fileops::TrashRunStatus::journal_error ||
                result.status == fileops::TrashRunStatus::stopped) {
-        operationStatus_ = QCoreApplication::translate(
-            "MainWindow", "VO-VE Trash operation paused. Press F5 to recover");
+        operationStatus_ = permanent_delete && result.permanent_delete_staged
+            ? QCoreApplication::translate("MainWindow", "Permanent deletion paused. Press F5 for options.")
+            : QCoreApplication::translate("MainWindow", "VO-VE Trash operation paused. Press F5 to recover");
         const auto reason = trash_operation_error_text(result.operation_status, result.detail_utf8);
         if (!reason.isEmpty()) {
             operationStatus_ += QStringLiteral(": ") + reason;
@@ -321,7 +411,8 @@ void FileCommandController::Impl::handle_trash_result(const fileops::TrashResult
         }
     } else {
         operationStatus_ =
-            purging ? QCoreApplication::translate("MainWindow", "Permanent deletion failed")
+            purging || permanent_delete
+                ? QCoreApplication::translate("MainWindow", "Permanent deletion failed")
             : restoring
                 ? QCoreApplication::translate("MainWindow", "Restore failed")
                 : QCoreApplication::translate("MainWindow", "Files were not moved to Trash");

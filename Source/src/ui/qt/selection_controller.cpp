@@ -18,12 +18,22 @@
 #include <QMimeData>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QUuid>
 
 #include <algorithm>
 #include <utility>
 
 namespace vove::ui {
 namespace {
+const auto cut_format = QStringLiteral("application/x-vove-cut-token");
+
+// Keep object identities in this process, not in untrusted system clipboard data.
+struct CutSelection {
+    QByteArray token;
+    QList<core::DirectoryEntry> entries;
+};
+CutSelection cut_selection;
+
 QString external_open_helper_override(QString configured) {
 #ifdef VOVE_UI_TEST_HOOKS
     if (configured.isEmpty()) return QString::fromUtf8(qgetenv("VOVE_TEST_OPEN_HELPER_OVERRIDE"));
@@ -64,14 +74,27 @@ SelectionController::SelectionController(QListView &view, DirectoryListModel &mo
     bind(actions_.copy_names, &SelectionController::copy_selected_names);
     bind(actions_.copy_paths, &SelectionController::copy_selected_paths);
     bind(actions_.copy_objects, &SelectionController::copy_selected_objects);
+    bind(actions_.cut_objects, &SelectionController::cut_selected_objects);
     if (actions_.paste_objects) connect(actions_.paste_objects, &QAction::triggered, this, [this] {
         read_clipboard_hint();
         update_paste_action();
-        if (actions_.paste_objects->isEnabled() && callbacks_.paste_requested)
+        if (!actions_.paste_objects->isEnabled()) return;
+        const auto *mime = QApplication::clipboard()->mimeData();
+        if (mime && mime->hasFormat(cut_format)) {
+            const auto token = mime->data(cut_format);
+            if (token.isEmpty() || token != cut_selection.token || cut_selection.entries.isEmpty())
+                return;
+            if (callbacks_.paste_cut_requested) callbacks_.paste_cut_requested(cut_selection.entries, [token] {
+                auto *clipboard = QApplication::clipboard();
+                if (const auto *current = clipboard->mimeData(); current && current->data(cut_format) == token)
+                    clipboard->clear();
+            });
+        } else if (callbacks_.paste_requested) {
             callbacks_.paste_requested();
+        }
     });
     // Restrict Ctrl+C to the catalog so text editors keep their native text-copy semantics.
-    for (auto *action : {actions_.copy_objects, actions_.paste_objects}) {
+    for (auto *action : {actions_.copy_objects, actions_.cut_objects, actions_.paste_objects}) {
         if (action) {
             action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
             view.addAction(action);
@@ -235,10 +258,24 @@ std::unique_ptr<QMimeData> SelectionController::file_mime_data() const {
 void SelectionController::copy_selected_objects() {
     if (auto mime = file_mime_data()) QApplication::clipboard()->setMimeData(mime.release());
 }
+void SelectionController::cut_selected_objects() {
+    if (auto mime = file_mime_data()) {
+        auto entries = selected_entries_in_view_order();
+        if (std::ranges::any_of(entries, [](const auto &entry) {
+                return entry.source_revision_utf8.empty();
+            })) return;
+        cut_selection = {QUuid::createUuid().toByteArray(QUuid::WithoutBraces), std::move(entries)};
+        mime->setData(cut_format, cut_selection.token);
+        QApplication::clipboard()->setMimeData(mime.release());
+    }
+}
 void SelectionController::read_clipboard_hint() {
     if (!actions_.paste_objects) return;
     const auto *mime = QApplication::clipboard()->mimeData();
-    clipboardHasUrls_ = mime && mime->hasUrls();
+    const bool cut = mime && mime->hasFormat(cut_format);
+    const bool owns_cut = cut && !cut_selection.token.isEmpty() && mime->data(cut_format) == cut_selection.token;
+    if (!owns_cut) cut_selection = {};
+    clipboardHasUrls_ = mime && mime->hasUrls() && (!cut || owns_cut);
 }
 void SelectionController::update_paste_action() {
     if (!actions_.paste_objects) return;
@@ -256,8 +293,9 @@ void SelectionController::update_clipboard_actions() {
 void SelectionController::apply_clipboard_actions(const SelectionActionSummary &summary, bool trash_view) {
     presentedTrashView_ = trash_view;
     const bool selected = summary.has_selection && !trash_view;
-    if (actions_.copy_objects) actions_.copy_objects->setEnabled(selected && summary.count <= 1024 &&
-                                                               summary.all_ordinary);
+    const auto can_copy_objects = selected && summary.count <= 1024 && summary.all_ordinary;
+    if (actions_.copy_objects) actions_.copy_objects->setEnabled(can_copy_objects);
+    if (actions_.cut_objects) actions_.cut_objects->setEnabled(can_copy_objects);
     if (actions_.copy_paths) actions_.copy_paths->setEnabled(selected);
     if (callbacks_.selection_summary_changed) callbacks_.selection_summary_changed(selection_status_text(summary));
 }
@@ -346,6 +384,7 @@ std::unique_ptr<QMenu> SelectionController::create_context_menu(const QPoint &po
         menu->addSeparator();
     }
     add(actions_.copy_objects);
+    add(actions_.cut_objects);
     add(actions_.paste_objects);
     menu->addSeparator();
     add(actions_.copy_names);

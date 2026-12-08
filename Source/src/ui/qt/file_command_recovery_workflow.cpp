@@ -710,12 +710,18 @@ bool FileCommandController::Impl::show_unfinished_operation_dialog() {
         ? QSettings{}.fileName()
         : QDir::toNativeSeparators(display_path(currentOperationJournalPath_)));
     if (decoded) {
-        const auto stored = std::ranges::count_if(transaction.items, [](const auto &item) {
-            return item.location == fileops::TrashItemLocation::stored;
+        const auto purging = loaded.kind == fileops::CurrentOperationKind::trash_purge;
+        const auto recorded = std::ranges::count_if(transaction.items, [purging](const auto &item) {
+            return item.location == (purging ? fileops::TrashItemLocation::deleted
+                                             : fileops::TrashItemLocation::stored);
         });
         report << QStringLiteral("VO-VE Trash operation %1").arg(transaction.operation_id)
-               << recovery_text("Recorded moves to Trash: %1 of %2")
-                      .arg(static_cast<qulonglong>(stored)).arg(transaction.items.size());
+               << recovery_text(purging ? "Recorded permanent deletions: %1 of %2"
+                                        : "Recorded moves to Trash: %1 of %2")
+                      .arg(static_cast<qulonglong>(recorded)).arg(transaction.items.size());
+        if (purging) {
+            report << recovery_text("Retry continues permanent deletion. It cannot restore deleted items.");
+        }
         if (!last_cancel_report.isEmpty()) report << last_cancel_report;
         if (transaction.failure_status != fileops::OperationStatus::success) {
             report << trash_operation_error_text(transaction.failure_status, transaction.failure_detail_utf8)
@@ -755,6 +761,13 @@ bool FileCommandController::Impl::show_unfinished_operation_dialog() {
             }
             if (!transfer.failure_detail_utf8.empty())
                 report << QString::fromStdString(transfer.failure_detail_utf8);
+        }
+    } else if (!diagnostic_only && loaded.ok() && loaded.kind == fileops::CurrentOperationKind::permanent_delete) {
+        fileops::PermanentDeleteTransaction deletion;
+        if (fileops::decode_permanent_delete_transaction(loaded.payload, deletion, detail) &&
+            deletion.deletes_empty_directory()) {
+            report << display_path(deletion.items.front().source)
+                   << QString::fromStdString(deletion.failure_detail_utf8);
         }
     } else if (pendingRenameOperation_) {
         report << pendingRenameOperation_->source_path << pendingRenameOperation_->destination_path;

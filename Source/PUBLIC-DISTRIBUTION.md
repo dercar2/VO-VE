@@ -1,7 +1,7 @@
-# VO-VE 1.0.8 Distribution
+# VO-VE 1.0.9 Distribution
 
-Application source commit: ecb4f55abc1e0687c3dd004324696494c59609f9.
-Build label: DRAG-SCROLL-20261202-R2.
+Application source commit: 03beee9dae422fc213b7d98df0073ff11c6f6d96.
+Build label: F8-20261208.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

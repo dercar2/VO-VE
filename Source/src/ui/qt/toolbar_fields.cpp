@@ -3,12 +3,10 @@
 #include <QAbstractItemView>
 #include <QAction>
 #include <QComboBox>
-#include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QFocusEvent>
 #include <QHBoxLayout>
 #include <QIconEngine>
-#include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
 #include <QStyledItemDelegate>
@@ -185,14 +183,8 @@ class SortGroup final : public QWidget {
 
 } // namespace
 
-void ToolbarTextField::contextMenuEvent(QContextMenuEvent *event) {
-    if (auto *menu = createStandardContextMenu()) {
-        for (auto *action : menu->actions()) {
-            action->setIconVisibleInMenu(false);
-        }
-        menu->setAttribute(Qt::WA_DeleteOnClose);
-        menu->popup(event->globalPos());
-    }
+ToolbarTextField::ToolbarTextField(QWidget *parent) : QLineEdit(parent) {
+    setContextMenuPolicy(Qt::PreventContextMenu);
 }
 
 AddressField::AddressField(QWidget *parent) : ToolbarTextField(parent) {

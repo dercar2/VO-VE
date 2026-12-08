@@ -29,6 +29,7 @@ struct SelectionActions {
     QAction *copy_objects{};
     QAction *paste_objects{};
     QAction *cancel_preview{};
+    QAction *cut_objects{};
 };
 
 struct SelectionCallbacks {
@@ -49,6 +50,7 @@ struct SelectionCallbacks {
     // Repaints selection-dependent actions only, without querying command availability.
     std::function<void()> refresh_command_actions{};
     std::function<void(QString)> selection_summary_changed{};
+    std::function<void(const QList<core::DirectoryEntry> &, std::function<void()>)> paste_cut_requested{};
 };
 
 // Wiring: replace MainWindow's selected_entries/snapshot/count/copy/clipboard/menu methods
@@ -85,6 +87,7 @@ class SelectionController final : public QObject {
     void copy_selected_names();
     void copy_selected_paths();
     void copy_selected_objects();
+    void cut_selected_objects();
     void update_clipboard_actions();
     void apply_clipboard_actions(const SelectionActionSummary &summary, bool trash_view);
     void update_paste_action();

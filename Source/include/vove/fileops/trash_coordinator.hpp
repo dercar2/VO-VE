@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <stop_token>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -38,6 +39,7 @@ enum class TrashRunStatus : std::uint8_t {
     recovery_required,
     journal_error,
     stopped,
+    cancelled,
 };
 
 struct TrashProgress {
@@ -55,6 +57,7 @@ struct TrashResult {
     std::filesystem::path manifest_path;
     std::vector<std::filesystem::path> stored_paths;
     std::string detail_utf8;
+    bool permanent_delete_staged{};
 
     [[nodiscard]] bool ok() const noexcept {
         return status == TrashRunStatus::success;
@@ -87,6 +90,8 @@ class TrashCoordinator final {
   public:
     using Progress = std::function<void(TrashProgress)>;
     using Completion = std::function<void(TrashResult)>;
+    using PermanentDeleteConfirmation =
+        std::function<bool(std::size_t nested_entries, const std::stop_token &)>;
     struct State;
 
     explicit TrashCoordinator(TrashCoordinatorOptions options);
@@ -96,7 +101,7 @@ class TrashCoordinator final {
     TrashCoordinator &operator=(const TrashCoordinator &) = delete;
 
     [[nodiscard]] bool start(std::vector<TrashSource> sources, Progress progress,
-                             Completion completion);
+                             Completion completion, PermanentDeleteConfirmation confirm_delete = {});
     [[nodiscard]] bool restore(std::filesystem::path manifest_path, Progress progress,
                                Completion completion);
     [[nodiscard]] bool restore_to(std::filesystem::path manifest_path,
