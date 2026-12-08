@@ -1,7 +1,7 @@
 # Building VO-VE
 
-Generated from clean tracked WORK at commit 03beee9dae422fc213b7d98df0073ff11c6f6d96.
-Build label: F8-20261208
+Generated from clean tracked WORK at commit 56bf75126257e64c592cbdda3dad3a0d937a42e9.
+Build label: RENAME-STEP-20261209
 In the public tag archive, this snapshot is the Source/ directory beside Site/.
 See PUBLIC-DISTRIBUTION.md (added during release assembly) for pinned supplement URLs
 and SHA-256 digests. LICENSE, THIRD_PARTY_NOTES.md and dependency notices accompany the source.

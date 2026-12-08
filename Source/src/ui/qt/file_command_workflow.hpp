@@ -202,6 +202,10 @@ class FileCommandController::Impl final : public QObject {
     void fail_directory_preparation();
     void prompt_create_directory(const QString &suggested_name);
     void prompt_rename_selected();
+    void step_rename(int direction);
+    void update_rename_steps();
+    void rename_catalog_settled(bool ready);
+    bool may_rename_entry(const core::DirectoryEntry &entry);
     void submit_single_rename(const core::DirectoryEntry &entry,
         const QString &destination_name);
     void prompt_batch_rename_selected(const QList<core::DirectoryEntry> &entries);
@@ -307,6 +311,12 @@ class FileCommandController::Impl final : public QObject {
     std::uint64_t trashCancellationReportId_{};
     QString trashCancellationReport_;
     std::optional<PendingRenameOperation> pendingRenameOperation_;
+    struct RenameEditor {
+        QPointer<RenameDialog> dialog;
+        core::DirectoryEntry current;
+        std::optional<core::DirectoryEntry> next;
+        bool awaiting_catalog{};
+    } renameEditor_;
     std::optional<PendingTransferPreparation> pendingTransferPreparation_;
     std::optional<PendingDirectoryTransferBatch> pendingDirectoryTransferBatch_;
     std::optional<PendingCreateDirectoryPreparation> pendingCreateDirectoryPreparation_;

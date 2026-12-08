@@ -17,9 +17,11 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 class QWidget;
+class QDialog;
 
 namespace vove::fileops { struct TrashResult; }
 
@@ -70,6 +72,9 @@ struct FileCommandPorts {
     std::function<SelectionActionSummary()> selection_for_actions;
     std::function<FileCommandCatalogState()> catalog;
     std::function<std::vector<std::filesystem::path>(const QString &parent)> entry_names;
+    std::function<void(QDialog &)> guard_rename_editor;
+    std::function<std::optional<core::DirectoryEntry>(int)> adjacent_rename_file;
+    std::function<bool(const core::DirectoryEntry &)> select_rename_file;
     std::function<std::size_t(const std::filesystem::path &manifest)> trash_operation_items;
 
     std::function<void(bool clear)> begin_preview_generation;
@@ -164,6 +169,7 @@ class FileCommandController final : public QObject {
 
     void prompt_transfer_selected(fileops::FileTransferKind kind);
     void prompt_rename_selected();
+    void rename_catalog_settled(bool ready);
     void prompt_delete_selected(bool permanently = false);
     void prompt_create_directory(const QString &suggested_name = {});
     void show_unfinished_operation_dialog();

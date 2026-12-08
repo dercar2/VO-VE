@@ -1,7 +1,7 @@
-# VO-VE 1.0.9 Distribution
+# VO-VE 1.0.10 Distribution
 
-Application source commit: 03beee9dae422fc213b7d98df0073ff11c6f6d96.
-Build label: F8-20261208.
+Application source commit: 56bf75126257e64c592cbdda3dad3a0d937a42e9.
+Build label: RENAME-STEP-20261209.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

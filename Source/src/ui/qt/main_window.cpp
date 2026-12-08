@@ -21,6 +21,7 @@
 #include "preview_name_label.hpp"
 #include "project_dialogs.hpp"
 #include "release_configuration.hpp"
+#include "rename_interaction_guard.hpp"
 #include "selection_controller.hpp"
 #include "settings_dialog.hpp"
 #include "startup_registration.hpp"
@@ -126,6 +127,29 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
             catalog_->search_query_current(), catalog_->removed_search_paths(), catalog_->search_generation()};
     };
     ports.entry_names = [this](const QString &parent_path) { return catalog_->model().all_entry_names(parent_path); };
+    ports.guard_rename_editor = [canvas = w.previewCanvas](QDialog &dialog) {
+        RenameInteractionGuard::install(dialog, *canvas);
+    };
+    ports.adjacent_rename_file = [this](int direction) -> std::optional<core::DirectoryEntry> {
+        const auto current = shell_->widgets().listView->currentIndex();
+        const auto &model = catalog_->model();
+        if (!current.isValid() || (direction != 1 && direction != -1)) return {};
+        for (int row = current.row() + direction; row >= 0 && row < model.rowCount(); row += direction) {
+            const auto *entry = model.entry_at(model.index(row, 0));
+            if (entry && entry->kind == core::EntryKind::file) return *entry;
+        }
+        return {};
+    };
+    ports.select_rename_file = [this](const core::DirectoryEntry &expected) {
+        const auto &model = catalog_->model();
+        const auto index = model.index(model.row_for_id(expected.id), 0);
+        const auto *entry = model.entry_at(index);
+        if (!entry || entry->kind != core::EntryKind::file || !same_entry_snapshot(*entry, expected)) return false;
+        auto *grid = shell_->widgets().listView;
+        grid->selectionModel()->setCurrentIndex(index, QItemSelectionModel::ClearAndSelect);
+        grid->scrollTo(index, QAbstractItemView::EnsureVisible);
+        return true;
+    };
     ports.trash_operation_items = [this](const std::filesystem::path &manifest) {
         return trash_ ? trash_->operation_items(manifest) : std::size_t{};
     };
@@ -434,10 +458,12 @@ void MainWindow::open_external_items_in_parent(const QStringList &paths) {
         if (QFileInfo(path).absolutePath().compare(parent, sensitivity) == 0) siblings.push_back(path);
     if (siblings.isEmpty()) return;
     shell_->widgets().filterEdit->clear();
-    navigation_->reveal_after_refresh(siblings, true);
-    if (!PlacesController::same_directory_path(catalog_->path(), parent) || !catalog_->ordinary_view())
-        navigation_->open(parent);
-    else if (catalog_->update().state == catalog::CatalogSessionState::ready) navigation_->restore_reveal();
+    if (!PlacesController::same_directory_path(catalog_->path(), parent) || !catalog_->ordinary_view()) {
+        navigation_->open_revealing(parent, siblings);
+    } else {
+        navigation_->reveal_after_refresh(siblings, true);
+        if (catalog_->update().state == catalog::CatalogSessionState::ready) navigation_->restore_reveal();
+    }
 }
 void MainWindow::refresh_after_rename(const QStringList &paths) {
     navigation_->reveal_after_refresh(paths);

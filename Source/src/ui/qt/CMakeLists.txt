@@ -62,6 +62,7 @@ set_target_properties(vove-open-helper PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORC
 vove_enable_warnings(vove-open-helper)
 
 set(vove_window_components
+    rename_interaction_guard.cpp
     window_shell.cpp
     window_settings.cpp
     navigation_controller.cpp
@@ -1397,6 +1398,9 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     endif()
     add_test(NAME vove-settings-ui-tests COMMAND vove-qt-shell-tests)
     add_test(NAME vove-file-in-use-ui-tests COMMAND vove-qt-shell-tests)
+    add_test(NAME vove-single-rename-ui-tests COMMAND vove-qt-shell-tests)
+    set_tests_properties(vove-single-rename-ui-tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_RENAME_UI_ONLY=1" TIMEOUT 65)
     add_test(NAME vove-trash-error-ui-tests COMMAND vove-qt-shell-tests)
     add_test(NAME vove-f8-ui-tests COMMAND vove-qt-shell-tests)
     set_tests_properties(vove-f8-ui-tests PROPERTIES
@@ -1410,7 +1414,7 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     set_tests_properties(vove-file-in-use-ui-tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_FILE_IN_USE_UI_ONLY=1" TIMEOUT 30)
     if(WIN32)
-        set_tests_properties(vove-file-in-use-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(vove-file-in-use-ui-tests vove-single-rename-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
     endif()
     set_tests_properties(vove-settings-ui-tests PROPERTIES
@@ -1600,7 +1604,7 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     set_tests_properties(vove-qt-shell-tests vove-preview-pane-tests PROPERTIES LABELS "ui-broad")
     set_tests_properties(vove-settings-ui-tests vove-file-in-use-ui-tests vove-trash-error-ui-tests
         vove-navigation-tests vove-mixed-transfer-ui-tests vove-search-dnd-ui-tests
-        vove-folder-rename-ui-tests vove-clipboard-ui-tests vove-modified-time-tests
+        vove-folder-rename-ui-tests vove-single-rename-ui-tests vove-clipboard-ui-tests vove-modified-time-tests
         vove-recursive-catalog-ui-tests vove-preview-caption-tests vove-gif-animation-ui-tests
         PROPERTIES LABELS "ui-focused")
     include(controller_tests.cmake)

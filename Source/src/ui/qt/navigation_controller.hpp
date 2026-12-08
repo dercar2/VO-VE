@@ -47,12 +47,14 @@ class NavigationController final : public QObject {
     NavigationController(DirectoryListModel &model, NavigationViews views,
                          NavigationActions actions, QObject *parent = nullptr);
     void open(const QString &path, bool add_to_history = true, const QString &reveal_child = {});
+    void open_revealing(const QString &directory, const QStringList &entries);
     void back();
     void forward();
     void up();
     void choose_directory(const QString &title);
     void show_location_caption(const QString &caption);
     void save();
+    void save(const GridViewState &grid);
     void catalog_started();
     void catalog_ready();
     void cancel_restore();
@@ -66,12 +68,16 @@ class NavigationController final : public QObject {
     [[nodiscard]] GridViewState capture_catalog_grid() const;
     void restore_grid(const GridViewState &state);
     [[nodiscard]] const QString &path() const noexcept { return path_; }
-    [[nodiscard]] bool restore_pending() const noexcept { return pending_.has_value(); }
+    [[nodiscard]] bool restore_pending() const noexcept {
+        return pending_.has_value() || reveal_from_search_;
+    }
 
   protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
 
   private:
+    void open_path(const QString &path, bool add_to_history, const QString &reveal_child,
+                   const QStringList &reveal_entries = {});
     void open_history(int index);
     void restore_navigation();
     DirectoryListModel &model_;

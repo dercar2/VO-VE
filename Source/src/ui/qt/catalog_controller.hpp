@@ -92,7 +92,7 @@ class CatalogController final : public QObject {
     void mark_saved_search_dirty();
     void observe_search_path(const QString &path);
     void reconcile_search_move(const QStringList &paths);
-    void show_entry_in_folder(const core::DirectoryEntry &entry);
+    bool show_entry_in_folder(const core::DirectoryEntry &entry);
     [[nodiscard]] DirectoryListModel &model() noexcept { return model_; }
     [[nodiscard]] const DirectoryListModel &model() const noexcept { return model_; }
     [[nodiscard]] const QString &path() const noexcept { return path_; }
@@ -114,6 +114,7 @@ class CatalogController final : public QObject {
     bool eventFilter(QObject *watched, QEvent *event) override;
 
   private:
+    void clear_global_search();
     struct SavedView {
         DirectoryListModel::Snapshot model;
         GridViewState grid;

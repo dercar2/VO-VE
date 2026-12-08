@@ -56,7 +56,7 @@ NavigationController::NavigationController(DirectoryListModel &model, Navigation
 }
 
 bool NavigationController::eventFilter(QObject *watched, QEvent *event) {
-    if ((!ready_ || pending_) && event && views_.grid &&
+    if ((!ready_ || restore_pending()) && event && views_.grid &&
         (watched == views_.grid || watched == views_.grid->viewport() ||
          watched == views_.grid->verticalScrollBar()) &&
         (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::Wheel ||
@@ -65,27 +65,38 @@ bool NavigationController::eventFilter(QObject *watched, QEvent *event) {
             const auto key = static_cast<QKeyEvent *>(event)->key();
             if (key >= Qt::Key_Home && key <= Qt::Key_PageDown) keyboard_current_ = true;
         } else keyboard_current_ = false;
-        if (pending_) cancel_restore();
+        if (pending_ || reveal_from_search_) cancel_restore();
     }
     return QObject::eventFilter(watched, event);
 }
 
 void NavigationController::open(const QString &path, const bool add_to_history,
                                  const QString &reveal_child) {
-    auto normalized = path.trimmed();
-    if (normalized.size() >= 2 && normalized.front() == QLatin1Char('"') &&
-        normalized.back() == QLatin1Char('"')) normalized = normalized.mid(1, normalized.size() - 2);
-    if (normalized.isEmpty()) return;
+    auto address = path.trimmed();
+    if (address.size() >= 2 && address.front() == QLatin1Char('"') &&
+        address.back() == QLatin1Char('"')) address = address.mid(1, address.size() - 2);
+    open_path(address, add_to_history, reveal_child);
+}
+
+void NavigationController::open_revealing(const QString &directory, const QStringList &entries) {
+    open_path(directory, path_ != QDir::cleanPath(QDir::fromNativeSeparators(directory)), {}, entries);
+}
+
+void NavigationController::open_path(const QString &path, const bool add_to_history,
+                                     const QString &reveal_child, const QStringList &reveal_entries) {
+    if (path.isEmpty()) return;
     if (add_to_history) save();
     call(actions_.prepare_directory);
     pending_.reset();
-    normalized = QDir::cleanPath(QDir::fromNativeSeparators(normalized));
+    auto normalized = QDir::cleanPath(QDir::fromNativeSeparators(path));
     if (QDir::isRelativePath(normalized)) {
         normalized = QDir::cleanPath(QDir(path_.isEmpty() ? QDir::currentPath() : path_)
                                         .absoluteFilePath(normalized));
     }
+    if (std::exchange(reveal_from_search_, false)) reveal_paths_.clear();
     if (add_to_history) history_.visit(normalized, !reveal_child.isEmpty());
-    pending_ = history_.restore_for(normalized, reveal_child);
+    if (reveal_entries.isEmpty()) pending_ = history_.restore_for(normalized, reveal_child);
+    else reveal_after_refresh(reveal_entries, true);
     path_ = normalized;
     ready_ = false;
     keyboard_current_ = false;
@@ -93,12 +104,12 @@ void NavigationController::open(const QString &path, const bool add_to_history,
     if (views_.copy_address) views_.copy_address->setEnabled(true);
     call(actions_.settings_changed);
     if (actions_.open_directory) actions_.open_directory(path_);
-    if (!pending_ && views_.grid) views_.grid->scrollToTop();
+    if (!restore_pending() && views_.grid) views_.grid->scrollToTop();
     update_actions();
 }
 
 void NavigationController::back() {
-    if (actions_.trash_view && actions_.trash_view()) { open(path_, false); return; }
+    if (actions_.trash_view && actions_.trash_view()) { open_path(path_, false, {}); return; }
     if (history_.can_go_back()) open_history(history_.index() - 1);
 }
 void NavigationController::forward() {
@@ -106,7 +117,7 @@ void NavigationController::forward() {
 }
 void NavigationController::up() {
     const auto parent = QFileInfo(path_).dir().absolutePath();
-    if (!parent.isEmpty() && parent != path_) open(parent, true, path_);
+    if (!parent.isEmpty() && parent != path_) open_path(parent, true, path_);
 }
 void NavigationController::choose_directory(const QString &title) {
     auto options = QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks;
@@ -122,8 +133,9 @@ void NavigationController::show_location_caption(const QString &caption) {
 }
 void NavigationController::save() {
     if (!pending_ && (ready_ || model_.rowCount() > 0) &&
-        (!actions_.ordinary_view || actions_.ordinary_view())) history_.save(path_, capture_catalog_grid());
+        (!actions_.ordinary_view || actions_.ordinary_view())) save(capture_catalog_grid());
 }
+void NavigationController::save(const GridViewState &grid) { history_.save(path_, grid); }
 void NavigationController::catalog_started() { ready_ = false; }
 void NavigationController::catalog_ready() {
     ready_ = !actions_.ordinary_view || actions_.ordinary_view();
@@ -138,14 +150,15 @@ void NavigationController::remember_refresh_position() {
     pending_ = PendingNavigationRestore{path_, std::move(grid), {}};
 }
 void NavigationController::cancel_restore() {
-    const bool had_pending = pending_.has_value();
+    const bool had_pending = restore_pending();
     pending_.reset();
+    if (std::exchange(reveal_from_search_, false)) reveal_paths_.clear();
     if (had_pending) call(actions_.previews_changed);
 }
 void NavigationController::open_history(const int index) {
     if (index < 0 || index >= history_.entries().size()) return;
     save();
-    if (history_.select(index)) open(history_.current()->path, false);
+    if (history_.select(index)) open_path(history_.current()->path, false, {});
 }
 void NavigationController::rebuild_history_menu() {
     if (!views_.history) return;

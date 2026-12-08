@@ -456,6 +456,14 @@ preview</source>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>File renamed, but the next file is unavailable. Close this dialog and refresh the folder.</source>
+        <translation>Файл переименован, но следующий файл недоступен. Закройте это окно и обновите папку.</translation>
+    </message>
+    <message>
+        <source>Rename result is unverified. Close this dialog and press F5 to check.</source>
+        <translation>Результат переименования не подтверждён. Закройте это окно и нажмите F5 для проверки.</translation>
+    </message>
+    <message>
         <source>Items inside selected folders: %1</source>
         <translation>Объектов внутри выбранных папок: %1</translation>
     </message>
@@ -2957,6 +2965,14 @@ Stage: %2</source>
 <context>
     <name>RenameDialog</name>
     <message>
+        <source>Previous file</source>
+        <translation>Предыдущий файл</translation>
+    </message>
+    <message>
+        <source>Next file</source>
+        <translation>Следующий файл</translation>
+    </message>
+    <message>
         <source>Enter a folder name</source>
         <translation>Введите имя папки</translation>
     </message>
@@ -3007,7 +3023,7 @@ Stage: %2</source>
         <location filename="../src/ui/qt/translation_manager.cpp" line="12"/>
         <location filename="../src/ui/qt/translation_manager.cpp" line="19"/>
         <source>VOVE_TRANSLATION_PACK_COMPLETE</source>
-        <translation>ru|ef12c40b9fed7d0dba009af3a0809b7ef411ef4e2e7000c558f85708c85208cf</translation>
+        <translation>ru|4d9aa42eb8919d20e9fcd27e2e188716bba29cc680dc12fef2fdf4295b88d354</translation>
     </message>
 </context>
 <context>

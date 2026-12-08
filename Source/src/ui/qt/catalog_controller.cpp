@@ -132,6 +132,7 @@ void CatalogController::attachViews(CatalogViews views, PreviewController &previ
     });
     connect(views_.filter, &QLineEdit::textChanged, this, [this] { apply_filter(); });
     connect(views_.global_search, &QLineEdit::textChanged, this, [this] { schedule_search(); });
+    views_.global_search->set_clear_action_handler(this, [this] { clear_global_search(); });
     connect(views_.global_search, &QLineEdit::returnPressed, this, [this] {
         searchTimer_.stop();
         start_search();
@@ -370,6 +371,7 @@ void CatalogController::poll() {
     }
     selection_->update_clipboard_actions();
     if (terminal && !automatic) finish_manual_refresh();
+    if (terminal) commands_->rename_catalog_settled(update_.state == catalog::CatalogSessionState::ready);
 }
 void CatalogController::apply_filter() {
     navigation_->cancel_restore();
@@ -598,8 +600,10 @@ void CatalogController::leave_search(const bool restore_catalog) {
     mode_ = CatalogViewMode::directory;
     searchReady_ = false;
     query_.clear();
-    monitor_.set_directory(path_);
-    update_monitor_visibility();
+    if (restore_catalog) {
+        monitor_.set_directory(path_);
+        update_monitor_visibility();
+    }
     views_.window->setProperty("globalSearchActive", false);
     views_.search_message->hide();
     views_.filter->setEnabled(true);
@@ -807,15 +811,29 @@ void CatalogController::mark_saved_search_dirty() { savedSearchDirty_ = true; }
 bool CatalogController::search_query_current() const {
     return !search_active() || (views_.global_search && query_ == views_.global_search->text().trimmed());
 }
-void CatalogController::show_entry_in_folder(const core::DirectoryEntry &entry) {
-    const auto path = QString::fromUtf8(entry.path_utf8);
-    const auto parent = QFileInfo(path).absolutePath();
-    if (parent.isEmpty()) return;
-    { const QSignalBlocker blocker(views_.global_search); views_.global_search->clear(); }
-    if (search_active()) leave_search(false);
-    views_.filter->clear();
-    navigation_->reveal_after_refresh({path}, true);
-    navigation_->open(parent);
+void CatalogController::clear_global_search() {
+    if (search_active() && search_query_current() && (searchReady_ || model_.loading())) {
+        auto *selection = views_.grid->selectionModel();
+        const auto index = selection->currentIndex();
+        if (selection->isSelected(index)) {
+            const auto *entry = model_.entry_at(index);
+            if (entry && show_entry_in_folder(*entry)) {
+                views_.grid->setFocus();
+                return;
+            }
+        }
+    }
+    views_.global_search->clear();
+}
+
+bool CatalogController::show_entry_in_folder(const core::DirectoryEntry &entry) {
+    const auto path = QDir::fromNativeSeparators(QString::fromUtf8(entry.path_utf8));
+    if (!QDir::isAbsolutePath(path)) return false;
+    const auto parent = QFileInfo(path).path();
+    if (parent.isEmpty() || parent == path) return false;
+    if (search_active() && beforeSearch_) navigation_->save(beforeSearch_->grid);
+    navigation_->open_revealing(parent, {path});
+    return true;
 }
 void CatalogController::show_search_message(const QString &text) {
     views_.search_message->setText(text);

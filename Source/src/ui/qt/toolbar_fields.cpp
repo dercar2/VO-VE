@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace vove::ui {
 namespace {
@@ -217,12 +218,17 @@ SearchField::SearchField(QWidget *parent) : ToolbarTextField(parent) {
     clear_ = addAction(QIcon{}, QLineEdit::TrailingPosition);
     clear_->setObjectName(QStringLiteral("searchClearAction"));
     clear_->setVisible(false);
-    connect(clear_, &QAction::triggered, this, &QLineEdit::clear);
+    clear_connection_ = connect(clear_, &QAction::triggered, this, &QLineEdit::clear);
     connect(this, &QLineEdit::textChanged, this, [this] {
         clear_->setVisible(!text().isEmpty());
         update();
     });
     set_theme(static_cast<AppTheme>(2));
+}
+
+void SearchField::set_clear_action_handler(const QObject *context, std::function<void()> handler) {
+    disconnect(clear_connection_);
+    clear_connection_ = connect(clear_, &QAction::triggered, context, std::move(handler));
 }
 
 void SearchField::set_theme(const AppTheme theme) {

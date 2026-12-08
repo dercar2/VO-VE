@@ -2,6 +2,8 @@
 
 #include <QLineEdit>
 
+#include <functional>
+
 class QAction;
 class QComboBox;
 class QToolButton;
@@ -30,6 +32,7 @@ class AddressField final : public ToolbarTextField {
 class SearchField final : public ToolbarTextField {
   public:
     explicit SearchField(QWidget *parent);
+    void set_clear_action_handler(const QObject *context, std::function<void()> handler);
     void set_theme(AppTheme theme);
     void fit_placeholder();
     QSize sizeHint() const override;
@@ -44,6 +47,7 @@ class SearchField final : public ToolbarTextField {
     void apply_colors();
     AppTheme theme_{};
     QAction *clear_{};
+    QMetaObject::Connection clear_connection_;
 };
 
 struct SortControls {

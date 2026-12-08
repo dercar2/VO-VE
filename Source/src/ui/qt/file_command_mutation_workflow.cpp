@@ -57,6 +57,7 @@ void FileCommandController::Impl::prompt_create_directory(const QString &suggest
 }
 
 void FileCommandController::Impl::prompt_rename_selected() {
+    if (renameEditor_.dialog) return;
     const auto entries = selected_entries_in_view_order();
     if (entries.isEmpty() || !std::ranges::all_of(entries, [](const auto &entry) {
             return entry.kind == core::EntryKind::file || entry.kind == core::EntryKind::directory;
@@ -83,6 +84,22 @@ void FileCommandController::Impl::prompt_rename_selected() {
     const auto source_path = QString::fromUtf8(entry.path_utf8);
     const QFileInfo source_info(source_path);
     const auto directory = entry.kind == core::EntryKind::directory;
+    if (!directory && ports_.guard_rename_editor && ports_.adjacent_rename_file && ports_.select_rename_file) {
+        if (!ports_.select_rename_file(entry)) return;
+        auto *editor = new RenameDialog(source_info.fileName(), dialog_owner());
+        editor->setAttribute(Qt::WA_DeleteOnClose);
+        renameEditor_ = {editor, entry, {}, false};
+        editor->set_step_handler([this](int direction) { step_rename(direction); });
+        update_rename_steps();
+        connect(editor, &QDialog::finished, this, [this] {
+            renameEditor_ = {};
+            if (!renameInFlight_) resume_queued_external_open();
+        });
+        ports_.guard_rename_editor(*editor);
+        editor->show();
+        editor->activateWindow();
+        return;
+    }
     RenameDialog dialog(source_info.fileName(), dialog_owner(), directory);
     if (dialog.exec() != QDialog::Accepted) {
         return;
@@ -91,9 +108,17 @@ void FileCommandController::Impl::prompt_rename_selected() {
     if (destination_name.isEmpty() || destination_name == source_info.fileName()) {
         return;
     }
+    if (!may_rename_entry(entry)) return;
+    prepare_directory_entries(entries, directory ? QList<qsizetype>{0} : QList<qsizetype>{},
+                           [this, destination_name](QList<core::DirectoryEntry> prepared) {
+                               submit_single_rename(prepared.front(), destination_name);
+                           });
+}
+
+bool FileCommandController::Impl::may_rename_entry(const core::DirectoryEntry &entry) {
     if (refresh_current_operation_journal_state() != CurrentOperationJournalState::none) {
         publish_status();
-        return;
+        return false;
     }
     const auto current_entries = selected_entries_in_view_order();
     if (renameInFlight_ || deleteInFlight_ || transferInFlight_ || createDirectoryInFlight_ ||
@@ -101,21 +126,74 @@ void FileCommandController::Impl::prompt_rename_selected() {
         pendingRenameOperation_ || batchRenameCoordinator_.busy() ||
         permanentDeleteCoordinator_.busy() || trashCoordinator_.busy() ||
         batchRenameCoordinator_.recovery_pending() || fileTransferCoordinator_.recovery_pending() ||
-        trashCoordinator_.recovery_pending() || current_entries.size() != 1 ||
-        current_entries.front().kind != entry.kind ||
-        current_entries.front().path_utf8 != entry.path_utf8 ||
-        current_entries.front().size_bytes != entry.size_bytes ||
-        current_entries.front().modified_unix_ns != entry.modified_unix_ns ||
-        current_entries.front().source_revision_utf8 != entry.source_revision_utf8) {
+        trashCoordinator_.recovery_pending() || pendingDirectoryPreparation_ || pendingExternalDirectoryDrop_ ||
+        pendingExternalTransferDrop_ || !dropProbeSource_.idle() || current_entries.size() != 1 ||
+        !same_entry_snapshot(current_entries.front(), entry)) {
         operationStatus_ =
             QCoreApplication::translate("MainWindow", "The file list changed. Retry renaming");
         publish_status();
+        return false;
+    }
+    return true;
+}
+
+void FileCommandController::Impl::update_rename_steps() {
+    renameEditor_.dialog->set_step_availability(ports_.adjacent_rename_file(-1).has_value(),
+                                                ports_.adjacent_rename_file(1).has_value());
+}
+
+void FileCommandController::Impl::step_rename(const int direction) {
+    auto &session = renameEditor_;
+    auto *editor = session.dialog.data();
+    if (!editor || renameInFlight_ || pendingRenameOperation_ || session.awaiting_catalog) return;
+    const auto name = editor->file_name();
+    const auto selection = selected_entries_in_view_order();
+    const auto changed_list = QCoreApplication::translate("MainWindow", "The file list changed. Retry renaming");
+    if (selection.size() != 1 || !same_entry_snapshot(selection.front(), session.current)) {
+        editor->set_operation_error(changed_list);
         return;
     }
-    prepare_directory_entries(entries, directory ? QList<qsizetype>{0} : QList<qsizetype>{},
-                           [this, destination_name](QList<core::DirectoryEntry> prepared) {
-                               submit_single_rename(prepared.front(), destination_name);
-                           });
+    session.next = direction ? ports_.adjacent_rename_file(direction) : std::nullopt;
+    if (direction && !session.next) { update_rename_steps(); return; }
+    if (name == QString::fromUtf8(session.current.name_utf8)) {
+        if (!direction) { editor->done(QDialog::Accepted); return; }
+        if (ports_.select_rename_file(*session.next)) {
+            session.current = std::move(*session.next);
+            editor->set_file_name(QString::fromUtf8(session.current.name_utf8));
+            update_rename_steps();
+        } else editor->set_operation_error(changed_list);
+        session.next.reset();
+        return;
+    }
+    if (!may_rename_entry(session.current)) {
+        editor->set_operation_error(operationStatus_);
+        return;
+    }
+    editor->set_pending(true);
+    submit_single_rename(session.current, name);
+    if (!direction && renameInFlight_) editor->done(QDialog::Accepted);
+}
+
+void FileCommandController::Impl::rename_catalog_settled(bool ready) {
+    auto &session = renameEditor_;
+    if (!session.dialog || !std::exchange(session.awaiting_catalog, false)) return;
+    const auto expected = session.next.value_or(session.current);
+    if (ready && ports_.select_rename_file(expected)) {
+        if (session.next) {
+            session.current = expected;
+            session.dialog->set_file_name(QString::fromUtf8(expected.name_utf8));
+        }
+        session.next.reset();
+        session.dialog->set_pending(false);
+        update_rename_steps();
+    } else {
+        // Never attach an existing draft to a different file after a rescan.
+        const auto message = session.next ? QCoreApplication::translate(
+            "MainWindow", "File renamed, but the next file is unavailable. Close this dialog and refresh the folder.")
+            : QCoreApplication::translate("MainWindow", "The file list changed. Retry renaming");
+        session.next.reset();
+        session.dialog->set_operation_error(message);
+    }
 }
 
 void FileCommandController::Impl::submit_single_rename(const core::DirectoryEntry &entry,
@@ -166,6 +244,11 @@ void FileCommandController::Impl::submit_single_rename(const core::DirectoryEntr
         set_rename_in_flight(false);
         operationStatus_ =
             QCoreApplication::translate("MainWindow", "Another file operation is still running");
+        if (renameEditor_.dialog) {
+            renameEditor_.next.reset();
+            renameEditor_.dialog->set_pending(false);
+            renameEditor_.dialog->set_operation_error(operationStatus_);
+        }
         publish_status();
     }
 }
@@ -485,6 +568,21 @@ void FileCommandController::Impl::handle_rename_result(const fileops::OperationR
                                       PendingRenameOperation operation) {
     notify_file_in_use(result.status);
     operationStatus_ = operation_status_text(result.status);
+    auto &session = renameEditor_;
+    if (session.dialog && (result.ok() || confirms_no_committed_rename(result))) {
+        if (!result.ok()) {
+            session.next.reset();
+            session.dialog->set_operation_error(operationStatus_);
+        }
+        // Wait for the ordinary post-mutation refresh, then select the exact
+        // captured neighbour. The renamed file may now sort anywhere.
+        session.awaiting_catalog = true;
+        refresh_directory_sources();
+        poll_catalog(16);
+        set_rename_in_flight(false);
+        publish_status();
+        return;
+    }
     if (result.ok()) {
         refresh_after_rename(operation.destination_path);
     } else if (confirms_no_committed_rename(result)) {
@@ -499,8 +597,16 @@ void FileCommandController::Impl::handle_rename_result(const fileops::OperationR
         operationStatus_ = QCoreApplication::translate(
             "MainWindow", "Rename result is unverified. Press F5 to check");
     }
+    if (session.dialog) {
+        session.next.reset();
+        session.dialog->set_pending(pendingRenameOperation_.has_value());
+        session.dialog->set_operation_error(pendingRenameOperation_ ? QCoreApplication::translate(
+            "MainWindow", "Rename result is unverified. Close this dialog and press F5 to check.")
+            : operationStatus_);
+    }
     set_rename_in_flight(false);
     publish_status();
+    if (!session.dialog) resume_queued_external_open();
 }
 
 void FileCommandController::Impl::handle_create_directory_result(const fileops::OperationResult &result,

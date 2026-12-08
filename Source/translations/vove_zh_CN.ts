@@ -456,6 +456,14 @@ preview</source>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>File renamed, but the next file is unavailable. Close this dialog and refresh the folder.</source>
+        <translation>文件已重命名，但下一个文件不可用。请关闭此对话框并刷新文件夹。</translation>
+    </message>
+    <message>
+        <source>Rename result is unverified. Close this dialog and press F5 to check.</source>
+        <translation>重命名结果尚未确认。请关闭此对话框并按 F5 检查。</translation>
+    </message>
+    <message>
         <source>Items inside selected folders: %1</source>
         <translation>所选文件夹中的项目：%1</translation>
     </message>
@@ -2951,6 +2959,14 @@ Stage: %2</source>
 <context>
     <name>RenameDialog</name>
     <message>
+        <source>Previous file</source>
+        <translation>上一个文件</translation>
+    </message>
+    <message>
+        <source>Next file</source>
+        <translation>下一个文件</translation>
+    </message>
+    <message>
         <source>Enter a folder name</source>
         <translation>请输入文件夹名称</translation>
     </message>
@@ -3001,7 +3017,7 @@ Stage: %2</source>
         <location filename="../src/ui/qt/translation_manager.cpp" line="12"/>
         <location filename="../src/ui/qt/translation_manager.cpp" line="19"/>
         <source>VOVE_TRANSLATION_PACK_COMPLETE</source>
-        <translation>zh-CN|ef12c40b9fed7d0dba009af3a0809b7ef411ef4e2e7000c558f85708c85208cf</translation>
+        <translation>zh-CN|4d9aa42eb8919d20e9fcd27e2e188716bba29cc680dc12fef2fdf4295b88d354</translation>
     </message>
 </context>
 <context>

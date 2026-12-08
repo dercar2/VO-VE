@@ -1,22 +1,65 @@
 #include "rename_dialog.hpp"
 
 #include "format_style.hpp"
+#include "round_button_artwork.hpp"
 #include "vove/fileops/file_operation.hpp"
 
 #include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
 #include <QPushButton>
+#include <QSignalBlocker>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <filesystem>
 #include <string>
+#include <utility>
 
 namespace vove::ui {
 namespace {
+
+class FileStepButton final : public QToolButton {
+  public:
+    FileStepButton(bool next, const QString &label, QWidget *parent)
+        : QToolButton(parent), next_(next) {
+        setFixedSize(28, 28);
+        setAutoRaise(true);
+        setFocusPolicy(Qt::TabFocus); // Mouse navigation keeps the active editor.
+        setAccessibleName(label);
+        const QKeySequence shortcut(Qt::CTRL | (next ? Qt::Key_Right : Qt::Key_Left));
+        setToolTip(QStringLiteral("%1 (%2)")
+                       .arg(label, shortcut.toString(QKeySequence::NativeText)));
+    }
+
+  protected:
+    void paintEvent(QPaintEvent *) override {
+        const auto colors = palette();
+        const bool active = underMouse() || isDown() ||
+                            (hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange));
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        if (!isEnabled()) painter.setOpacity(0.45);
+        painter.translate(width() / 2.0, height() / 2.0);
+        painter.fillPath(artwork::round_button_ring(), colors.mid());
+        if (next_) painter.rotate(180);
+        QPainterPath arrow;
+        arrow.moveTo(1.8206, -5.837);
+        arrow.lineTo(1.8206, 5.837);
+        arrow.lineTo(-4.0164, 0);
+        arrow.closeSubpath();
+        painter.fillPath(arrow, active && isEnabled() ? colors.highlight() : colors.buttonText());
+    }
+
+  private:
+    bool next_;
+};
 
 QString normalized_extension(QString extension) {
     if (extension.startsWith(QLatin1Char('.'))) {
@@ -79,21 +122,21 @@ RenameDialog::RenameDialog(const QString &file_name, QWidget *parent, const bool
     form->setRowWrapPolicy(QFormLayout::WrapLongRows);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 
-    const auto dot = file_name.lastIndexOf(QLatin1Char('.'));
-    const auto has_extension = !directory && dot > 0 && dot + 1 < file_name.size();
-    nameEdit_ = new QLineEdit(has_extension ? file_name.left(dot) : file_name, this);
+    nameEdit_ = new QLineEdit(file_name, this);
     nameEdit_->setObjectName(QStringLiteral("renameName"));
     const auto name_label = QCoreApplication::translate("RenameDialog", "Name");
     nameEdit_->setAccessibleName(name_label);
     form->addRow(name_label, nameEdit_);
 
     if (!directory) {
-        extensionEdit_ = new QLineEdit(has_extension ? file_name.mid(dot + 1) : QString{}, this);
+        extensionEdit_ = new QLineEdit(this);
         extensionEdit_->setObjectName(QStringLiteral("renameExtension"));
         const auto extension_label = QCoreApplication::translate("RenameDialog", "Extension");
         extensionEdit_->setAccessibleName(extension_label);
         form->addRow(extension_label, extensionEdit_);
-        form->addRow(QString{}, extension_buttons(*extensionEdit_, *this));
+        quickExtensions_ = new QWidget(this);
+        quickExtensions_->setLayout(extension_buttons(*extensionEdit_, *quickExtensions_));
+        form->addRow(QString{}, quickExtensions_);
     }
     root->addLayout(form);
 
@@ -103,26 +146,133 @@ RenameDialog::RenameDialog(const QString &file_name, QWidget *parent, const bool
     validationLabel_->setWordWrap(true);
     root->addWidget(validationLabel_);
 
-    buttons_ = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+    buttons_ = new QDialogButtonBox(QDialogButtonBox::Ok, this);
     buttons_->setObjectName(QStringLiteral("renameButtons"));
     buttons_->button(QDialogButtonBox::Ok)
         ->setText(QCoreApplication::translate("RenameDialog", "Rename"));
     buttons_->button(QDialogButtonBox::Ok)->setDefault(true);
-    buttons_->button(QDialogButtonBox::Cancel)
-        ->setText(QCoreApplication::translate("RenameDialog", "Cancel"));
     connect(buttons_, &QDialogButtonBox::accepted, this, &RenameDialog::accept);
-    connect(buttons_, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    root->addWidget(buttons_);
-
-    connect(nameEdit_, &QLineEdit::textChanged, this, [this] { update_validation(); });
-    if (extensionEdit_) {
-        connect(extensionEdit_, &QLineEdit::textChanged, this, [this] { update_validation(); });
-        setTabOrder(nameEdit_, extensionEdit_);
+    auto *cancel_box = buttons_;
+    if (directory) {
+        root->addWidget(buttons_);
+    } else {
+        auto *actions = new QHBoxLayout;
+        actions->setSpacing(10);
+        auto *group = new QWidget(this);
+        group->setLayoutDirection(Qt::LeftToRight); // Keep physical order in sync with shortcuts.
+        auto *submit = new QHBoxLayout(group);
+        submit->setContentsMargins(0, 0, 0, 0);
+        submit->setSpacing(2);
+        prevButton_ = new FileStepButton(
+            false, QCoreApplication::translate("RenameDialog", "Previous file"), group);
+        nextButton_ = new FileStepButton(
+            true, QCoreApplication::translate("RenameDialog", "Next file"), group);
+        prevButton_->setObjectName(QStringLiteral("renamePrevious"));
+        nextButton_->setObjectName(QStringLiteral("renameNext"));
+        submit->addWidget(prevButton_);
+        submit->addWidget(buttons_);
+        submit->addWidget(nextButton_);
+        prevButton_->hide();
+        nextButton_->hide();
+        cancel_box = new QDialogButtonBox(this);
+        cancel_box->setObjectName(QStringLiteral("renameCancelButtons"));
+        actions->addStretch();
+        actions->addWidget(group);
+        actions->addWidget(cancel_box);
+        root->addLayout(actions);
+        connect(prevButton_, &QToolButton::clicked, this, [this] { request_step(-1); });
+        connect(nextButton_, &QToolButton::clicked, this, [this] { request_step(1); });
     }
-    update_validation();
+    cancel_box->addButton(QDialogButtonBox::Cancel)
+        ->setText(QCoreApplication::translate("RenameDialog", "Cancel"));
+    connect(cancel_box, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    if (!directory) {
+        installEventFilter(this);
+        for (auto *widget : findChildren<QWidget *>()) {
+            if (widget->focusPolicy() != Qt::NoFocus) widget->installEventFilter(this);
+        }
+    }
+
+    const auto edited = [this] {
+        operationError_.clear();
+        update_validation();
+    };
+    connect(nameEdit_, &QLineEdit::textChanged, this, edited);
+    if (extensionEdit_) {
+        connect(extensionEdit_, &QLineEdit::textChanged, this, edited);
+        setTabOrder(nameEdit_, extensionEdit_);
+        set_file_name(file_name);
+    } else {
+        update_validation();
+    }
     nameEdit_->setFocus(Qt::OtherFocusReason);
     nameEdit_->selectAll();
     resize(400, sizeHint().height());
+}
+
+void RenameDialog::set_step_handler(std::function<void(int)> handler) {
+    if (!extensionEdit_) return;
+    stepHandler_ = std::move(handler);
+    prevButton_->setVisible(static_cast<bool>(stepHandler_));
+    nextButton_->setVisible(static_cast<bool>(stepHandler_));
+    update_validation();
+}
+
+void RenameDialog::set_step_availability(const bool prev, const bool next) {
+    if (!extensionEdit_) return;
+    prevAvailable_ = prev;
+    nextAvailable_ = next;
+    update_validation();
+}
+
+void RenameDialog::set_file_name(QString file_name) {
+    if (!extensionEdit_) return;
+    originalFileName_ = std::move(file_name);
+    const auto dot = originalFileName_.lastIndexOf(QLatin1Char('.'));
+    const bool split = dot > 0 && dot + 1 < originalFileName_.size();
+    const QSignalBlocker name_blocker(nameEdit_), extension_blocker(extensionEdit_);
+    nameEdit_->setText(split ? originalFileName_.left(dot) : originalFileName_);
+    extensionEdit_->setText(split ? originalFileName_.mid(dot + 1) : QString{});
+    (focusWidget() == extensionEdit_ ? extensionEdit_ : nameEdit_)->selectAll();
+    operationError_.clear();
+    update_validation();
+}
+
+void RenameDialog::set_pending(const bool pending) {
+    if (!extensionEdit_) return;
+    pending_ = pending;
+    nameEdit_->setReadOnly(pending);
+    extensionEdit_->setReadOnly(pending);
+    quickExtensions_->setEnabled(!pending);
+    update_validation();
+}
+
+void RenameDialog::set_operation_error(QString error) {
+    if (!extensionEdit_) return;
+    operationError_ = std::move(error);
+    update_validation();
+}
+
+bool RenameDialog::eventFilter(QObject *watched, QEvent *event) {
+    if (stepHandler_ && (event->type() == QEvent::ShortcutOverride ||
+                         event->type() == QEvent::KeyPress)) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() == Qt::ControlModifier &&
+            (key->key() == Qt::Key_Left || key->key() == Qt::Key_Right)) {
+            event->accept();
+            if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) {
+                request_step(key->key() == Qt::Key_Left ? -1 : 1);
+            }
+            return true;
+        }
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void RenameDialog::request_step(const int direction) {
+    if (!(direction < 0 ? prevButton_ : nextButton_)->isEnabled() || !stepHandler_) return;
+    const auto handler = stepHandler_;
+    handler(direction);
 }
 
 QString RenameDialog::file_name() const {
@@ -159,14 +309,22 @@ QString RenameDialog::validation_error() const {
 
 bool RenameDialog::update_validation() {
     const auto error = validation_error();
-    validationLabel_->setText(error);
-    const auto acceptable = error.isEmpty() && file_name() != originalFileName_;
+    validationLabel_->setText(error.isEmpty() ? operationError_ : error);
+    const bool ready = !pending_ && error.isEmpty();
+    if (extensionEdit_) {
+        prevButton_->setEnabled(ready && stepHandler_ && prevAvailable_);
+        nextButton_->setEnabled(ready && stepHandler_ && nextAvailable_);
+    }
+    const auto acceptable = ready && file_name() != originalFileName_;
     buttons_->button(QDialogButtonBox::Ok)->setEnabled(acceptable);
     return acceptable;
 }
 
 void RenameDialog::accept() {
-    if (update_validation()) {
+    if (!update_validation()) return;
+    if (const auto handler = stepHandler_) {
+        handler(0);
+    } else {
         QDialog::accept();
     }
 }

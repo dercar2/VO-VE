@@ -105,13 +105,6 @@ std::filesystem::path trash_manifest_directory(const std::filesystem::path &jour
     return journal_path.parent_path() / "trash";
 }
 
-bool same_entry_snapshot(const core::DirectoryEntry &left,
-                         const core::DirectoryEntry &right) noexcept {
-    return left.kind == right.kind && left.path_utf8 == right.path_utf8 &&
-           left.size_bytes == right.size_bytes && left.modified_unix_ns == right.modified_unix_ns &&
-           left.source_revision_utf8 == right.source_revision_utf8;
-}
-
 bool same_entry_snapshots(const QList<core::DirectoryEntry> &left,
                           const QList<core::DirectoryEntry> &right) noexcept {
     if (left.size() != right.size()) {
@@ -231,8 +224,8 @@ QString trash_operation_error_text(const fileops::OperationStatus status,
 }
 
 bool confirms_no_committed_rename(const fileops::OperationResult &result) {
-    return ambiguous_rename_status(result.status) && result.source_matches_expected &&
-           !result.destination_present;
+    return ambiguous_rename_status(result.status) && result.evidence == fileops::OperationEvidence::no_commit &&
+           result.source_matches_expected && !result.destination_present;
 }
 
 std::uint64_t next_directory_transfer_request_id() noexcept {
@@ -538,7 +531,7 @@ bool FileCommandController::Impl::backend_busy() const {
            objectTransferQueue_.busy();
 }
 bool FileCommandController::Impl::automatic_refresh_blocked() const {
-    return mutation_in_flight() || pendingTransferPreparation_ || pendingDirectoryTransferBatch_ ||
+    return renameEditor_.dialog || mutation_in_flight() || pendingTransferPreparation_ || pendingDirectoryTransferBatch_ ||
            pendingCreateDirectoryPreparation_ || pendingRenameOperation_ || backend_busy();
 }
 bool FileCommandController::Impl::can_close() const {
@@ -765,7 +758,7 @@ bool FileCommandController::drop_transfer_allowed() const {
     return !busy() && !recovery_pending() && !journal_blocked();
 }
 bool FileCommandController::external_drop_validation_allowed() const {
-    return !input_preparation_pending() && impl_->dropProbeSource_.idle();
+    return !impl_->renameEditor_.dialog && !input_preparation_pending() && impl_->dropProbeSource_.idle();
 }
 bool FileCommandController::can_close() const { return impl_->can_close(); }
 bool FileCommandController::refresh_or_recover() { return impl_->refresh_or_recover(); }
@@ -799,6 +792,7 @@ void FileCommandController::paste_objects() {
 }
 void FileCommandController::prompt_transfer_selected(fileops::FileTransferKind kind) { impl_->prompt_transfer_selected(kind); }
 void FileCommandController::prompt_rename_selected() { impl_->prompt_rename_selected(); }
+void FileCommandController::rename_catalog_settled(bool ready) { impl_->rename_catalog_settled(ready); }
 void FileCommandController::prompt_delete_selected(const bool permanently) {
     impl_->prompt_delete_selected(permanently);
 }

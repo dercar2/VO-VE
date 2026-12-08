@@ -34,6 +34,8 @@ class ZoomPreview final : public QLabel {
     std::function<void()> animation_toggle;
     void set_indicator_font(const QFont &font);
     void reset_zoom();
+    // Apply the usual wheel gesture at a canvas-local point without changing keyboard focus.
+    [[nodiscard]] bool zoom_from_wheel(const QWheelEvent &wheel, const QPointF &anchor);
 
     [[nodiscard]] qreal zoom_factor() const { return zoom_; }
     [[nodiscard]] QPointF pan_offset() const { return pan_; }

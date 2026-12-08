@@ -456,6 +456,14 @@ preview</source>
 <context>
     <name>MainWindow</name>
     <message>
+        <source>File renamed, but the next file is unavailable. Close this dialog and refresh the folder.</source>
+        <translation>تمت إعادة تسمية الملف، لكن الملف التالي غير متاح. أغلق مربع الحوار هذا وحدّث المجلد.</translation>
+    </message>
+    <message>
+        <source>Rename result is unverified. Close this dialog and press F5 to check.</source>
+        <translation>لم يتم التحقق من نتيجة إعادة التسمية. أغلق مربع الحوار هذا واضغط على F5 للتحقق.</translation>
+    </message>
+    <message>
         <source>Items inside selected folders: %1</source>
         <translation>العناصر داخل المجلدات المحددة: %1</translation>
     </message>
@@ -2966,6 +2974,14 @@ Stage: %2</source>
 <context>
     <name>RenameDialog</name>
     <message>
+        <source>Previous file</source>
+        <translation>الملف السابق</translation>
+    </message>
+    <message>
+        <source>Next file</source>
+        <translation>الملف التالي</translation>
+    </message>
+    <message>
         <source>Enter a folder name</source>
         <translation>أدخل اسم المجلد</translation>
     </message>
@@ -3016,7 +3032,7 @@ Stage: %2</source>
         <location filename="../src/ui/qt/translation_manager.cpp" line="12"/>
         <location filename="../src/ui/qt/translation_manager.cpp" line="19"/>
         <source>VOVE_TRANSLATION_PACK_COMPLETE</source>
-        <translation>ar|ef12c40b9fed7d0dba009af3a0809b7ef411ef4e2e7000c558f85708c85208cf</translation>
+        <translation>ar|4d9aa42eb8919d20e9fcd27e2e188716bba29cc680dc12fef2fdf4295b88d354</translation>
     </message>
 </context>
 <context>

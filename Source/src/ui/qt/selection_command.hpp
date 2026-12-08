@@ -11,6 +11,13 @@
 
 namespace vove::ui {
 
+[[nodiscard]] inline bool same_entry_snapshot(const core::DirectoryEntry &left,
+                                              const core::DirectoryEntry &right) noexcept {
+    return left.kind == right.kind && left.path_utf8 == right.path_utf8 &&
+           left.size_bytes == right.size_bytes && left.modified_unix_ns == right.modified_unix_ns &&
+           left.source_revision_utf8 == right.source_revision_utf8;
+}
+
 struct SelectionRecord {
     std::size_t order{};
     std::uint64_t id{};

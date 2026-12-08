@@ -377,20 +377,25 @@ void ZoomPreview::changeEvent(QEvent *event) {
     }
 }
 
+bool ZoomPreview::zoom_from_wheel(const QWheelEvent &wheel, const QPointF &anchor) {
+    if (source_.isNull() || wheel.modifiers() != Qt::NoModifier) {
+        return false;
+    }
+    const auto delta = wheel.pixelDelta().y() != 0 ? wheel.pixelDelta().y() : wheel.angleDelta().y();
+    if (delta == 0) {
+        return false;
+    }
+    const auto steps = std::clamp(static_cast<qreal>(delta) / 120.0, qreal{-32.0}, qreal{32.0});
+    zoom_at(zoom_ * std::pow(kZoomStep, steps), anchor);
+    return true;
+}
+
 void ZoomPreview::wheelEvent(QWheelEvent *event) {
-    if (source_.isNull() || event->modifiers() != Qt::NoModifier) {
+    if (!zoom_from_wheel(*event, event->position())) {
         QLabel::wheelEvent(event);
         return;
     }
-    const auto delta = event->pixelDelta().y() != 0 ? event->pixelDelta().y()
-                                                   : event->angleDelta().y();
-    if (delta == 0) {
-        event->ignore();
-        return;
-    }
     setFocus(Qt::MouseFocusReason);
-    const auto steps = std::clamp(static_cast<qreal>(delta) / 120.0, qreal{-32.0}, qreal{32.0});
-    zoom_at(zoom_ * std::pow(kZoomStep, steps), event->position());
     event->accept();
 }
 

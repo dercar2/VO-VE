@@ -7,13 +7,9 @@
 namespace vove::ui {
 namespace {
 bool same_path(const QString &left, const QString &right) {
-#ifdef Q_OS_WIN
-    constexpr auto sensitivity = Qt::CaseInsensitive;
-#else
-    constexpr auto sensitivity = Qt::CaseSensitive;
-#endif
-    return QDir::cleanPath(QDir::fromNativeSeparators(left))
-               .compare(QDir::cleanPath(QDir::fromNativeSeparators(right)), sensitivity) == 0;
+    // A case-sensitive SMB share can expose separate directories even on Windows.
+    return QDir::cleanPath(QDir::fromNativeSeparators(left)) ==
+           QDir::cleanPath(QDir::fromNativeSeparators(right));
 }
 } // namespace
 

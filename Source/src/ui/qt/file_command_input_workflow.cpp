@@ -531,7 +531,7 @@ void FileCommandController::Impl::poll_external_transfer_drop() {
 }
 
 bool FileCommandController::Impl::resume_queued_external_open() {
-    if (queuedExternalOpenPaths_.isEmpty() || pendingExternalDirectoryDrop_ ||
+    if (renameEditor_.dialog || queuedExternalOpenPaths_.isEmpty() || pendingExternalDirectoryDrop_ ||
         pendingExternalTransferDrop_ || pendingDirectoryPreparation_ || !dropProbeSource_.idle()) {
         return false;
     }
