@@ -199,7 +199,7 @@ class FileCommandController::Impl final : public QObject {
         QList<core::DirectoryEntry> entries, QList<qsizetype> indices,
         std::function<void(QList<core::DirectoryEntry>)> ready, const bool trash_target = false);
     void poll_directory_preparation();
-    void fail_directory_preparation();
+    void fail_directory_preparation(QString cause = {});
     void prompt_create_directory(const QString &suggested_name);
     void prompt_rename_selected();
     void step_rename(int direction);

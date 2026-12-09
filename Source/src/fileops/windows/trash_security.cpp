@@ -8,6 +8,7 @@
 
 #include "windows/file_identity.hpp"
 #include "windows/file_time.hpp"
+#include "windows/smb_path.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -339,9 +340,87 @@ bool same_preserved_file_acl(const HANDLE handle, const PACL actual, const PACL 
     return actual_grants && expected_grants && *actual_grants == *expected_grants;
 }
 
+bool read_dacl(PSECURITY_DESCRIPTOR sd, PACL &acl, SECURITY_DESCRIPTOR_CONTROL &control) {
+    BOOL present{}, defaulted{};
+    DWORD revision{};
+    return sd && GetSecurityDescriptorDacl(sd, &present, &acl, &defaulted) && present && acl &&
+           IsValidAcl(acl) && GetSecurityDescriptorControl(sd, &control, &revision);
+}
+
+PSECURITY_DESCRIPTOR decode_descriptor(const std::string &sddl) {
+    const auto text = wide_from_utf8(sddl);
+    PSECURITY_DESCRIPTOR sd{};
+    return text && ConvertStringSecurityDescriptorToSecurityDescriptorW(text->c_str(),
+               SDDL_REVISION_1, &sd, nullptr) ? sd : nullptr;
+}
+
+// Model only unconditional allow ACEs inherited by both files and directories. No generic
+// mapping, creator substitution, propagation exception, ACE reordering or grant merging.
+const ACCESS_ALLOWED_ACE *simple_ace(const PACL acl, DWORD index) {
+    void *raw{};
+    if (!GetAce(acl, index, &raw)) return nullptr;
+    const auto *ace = static_cast<ACCESS_ALLOWED_ACE *>(raw);
+    constexpr auto sid_offset = offsetof(ACCESS_ALLOWED_ACE, SidStart);
+    if (ace->Header.AceType != ACCESS_ALLOWED_ACE_TYPE ||
+        ace->Header.AceSize < sid_offset + offsetof(SID, SubAuthority) ||
+        (ace->Mask & (GENERIC_READ | GENERIC_WRITE | GENERIC_EXECUTE | GENERIC_ALL | MAXIMUM_ALLOWED))) return nullptr;
+    auto sid = reinterpret_cast<SID *>(const_cast<DWORD *>(&ace->SidStart));
+    if (sid_offset + GetSidLengthRequired(sid->SubAuthorityCount) != ace->Header.AceSize ||
+        !IsValidSid(sid) || IsWellKnownSid(sid, WinCreatorOwnerSid) ||
+        IsWellKnownSid(sid, WinCreatorGroupSid) || IsWellKnownSid(sid, WinCreatorOwnerServerSid) ||
+        IsWellKnownSid(sid, WinCreatorGroupServerSid)) return nullptr;
+    return ace;
+}
+
+bool inherited_only(const PACL child, bool directory) {
+    constexpr BYTE both = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+    if (!child || !child->AceCount) return false;
+    for (DWORD i = 0; i != child->AceCount; ++i) {
+        const auto *ace = simple_ace(child, i);
+        if (!ace || ace->Header.AceFlags != (INHERITED_ACE | (directory ? both : 0))) return false;
+    }
+    return true;
+}
+
+bool inheritance_reproduces(PSECURITY_DESCRIPTOR parent, PSECURITY_DESCRIPTOR child, bool directory) {
+    PACL from{}, to{};
+    SECURITY_DESCRIPTOR_CONTROL pc{}, cc{};
+    if (!read_dacl(child, to, cc)) return false;
+    if (cc & SE_DACL_PROTECTED) return true;
+    if (!read_dacl(parent, from, pc) || from->AclRevision != to->AclRevision ||
+        !inherited_only(to, directory)) return false;
+    constexpr BYTE both = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+    DWORD n{};
+    for (DWORD i = 0; i != from->AceCount; ++i) {
+        const auto *ace = simple_ace(from, i);
+        if (!ace) return false;
+        const auto flags = ace->Header.AceFlags & ~INHERITED_ACE;
+        if (!flags) continue;
+        if (flags != both || n == to->AceCount) return false;
+        const auto *dest = simple_ace(to, n++);
+        if (ace->Mask != dest->Mask ||
+            !EqualSid(const_cast<DWORD *>(&ace->SidStart), const_cast<DWORD *>(&dest->SidStart))) return false;
+    }
+    return n == to->AceCount;
+}
+
+PSECURITY_DESCRIPTOR physical_parent_security(const std::filesystem::path &parent) {
+    ScopedHandle handle(CreateFileW(parent.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+    FILE_ATTRIBUTE_TAG_INFO attrs{};
+    PSECURITY_DESCRIPTOR sd{};
+    if (!handle.valid() || !GetFileInformationByHandleEx(handle.get(), FileAttributeTagInfo, &attrs, sizeof(attrs)) ||
+        !(attrs.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (attrs.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        GetSecurityInfo(handle.get(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                        nullptr, nullptr, nullptr, nullptr, &sd) != ERROR_SUCCESS) return nullptr;
+    return sd;
+}
+
 bool verify_exact_owned_dacl(const HANDLE handle, const std::wstring &descriptor_text,
                              const std::wstring &sid_text, std::string &detail,
-                             const bool legacy_administrators_owner = false) {
+                             const bool legacy_administrators_owner = false,
+                             const bool server_owner = false) {
     PSECURITY_DESCRIPTOR raw_expected{};
     if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
             descriptor_text.c_str(), SDDL_REVISION_1, &raw_expected, nullptr) == FALSE) {
@@ -383,14 +462,24 @@ bool verify_exact_owned_dacl(const HANDLE handle, const std::wstring &descriptor
         }
     }
 #endif
-    const auto user = current_user_sid(detail);
-    const auto owner_matches = owner != nullptr && user &&
-        (legacy_administrators_owner ? IsWellKnownSid(owner, WinBuiltinAdministratorsSid)
-                                     : EqualSid(owner, user->sid)) != FALSE;
-    if (!user || !owner_matches ||
-        CompareStringOrdinal(user->text.c_str(), -1, sid_text.c_str(), -1, TRUE) != CSTR_EQUAL) {
-        detail = user ? "trash object has a foreign owner" : std::move(detail);
-        return false;
+    if (server_owner) {
+        PSID expected_owner{};
+        BOOL defaulted{};
+        if (!GetSecurityDescriptorOwner(raw_expected, &expected_owner, &defaulted) ||
+            !expected_owner || !owner || !EqualSid(expected_owner, owner)) {
+            detail = "Trash directory owner differs from the verified server SID";
+            return false;
+        }
+    } else {
+        const auto user = current_user_sid(detail);
+        const auto owner_matches = owner != nullptr && user &&
+            (legacy_administrators_owner ? IsWellKnownSid(owner, WinBuiltinAdministratorsSid)
+                                         : EqualSid(owner, user->sid)) != FALSE;
+        if (!user || !owner_matches ||
+            CompareStringOrdinal(user->text.c_str(), -1, sid_text.c_str(), -1, TRUE) != CSTR_EQUAL) {
+            if (user) detail = "trash object has a foreign owner";
+            return false;
+        }
     }
     SECURITY_DESCRIPTOR_CONTROL control{};
     DWORD revision{};
@@ -499,7 +588,8 @@ void TrashDirectoryLease::reset() noexcept {
 
 TrashSecurityResult capture_trash_security(const std::filesystem::path &path,
                                            const SourceSnapshot &expected, const bool directory,
-                                           const bool allow_foreign_file_owner) {
+                                           const bool allow_foreign_file_owner,
+                                           const bool preserve_permissions) {
     std::string detail;
     auto handle = open_verified_file(path, expected, READ_CONTROL, detail, directory, directory);
     if (!handle) {
@@ -519,7 +609,8 @@ TrashSecurityResult capture_trash_security(const std::filesystem::path &path,
     ScopedLocal descriptor(raw_descriptor);
     const auto user = current_user_sid(detail);
     const auto foreign_owner = user && owner != nullptr && EqualSid(owner, user->sid) == FALSE;
-    if (!user || owner == nullptr || (foreign_owner && (!allow_foreign_file_owner || directory))) {
+    if (!user || owner == nullptr ||
+        (foreign_owner && (!allow_foreign_file_owner || (directory && !preserve_permissions)))) {
         return security_failure(OperationStatus::permission_denied,
                                 user ? "VO-VE Trash accepts only files owned by the current user"
                                      : std::move(detail));
@@ -535,7 +626,8 @@ TrashSecurityResult capture_trash_security(const std::filesystem::path &path,
                                 "VO-VE Trash does not accept a source with a NULL DACL");
     }
     LPWSTR raw_sddl{};
-    const SECURITY_INFORMATION information = foreign_owner
+    const bool preserve = foreign_owner || preserve_permissions;
+    const SECURITY_INFORMATION information = preserve
         ? OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
         : DACL_SECURITY_INFORMATION;
     if (ConvertSecurityDescriptorToStringSecurityDescriptorW(raw_descriptor, SDDL_REVISION_1,
@@ -552,13 +644,14 @@ TrashSecurityResult capture_trash_security(const std::filesystem::path &path,
         return security_failure(OperationStatus::io_error,
                                 "source DACL could not be encoded as UTF-8");
     }
-    if (foreign_owner && !validate_preserved_trash_security(*encoded, detail)) {
+    if (preserve && (!validate_preserved_trash_security(*encoded, detail) ||
+        (preserve_permissions && !can_restore_smb_inheritance(path.parent_path(), *encoded, directory, detail)))) {
         return security_failure(OperationStatus::unsupported, std::move(detail));
     }
-    if (foreign_owner) {
+    if (preserve) {
         FILE_STANDARD_INFO standard{};
         if (!GetFileInformationByHandleEx(handle->get(), FileStandardInfo, &standard, sizeof(standard)) ||
-            standard.NumberOfLinks != 1 || standard.DeletePending) {
+            (!directory && standard.NumberOfLinks != 1) || standard.DeletePending) {
             return security_failure(OperationStatus::unsupported,
                                     "preserved Trash accepts only ordinary single-link files");
         }
@@ -566,8 +659,8 @@ TrashSecurityResult capture_trash_security(const std::filesystem::path &path,
     auto snapshot = snapshot_from_handle(handle->get(), detail, directory);
     if (!snapshot) return security_failure(OperationStatus::unknown_outcome, std::move(detail));
     auto result = security_success(std::move(*snapshot), *encoded);
-    result.payload_policy = foreign_owner ? TrashPayloadPolicy::preserve_permissions
-                                         : TrashPayloadPolicy::strict;
+    result.payload_policy = preserve ? TrashPayloadPolicy::preserve_permissions
+                                     : TrashPayloadPolicy::strict;
     return result;
 }
 
@@ -598,8 +691,26 @@ bool validate_preserved_trash_security(const std::string &sddl_utf8, std::string
     return true;
 }
 
+bool can_restore_smb_inheritance(const std::filesystem::path &parent, const std::string &baseline,
+                                 bool directory, std::string &detail) {
+    ScopedLocal from(physical_parent_security(parent)), to(decode_descriptor(baseline));
+    if (from.get() && to.get() && inheritance_reproduces(from.get(), to.get(), directory)) return true;
+    detail = "this destination cannot reproduce the saved Trash DACL by inheritance; "
+             "choose the original folder or a folder with identical inheritable grants";
+    return false;
+}
+
+bool can_restore_smb_child_inheritance(const std::string &parent, const std::string &baseline,
+                                       bool directory, std::string &detail) {
+    ScopedLocal from(decode_descriptor(parent)), to(decode_descriptor(baseline));
+    if (from.get() && to.get() && inheritance_reproduces(from.get(), to.get(), directory)) return true;
+    detail = "the recorded directory cannot reproduce its child's saved Trash DACL";
+    return false;
+}
+
 bool verify_preserved_trash_security_handle(void *handle, const std::string &sddl_utf8,
-                                           std::string &detail) {
+                                           std::string &detail, const std::wstring &private_sid,
+                                           const std::filesystem::path &private_parent) {
     if (!validate_preserved_trash_security(sddl_utf8, detail)) return false;
     const auto text = wide_from_utf8(sddl_utf8);
     PSECURITY_DESCRIPTOR expected{};
@@ -630,29 +741,69 @@ bool verify_preserved_trash_security_handle(void *handle, const std::string &sdd
     if (!read(expected, expected_owner, expected_group, expected_dacl, expected_control) ||
         !read(actual, actual_owner, actual_group, actual_dacl, actual_control) ||
         !EqualSid(expected_owner, actual_owner) || !EqualSid(expected_group, actual_group) ||
-        expected_control != actual_control ||
-        !same_preserved_file_acl(handle, actual_dacl, expected_dacl)) {
+        expected_control != actual_control) {
         detail = "Trash payload owner, group, control or DACL differs from its preserved baseline";
         return false;
     }
-    return true;
+    const bool exact = !private_sid.empty() ||
+                       platform::windows_detail::direct_unc(private_parent.native()).has_value() ||
+                       platform::windows_detail::verified_smb_handle(handle);
+    if (exact ? same_acl(actual_dacl, expected_dacl) : same_preserved_file_acl(handle, actual_dacl, expected_dacl))
+        return true;
+    FILE_ATTRIBUTE_TAG_INFO attrs{};
+    if (private_sid.empty() || private_parent.empty() || (actual_control & SE_DACL_PROTECTED)) {
+        detail = "Trash DACL differs from the original baseline; private inheritance is not applicable here";
+        return false;
+    }
+    if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &attrs, sizeof(attrs)) ||
+        (attrs.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        detail = "Trash inheritance could not be verified on a physical object";
+        return false;
+    }
+    const bool directory = (attrs.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    const auto *ace = actual_dacl->AceCount == 1 ? simple_ace(actual_dacl, 0) : nullptr;
+    PSID sid{};
+    if (!ace || ace->Mask != FILE_ALL_ACCESS || !inherited_only(actual_dacl, directory) ||
+        !inherited_only(expected_dacl, directory)) {
+        detail = "Trash DACL changed: expected simple inherited grants and one inherited private full-access ACE";
+        return false;
+    }
+    if (!ConvertStringSidToSidW(private_sid.c_str(), &sid)) {
+        detail = "Trash private inheritance cannot be bound to the verified server SID";
+        return false;
+    }
+    ScopedLocal sid_owner(sid);
+    if (!EqualSid(sid, const_cast<DWORD *>(&ace->SidStart))) {
+        detail = "Trash private ACE names a different server principal";
+        return false;
+    }
+    ScopedLocal parent(physical_parent_security(private_parent));
+    if (!parent.get()) {
+        detail = "Trash immediate parent DACL could not be read for the inheritance check";
+        return false;
+    }
+    if (inheritance_reproduces(parent.get(), actual, directory)) return true;
+    detail = "Trash immediate parent grants do not reproduce the observed private DACL";
+    return false;
 }
 
 TrashSecurityResult verify_preserved_trash_payload(const std::filesystem::path &path,
-    const SourceSnapshot &expected, const std::string &sddl_utf8, const bool allow_revision_advance) {
+    const SourceSnapshot &expected, const std::string &sddl_utf8, const bool allow_revision_advance,
+    const bool directory, const std::wstring &private_sid) {
     std::string detail;
-    auto handle = open_verified_file(path, expected, READ_CONTROL, detail, allow_revision_advance);
+    auto handle = open_verified_file(path, expected, READ_CONTROL, detail, allow_revision_advance, directory);
     if (!handle) return security_failure(OperationStatus::conflict, std::move(detail));
     FILE_STANDARD_INFO standard{};
     if (!GetFileInformationByHandleEx(handle->get(), FileStandardInfo, &standard, sizeof(standard)) ||
-        standard.NumberOfLinks != 1 || standard.DeletePending ||
-        !verify_preserved_trash_security_handle(handle->get(), sddl_utf8, detail)) {
+        (!directory && standard.NumberOfLinks != 1) || standard.DeletePending ||
+        !verify_preserved_trash_security_handle(handle->get(), sddl_utf8, detail, private_sid, path.parent_path())) {
         return security_failure(OperationStatus::permission_denied,
             detail.empty() ? "preserved Trash payload is not an ordinary single-link file" : std::move(detail));
     }
-    auto snapshot = snapshot_from_handle(handle->get(), detail);
+    auto snapshot = snapshot_from_handle(handle->get(), detail, directory);
     if (snapshot && (snapshot->size_bytes != expected.size_bytes ||
-                     snapshot->modified_unix_ns != expected.modified_unix_ns)) {
+                     ((!directory || !allow_revision_advance) &&
+                      snapshot->modified_unix_ns != expected.modified_unix_ns))) {
         return security_failure(OperationStatus::source_changed,
                                 "preserved Trash payload content metadata changed");
     }
@@ -773,11 +924,20 @@ void set_legacy_trash_owner_observation_hook(const LegacyTrashOwnerObservationHo
 }
 #endif
 
-bool secure_owned_trash_vault(const std::filesystem::path &vault, const std::wstring &sid_text,
-                              std::string &detail_utf8) {
+static std::wstring private_directory_policy(const std::wstring &sid_text, bool smb) {
+    return L"O:" + sid_text + (smb ? L"D:P" : L"D:P(A;OICI;FA;;;SY)") +
+           L"(A;OICI;FA;;;" + sid_text + L")";
+}
+
+bool verify_server_trash_acl(void *handle, const std::wstring &server_sid, std::string &detail) {
+    return verify_exact_owned_dacl(handle, private_directory_policy(server_sid, true), server_sid,
+                                   detail, false, true);
+}
+
+static bool create_private_directory(const std::filesystem::path &vault, const std::wstring &sid_text,
+                                     std::string &detail_utf8, bool smb) {
     // TokenOwner can be a group; new private directories must belong to TokenUser explicitly.
-    const auto descriptor_text = L"O:" + sid_text + L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;" +
-                                 sid_text + L")";
+    const auto descriptor_text = private_directory_policy(sid_text, smb);
     PSECURITY_DESCRIPTOR raw_descriptor{};
     if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
             descriptor_text.c_str(), SDDL_REVISION_1, &raw_descriptor, nullptr) == FALSE) {
@@ -802,7 +962,22 @@ bool secure_owned_trash_vault(const std::filesystem::path &vault, const std::wst
         return false;
     }
     // The descriptor is applied at creation. Existing or concurrently created directories are read-only.
-    return pin_owned_trash_directory(vault, sid_text, detail_utf8).valid();
+    return smb ? pin_smb_trash_directory(vault, sid_text, detail_utf8).valid()
+               : pin_owned_trash_directory(vault, sid_text, detail_utf8).valid();
+}
+
+bool secure_owned_trash_vault(const std::filesystem::path &vault, const std::wstring &sid,
+                              std::string &detail) {
+    return create_private_directory(vault, sid, detail, false);
+}
+
+bool secure_smb_trash_directory(const std::filesystem::path &directory, const std::wstring &sid,
+                                std::string &detail) {
+    if (!platform::windows_detail::direct_unc(directory.native())) {
+        detail = "SMB Trash needs a canonical UNC directory";
+        return false;
+    }
+    return create_private_directory(directory, sid, detail, true);
 }
 
 bool verify_owned_trash_vault(const std::filesystem::path &vault, const std::wstring &sid_text,
@@ -932,9 +1107,9 @@ bool repair_empty_legacy_trash_vault(const std::filesystem::path &vault,
     return true;
 }
 
-TrashDirectoryLease pin_owned_trash_directory(const std::filesystem::path &directory,
-                                              const std::wstring &sid_text,
-                                              std::string &detail_utf8, bool *missing) {
+TrashDirectoryLease pin_private_directory(const std::filesystem::path &directory,
+                                          const std::wstring &sid_text, std::string &detail_utf8,
+                                          bool *missing, bool smb) {
     if (missing != nullptr) {
         *missing = false;
     }
@@ -959,12 +1134,26 @@ TrashDirectoryLease pin_owned_trash_directory(const std::filesystem::path &direc
         detail_utf8 = "owned trash directory is not a physical directory";
         return {};
     }
-    if (!verify_exact_owned_dacl(handle.get(),
-                                 L"D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;" + sid_text + L")", sid_text,
-                                 detail_utf8)) {
+    if (smb && !platform::windows_detail::verified_smb_handle(handle.get())) {
+        detail_utf8 = "server Trash directory is not on a verified SMB connection";
+        return {};
+    }
+    if (!(smb ? verify_server_trash_acl(handle.get(), sid_text, detail_utf8)
+              : verify_exact_owned_dacl(handle.get(), private_directory_policy(sid_text, false),
+                                        sid_text, detail_utf8))) {
         return {};
     }
     return TrashDirectoryLease(handle.release());
+}
+
+TrashDirectoryLease pin_owned_trash_directory(const std::filesystem::path &directory,
+                                              const std::wstring &sid, std::string &detail, bool *missing) {
+    return pin_private_directory(directory, sid, detail, missing, false);
+}
+
+TrashDirectoryLease pin_smb_trash_directory(const std::filesystem::path &directory,
+                                            const std::wstring &sid, std::string &detail, bool *missing) {
+    return pin_private_directory(directory, sid, detail, missing, true);
 }
 
 bool remove_empty_trash_container_handle_bound(const std::filesystem::path &container,
@@ -990,15 +1179,36 @@ bool remove_empty_trash_container_handle_bound(const std::filesystem::path &cont
         detail_utf8 = "trash container retirement rejected a non-physical directory";
         return false;
     }
-    FILE_DISPOSITION_INFO_EX disposition{.Flags = static_cast<DWORD>(FILE_DISPOSITION_FLAG_DELETE)};
-    if (SetFileInformationByHandle(handle.get(), FileDispositionInfoEx, &disposition,
-                                   sizeof(disposition)) == FALSE) {
+    // Both operations request ordinary delete-on-close on this verified handle.
+    // SMB servers need not implement the extended information class.
+    const bool remote = platform::windows_detail::verified_smb_handle(handle.get());
+    FILE_DISPOSITION_INFO basic{TRUE};
+    FILE_DISPOSITION_INFO_EX extended{.Flags = static_cast<DWORD>(FILE_DISPOSITION_FLAG_DELETE)};
+    const BOOL marked = remote
+        ? SetFileInformationByHandle(handle.get(), FileDispositionInfo, &basic, sizeof(basic))
+        : SetFileInformationByHandle(handle.get(), FileDispositionInfoEx, &extended, sizeof(extended));
+    if (!marked) {
         const auto error = GetLastError();
         if (tolerate_not_empty && error == ERROR_DIR_NOT_EMPTY) {
             return true;
         }
         detail_utf8 = windows_error_detail("trash container could not be retired", error);
         return false;
+    }
+    if (remote) {
+        if (!CloseHandle(handle.release())) {
+            detail_utf8 = windows_error_detail("SMB Trash container close was not confirmed", GetLastError());
+            return false;
+        }
+        if (GetFileAttributesW(container.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            detail_utf8 = "SMB Trash container path is still occupied after removal";
+            return false;
+        }
+        const auto error = GetLastError();
+        if (error != ERROR_FILE_NOT_FOUND) {
+            detail_utf8 = windows_error_detail("SMB Trash container removal could not be confirmed", error);
+            return false;
+        }
     }
     return true;
 }

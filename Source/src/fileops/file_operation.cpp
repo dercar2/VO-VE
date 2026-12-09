@@ -19,6 +19,7 @@
 
 #include "windows/remote_protocol.hpp"
 #include "windows/trash_security.hpp"
+#include "trash_windows_storage.hpp"
 #elif defined(__linux__)
 #include <fcntl.h>
 #include <sys/vfs.h>
@@ -476,23 +477,6 @@ bool same_content_after_rename(const SourceSnapshot &before, const SourceSnapsho
            same_object_after_rename(before, after);
 }
 
-bool same_private_trash_payload_after_remount(
-    const SourceSnapshot &before, const SourceSnapshot &after,
-    const std::string_view expected_storage_identity,
-    const std::string_view observed_storage_identity) noexcept {
-    constexpr std::uint64_t timestamp_tolerance_ns = 2'000'000'000ULL;
-    return !expected_storage_identity.empty() &&
-           expected_storage_identity.starts_with("linux-smb:") &&
-           expected_storage_identity == observed_storage_identity &&
-           before.size_bytes == after.size_bytes &&
-           (before.source_revision_utf8.starts_with("posix:") ||
-            before.source_revision_utf8.starts_with("posix2:")) &&
-           (after.source_revision_utf8.starts_with("posix:") ||
-            after.source_revision_utf8.starts_with("posix2:")) &&
-           timestamps_within_tolerance(before.modified_unix_ns, after.modified_unix_ns,
-                                       timestamp_tolerance_ns);
-}
-
 bool valid_destination_filename(const std::filesystem::path &path, std::string &detail_utf8) {
     if (path.empty() || path != path.filename()) {
         detail_utf8 = "destination filename must not contain a path";
@@ -583,10 +567,21 @@ bool transfer_delete_mode(const DeleteMode mode) noexcept {
            mode == DeleteMode::transfer_overwrite_cleanup;
 }
 
+bool valid_trash_storage_key(const std::string_view key) {
+#ifdef _WIN32
+    constexpr std::string_view prefix = "win-smb:";
+#else
+    constexpr std::string_view prefix = "linux-smb:";
+#endif
+    return key.empty() || (key.starts_with(prefix) && key.size() > prefix.size() &&
+                           valid_utf8(key) && key.find('\0') == key.npos);
+}
+
 bool valid_rename_request(const RenameRequest &request, std::string &detail_utf8) {
     if (preserves_trash_permissions(request.mode)) {
 #ifdef _WIN32
-        if (request.object_kind != OperationObjectKind::regular_file ||
+        if ((request.object_kind != OperationObjectKind::regular_file &&
+             request.source_parent_identity_utf8.empty()) ||
             !detail::validate_preserved_trash_security(request.trash_security_baseline_sddl_utf8,
                                                       detail_utf8)) {
             if (detail_utf8.empty()) detail_utf8 = "preserved Trash supports ordinary files only";
@@ -710,7 +705,8 @@ bool valid_rename_request(const RenameRequest &request, std::string &detail_utf8
     }
     if ((is_trash_store_mode(request.mode) || is_trash_restore_mode(request.mode)) &&
 #ifdef _WIN32
-        (!request.expected_source.source_revision_utf8.starts_with("win-file128:") ||
+        ((request.source_parent_identity_utf8.empty() &&
+          !request.expected_source.source_revision_utf8.starts_with("win-file128:")) ||
          !detail::valid_strong_delete_revision(request.expected_source.source_revision_utf8))
 #else
         (!request.expected_source.source_revision_utf8.starts_with("posix:") &&
@@ -718,7 +714,7 @@ bool valid_rename_request(const RenameRequest &request, std::string &detail_utf8
 #endif
     ) {
 #ifdef _WIN32
-        detail_utf8 = "VO-VE Trash requires a strong local NTFS identity";
+        detail_utf8 = "VO-VE Trash requires a strong local or share-bound SMB identity";
 #else
         detail_utf8 = "VO-VE Trash requires a typed POSIX source identity";
 #endif
@@ -726,13 +722,19 @@ bool valid_rename_request(const RenameRequest &request, std::string &detail_utf8
     }
     const auto trash_mode =
         is_trash_store_mode(request.mode) || is_trash_restore_mode(request.mode);
-    if (trash_mode && !request.source_parent_identity_utf8.empty() &&
-        (!valid_utf8(request.source_parent_identity_utf8) ||
-         request.source_parent_identity_utf8.find('\0') != std::string::npos ||
-         !request.source_parent_identity_utf8.starts_with("linux-smb:"))) {
+    if (trash_mode && !valid_trash_storage_key(request.source_parent_identity_utf8)) {
         detail_utf8 = "rename request storage identity is inconsistent with its mode";
         return false;
     }
+#ifdef _WIN32
+    if (trash_mode && !request.source_parent_identity_utf8.empty() &&
+        (!preserves_trash_permissions(request.mode) ||
+         !detail::trash_smb_key_matches(request.source_parent_identity_utf8, request.source) ||
+         !detail::trash_smb_key_matches(request.source_parent_identity_utf8, request.destination))) {
+        detail_utf8 = "SMB Trash rename requires preserved permissions and one canonical share";
+        return false;
+    }
+#endif
     if (transfer_rename_mode(request.mode) &&
         (stable_object_identity(request.source_parent_identity_utf8) !=
              request.source_parent_identity_utf8 ||
@@ -756,7 +758,8 @@ bool valid_rename_request(const RenameRequest &request, std::string &detail_utf8
 bool valid_delete_request(const DeleteRequest &request, std::string &detail_utf8) {
     if (preserves_trash_permissions(request.mode)) {
 #ifdef _WIN32
-        if (request.object_kind != OperationObjectKind::regular_file || !is_trash_item(request.source) ||
+        if ((request.source_parent_identity_utf8.empty() &&
+             (request.object_kind != OperationObjectKind::regular_file || !is_trash_item(request.source))) ||
             !detail::validate_preserved_trash_security(request.trash_security_baseline_sddl_utf8,
                                                       detail_utf8)) {
             if (detail_utf8.empty()) detail_utf8 = "preserved Trash supports ordinary files only";
@@ -852,8 +855,11 @@ bool valid_delete_request(const DeleteRequest &request, std::string &detail_utf8
     }
     if (is_trash_purge_mode(request.mode) &&
         (!is_owned_trash_payload_path(request.source) ||
-         !request.expected_source.source_revision_utf8.starts_with("win-file128:"))) {
-        detail_utf8 = "trash purge requires an owned item and a strong local NTFS identity";
+         (request.source_parent_identity_utf8.empty()
+              ? !request.expected_source.source_revision_utf8.starts_with("win-file128:")
+              : (!preserves_trash_permissions(request.mode) ||
+                 !detail::trash_smb_key_matches(request.source_parent_identity_utf8, request.source))))) {
+        detail_utf8 = "trash purge requires an owned item and a strong volume-bound identity";
         return false;
     }
 #else
@@ -869,10 +875,7 @@ bool valid_delete_request(const DeleteRequest &request, std::string &detail_utf8
         return false;
     }
 #endif
-    if (is_trash_purge_mode(request.mode) && !request.source_parent_identity_utf8.empty() &&
-        (!valid_utf8(request.source_parent_identity_utf8) ||
-         request.source_parent_identity_utf8.find('\0') != std::string::npos ||
-         !request.source_parent_identity_utf8.starts_with("linux-smb:"))) {
+    if (is_trash_purge_mode(request.mode) && !valid_trash_storage_key(request.source_parent_identity_utf8)) {
         detail_utf8 = "delete request storage identity is inconsistent with its mode";
         return false;
     }

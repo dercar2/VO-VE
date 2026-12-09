@@ -626,7 +626,7 @@ void FileCommandController::Impl::poll_directory_preparation() {
     if (!pendingDirectoryPreparation_) return;
     if ((!readers_idle()) &&
         std::chrono::steady_clock::now() >= pendingDirectoryPreparation_->readers_deadline) {
-        fail_directory_preparation();
+        fail_directory_preparation(QCoreApplication::translate("MainWindow", "The operation timed out"));
         return;
     }
     for (int batch_index{}; batch_index < 32; ++batch_index) {
@@ -635,7 +635,11 @@ void FileCommandController::Impl::poll_directory_preparation() {
         auto &pending = *pendingDirectoryPreparation_;
         if (batch->generation != pending.generation) continue;
         if (batch->error) {
-            fail_directory_preparation();
+            auto cause = QString::fromUtf8(batch->error.message_utf8).simplified().left(512);
+            if (batch->error.platform_code != 0) {
+                cause += QStringLiteral(" (%1)").arg(batch->error.platform_code);
+            }
+            fail_directory_preparation(std::move(cause));
             return;
         }
         auto &expected = pending.entries[pending.indices.at(pending.index)];
@@ -681,12 +685,12 @@ void FileCommandController::Impl::poll_directory_preparation() {
     resume_queued_external_open();
 }
 
-void FileCommandController::Impl::fail_directory_preparation() {
+void FileCommandController::Impl::fail_directory_preparation(QString cause) {
     const auto trash_target = pendingDirectoryPreparation_ && pendingDirectoryPreparation_->trash_target;
     if (pendingDirectoryPreparation_) dropProbeSource_.cancel(pendingDirectoryPreparation_->generation);
     pendingDirectoryPreparation_.reset();
     set_rename_in_flight(false);
-    operationStatus_ = trash_target
+    operationStatus_ = !cause.isEmpty() ? std::move(cause) : trash_target
         ? QCoreApplication::translate("MainWindow", "The file list changed. Retry deletion")
         : QCoreApplication::translate("MainWindow", "The file list changed. Retry renaming");
     publish_status();

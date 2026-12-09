@@ -25,9 +25,12 @@
 #include <stop_token>
 #include <thread>
 #include <utility>
+#include <unordered_map>
+#include <unordered_set>
 
 #ifdef _WIN32
 #include "windows/trash_security.hpp"
+#include "trash_windows_storage.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -123,17 +126,25 @@ std::optional<TrashResult> capture_trash_directories(std::vector<TrashSource> &s
             const auto status = planned.status == BasicDirectoryTransferStatus::unsupported
                                     ? TrashRunStatus::unsupported
                                     : TrashRunStatus::invalid_request;
+            using S = BasicDirectoryTransferStatus;
+            const auto operation_status = [&] {
+                switch (planned.status) {
+                case S::not_found: return OperationStatus::not_found;
+                case S::source_changed: case S::staging_changed: return OperationStatus::source_changed;
+                case S::permission_denied: return OperationStatus::permission_denied;
+                case S::authentication_required: return OperationStatus::authentication_required;
+                case S::disconnected: return OperationStatus::disconnected;
+                case S::timed_out: return OperationStatus::timed_out;
+                case S::unsupported: return OperationStatus::unsupported;
+                case S::file_in_use: return OperationStatus::file_in_use;
+                case S::conflict: return OperationStatus::conflict;
+                case S::invalid_request: return OperationStatus::invalid_request;
+                default: return OperationStatus::io_error;
+                }
+            }();
             return TrashResult{
                 .status = status,
-                .operation_status = planned.status == BasicDirectoryTransferStatus::not_found
-                                        ? OperationStatus::not_found
-                                    : planned.status == BasicDirectoryTransferStatus::source_changed
-                                        ? OperationStatus::source_changed
-                                    : planned.status == BasicDirectoryTransferStatus::unsupported
-                                        ? OperationStatus::unsupported
-                                    : planned.status == BasicDirectoryTransferStatus::file_in_use
-                                        ? OperationStatus::file_in_use
-                                        : OperationStatus::io_error,
+                .operation_status = operation_status,
                 .completed = 0,
                 .total = sources.size(),
                 .manifest_path = {},
@@ -193,8 +204,9 @@ void update_directory_entry_snapshot(BasicDirectoryTransferEntry &entry,
 
 std::optional<detail::TrashSecurityResult> capture_trash_source_security(TrashSource &source) {
     const auto directory = source.kind == TrashItemKind::directory;
+    const auto smb = !source.storage_identity_utf8.empty();
     auto root =
-        vove::fileops::detail::capture_trash_security(source.path, source.snapshot, directory, !directory);
+        detail::capture_trash_security(source.path, source.snapshot, directory, smb || !directory, smb);
     if (!root.ok()) {
         root.detail_utf8 += ": " + diagnostic_path_utf8(source.path);
         return root;
@@ -208,9 +220,13 @@ std::optional<detail::TrashSecurityResult> capture_trash_source_security(TrashSo
     source.directory_security_descriptors_sddl_utf8.clear();
     source.directory_security_descriptors_sddl_utf8.reserve(source.directory_entries.size());
     for (auto &entry : source.directory_entries) {
+        const auto path = source.path / entry.relative_path;
+        if (smb && platform::storage_identity(path) != source.storage_identity_utf8) {
+            return detail::TrashSecurityResult{.status = OperationStatus::source_changed, .snapshot = {},
+                .original_sddl_utf8 = {}, .detail_utf8 = "SMB Trash entry is outside the verified storage scope"};
+        }
         auto captured = vove::fileops::detail::capture_trash_security(
-            source.path / entry.relative_path, directory_entry_snapshot(entry),
-            directory_entry_is_directory(entry));
+            path, directory_entry_snapshot(entry), directory_entry_is_directory(entry), smb, smb);
         if (!captured.ok()) {
             captured.detail_utf8 += ": " + diagnostic_path_utf8(source.path / entry.relative_path);
             return captured;
@@ -318,6 +334,26 @@ std::string journal_error_detail(const DurableJournalResult &result, const std::
         return std::string(label) + " changed after it was verified";
     }
     if (result.error) {
+#ifdef _WIN32
+        if (result.error.category() == std::system_category()) {
+            std::array<wchar_t, 512> message{};
+            const auto code = static_cast<DWORD>(result.error.value());
+            const auto length = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                nullptr, code, 0, message.data(), static_cast<DWORD>(message.size()), nullptr);
+            std::wstring_view description(message.data(), length);
+            while (!description.empty() && (description.back() == L'\r' || description.back() == L'\n'))
+                description.remove_suffix(1);
+            auto detail = std::string(label) + " I/O failed (Windows " + std::to_string(code) + ")";
+            if (!description.empty()) {
+                std::array<char, 2048> utf8{};
+                const int n = WideCharToMultiByte(CP_UTF8, 0, description.data(),
+                    static_cast<int>(description.size()), utf8.data(), static_cast<int>(utf8.size()),
+                    nullptr, nullptr);
+                if (n > 0) detail.append(": ").append(utf8.data(), static_cast<std::size_t>(n));
+            }
+            return detail;
+        }
+#endif
         return std::string(label) + " I/O failed: " + result.error.message();
     }
     return std::string(label) + " could not be updated";
@@ -361,15 +397,9 @@ bool same_manifest_identity(const TrashTransaction &manifest, const TrashTransac
     for (std::size_t index{}; index < manifest.items.size(); ++index) {
         const auto &left = manifest.items[index];
         const auto &right = transaction.items[index];
-        auto same_payload_identity =
+        const auto same_payload_identity =
             same_object_identity(left.current_snapshot.source_revision_utf8,
                                  right.current_snapshot.source_revision_utf8);
-#ifndef _WIN32
-        same_payload_identity =
-            same_payload_identity || same_private_trash_payload_after_remount(
-                                         left.current_snapshot, right.current_snapshot,
-                                         left.storage_identity_utf8, right.storage_identity_utf8);
-#endif
         if (left.original != right.original ||
             (!allow_restore_rebase && left.restore_path != right.restore_path) ||
             left.stored != right.stored ||
@@ -422,7 +452,8 @@ bool confirmed_missing_or_distinct_source(const std::filesystem::path &path,
         return false;
     }
     const auto distinct = [&](const std::string_view revision) {
-        return revision.starts_with("win-file128:") && !stable_object_identity(revision).empty() &&
+        return revision.starts_with("win-file128:") && expected.source_revision_utf8.starts_with("win-file128:") &&
+               !stable_object_identity(revision).empty() &&
                !same_object_identity(revision, expected.source_revision_utf8);
     };
     if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
@@ -434,11 +465,32 @@ bool confirmed_missing_or_distinct_source(const std::filesystem::path &path,
     return observed.source && distinct(observed.source->source_revision_utf8());
 }
 
+bool namespace_sid(const TrashTransaction &transaction, std::wstring &sid, std::string &reason) {
+    const auto &item = transaction.items.front();
+    const auto vault = item.stored.parent_path().parent_path();
+    if (!item.storage_identity_utf8.empty()) {
+        if (detail::smb_trash_user_sid(vault.parent_path(), item.storage_identity_utf8, sid, reason) &&
+            detail::verified_share_vault(vault, sid, item.storage_identity_utf8)) return true;
+        if (reason.empty()) reason = "SMB Trash private vault does not match the connected server owner or share";
+        return false;
+    }
+    return detail::current_user_sid_text(sid, reason);
+}
+
 bool ensure_trash_container(const TrashTransaction &transaction, std::string &detail) {
     const auto container = transaction.items.front().stored.parent_path();
     std::wstring sid;
-    if (!vove::fileops::detail::current_user_sid_text(sid, detail) ||
-        !vove::fileops::detail::secure_owned_trash_vault(container, sid, detail)) {
+    if (!namespace_sid(transaction, sid, detail)) return false;
+    const auto smb = !transaction.items.front().storage_identity_utf8.empty();
+    auto parents = smb ? detail::pin_smb_parents(container.parent_path().parent_path(),
+                                                transaction.items.front().storage_identity_utf8)
+                       : std::optional<detail::SmbParentPins>{std::in_place};
+    if (!parents) { detail = "SMB Trash could not pin the original parent"; return false; }
+    auto vault_pin = smb ? detail::pin_smb_trash_directory(container.parent_path(), sid, detail)
+                         : detail::pin_owned_trash_directory(container.parent_path(), sid, detail);
+    if (!vault_pin.valid() ||
+        !(smb ? detail::secure_smb_trash_directory(container, sid, detail)
+              : detail::secure_owned_trash_vault(container, sid, detail))) {
         return false;
     }
     auto attributes = GetFileAttributesW(container.c_str());
@@ -447,6 +499,7 @@ bool ensure_trash_container(const TrashTransaction &transaction, std::string &de
         detail = "trash container is not a physical directory";
         return false;
     }
+    if (!transaction.items.front().storage_identity_utf8.empty()) return true;
     attributes |=
         FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
     if (SetFileAttributesW(container.c_str(), attributes) == FALSE) {
@@ -489,6 +542,16 @@ std::optional<VolumeIdentity> volume_identity(const std::filesystem::path &path)
 
 std::optional<std::filesystem::path> canonical_volume_path(const std::filesystem::path &path,
                                                            std::string &detail) {
+    if (platform::windows_detail::canonical_smb_unc(path)) {
+        const auto parent = detail::trash_smb_location(path.parent_path(), false, &detail);
+        if (!parent) return {};
+        if (!parent->directory || !detail::ordinary_share_parent(parent->path) ||
+            !valid_destination_filename(path.filename(), detail)) {
+            detail = "SMB Trash needs a verified parent on the selected share";
+            return {};
+        }
+        return parent->path / path.filename();
+    }
     const auto volume = volume_identity(path);
     if (!volume) {
         detail = "trash volume identity is unavailable";
@@ -540,7 +603,8 @@ std::optional<VolumeIdentity> volume_identity(const std::filesystem::path &path)
         return std::nullopt;
     }
     std::array<wchar_t, MAX_PATH + 1U> guid{};
-    if (GetVolumeNameForVolumeMountPointW(root.data(), guid.data(),
+    if (GetDriveTypeW(root.data()) != DRIVE_FIXED ||
+        GetVolumeNameForVolumeMountPointW(root.data(), guid.data(),
                                           static_cast<DWORD>(guid.size())) == FALSE) {
         return std::nullopt;
     }
@@ -580,6 +644,33 @@ bool verify_free_space(const std::filesystem::path &path, TrashVaultSelection &s
 TrashVaultSelection select_trash_vault_root(const std::filesystem::path &source,
                                             const std::filesystem::path &manifest_directory) {
     TrashVaultSelection selection;
+    if (platform::windows_detail::canonical_smb_unc(source)) {
+        const auto location = detail::trash_smb_location(source);
+        std::wstring sid;
+        if (!volume_identity(manifest_directory) || !location || location->share == location->path) {
+            selection.detail = "SMB Trash requires a verified share item and local state directory";
+            return selection;
+        }
+        const auto parent = location->path.parent_path();
+        const auto pins = detail::pin_smb_parents(parent, location->key);
+        if (!pins || !detail::smb_trash_user_sid(parent, location->key, sid, selection.detail)) {
+            if (selection.detail.empty()) selection.detail = "SMB Trash could not pin the source parent";
+            return selection;
+        }
+        const auto vault = detail::share_vault(parent, sid);
+        if (!detail::secure_smb_trash_directory(vault, sid, selection.detail) ||
+            !detail::verified_share_vault(vault, sid, location->key)) {
+            selection.detail = "SMB Trash could not verify a private same-parent vault: " + selection.detail;
+            selection.operation_status = OperationStatus::permission_denied;
+            return selection;
+        }
+        if (!verify_free_space(manifest_directory, selection) || !verify_free_space(vault, selection))
+            return selection;
+        selection.status = TrashRunStatus::success;
+        selection.operation_status = OperationStatus::success;
+        selection.path = vault;
+        return selection;
+    }
     const auto source_volume = volume_identity(source);
     const auto state_volume = volume_identity(manifest_directory);
     if (!source_volume || !state_volume) {
@@ -645,7 +736,94 @@ TrashVaultSelection select_trash_vault_root(const std::filesystem::path &source,
     return selection;
 }
 
-bool preflight_trash_security(const TrashTransaction &transaction, const bool restoring,
+bool can_restore_smb_tree(const TrashItem &item, const std::filesystem::path &parent, std::string &reason) {
+    if (item.storage_identity_utf8.empty()) return true;
+    const auto location = detail::trash_smb_location(parent, false, &reason);
+    if (!location || !location->directory || location->key != item.storage_identity_utf8) {
+        if (reason.empty()) reason = "SMB Trash could not verify the restore parent on the recorded share";
+        return false;
+    }
+    if (!detail::can_restore_smb_inheritance(parent, item.original_security_descriptor_sddl_utf8,
+                                             item.kind == TrashItemKind::directory, reason)) return false;
+    std::unordered_map<std::filesystem::path, const std::string *> policies;
+    policies.emplace(std::filesystem::path{}, &item.original_security_descriptor_sddl_utf8);
+    for (std::size_t n = 0; n < item.directory_entries.size(); ++n) {
+        const auto &entry = item.directory_entries[n];
+        if (directory_entry_is_directory(entry))
+            policies.emplace(entry.relative_path, &item.directory_security_descriptors_sddl_utf8.at(n));
+    }
+    for (std::size_t n = 0; n < item.directory_entries.size(); ++n) {
+        const auto &entry = item.directory_entries[n];
+        const auto found = policies.find(entry.relative_path.parent_path());
+        if (found == policies.end()) { reason = "SMB Trash is missing a captured ancestor"; return false; }
+        if (!detail::can_restore_smb_child_inheritance(*found->second,
+                item.directory_security_descriptors_sddl_utf8.at(n), directory_entry_is_directory(entry), reason))
+            return false;
+    }
+    return true;
+}
+
+detail::TrashSecurityResult verify_preserved_item(const TrashItem &item,
+    const std::filesystem::path &path, const SourceSnapshot &snapshot,
+    const bool advance = false, const bool active_purge = false,
+    std::vector<SourceSnapshot> *renamed_entries = nullptr) {
+    const bool directory = item.kind == TrashItemKind::directory;
+    const auto fail = [&](std::string reason) {
+        return detail::TrashSecurityResult{.status = OperationStatus::source_changed, .snapshot = {},
+            .original_sddl_utf8 = {}, .detail_utf8 = std::move(reason)};
+    };
+    std::wstring private_sid;
+    detail::TrashDirectoryLease vault_pin, container_pin;
+    if (!item.storage_identity_utf8.empty() && path == item.stored) {
+        const auto vault = path.parent_path().parent_path();
+        std::string reason;
+        if (!detail::smb_trash_user_sid(vault.parent_path(), item.storage_identity_utf8, private_sid, reason) ||
+            !detail::verified_share_vault(vault, private_sid, item.storage_identity_utf8) ||
+            !(vault_pin = detail::pin_smb_trash_directory(vault, private_sid, reason)).valid() ||
+            !(container_pin = detail::pin_smb_trash_directory(path.parent_path(), private_sid, reason)).valid())
+            return fail("SMB Trash private payload namespace could not be verified: " + reason);
+    }
+    auto root = detail::verify_preserved_trash_payload(path, snapshot,
+        item.original_security_descriptor_sddl_utf8, advance || item.directory_purge_cursor != 0,
+        directory, private_sid);
+    if (!root.ok() || !directory) return root;
+    if (item.directory_security_descriptors_sddl_utf8.size() != item.directory_entries.size())
+        return fail("SMB Trash directory ACL manifest is incomplete");
+    std::unordered_set<std::filesystem::path> expected;
+    std::vector<std::filesystem::path> directories{path};
+    for (std::size_t n = item.directory_purge_cursor; n < item.directory_entries.size(); ++n) {
+        const auto &entry = item.directory_entries[n];
+        const auto child = path / entry.relative_path;
+        if (active_purge && n == item.directory_purge_cursor && confirmed_missing_path(child)) continue;
+        if (platform::storage_identity(child) != item.storage_identity_utf8)
+            return fail("SMB Trash descendant storage identity could not be verified");
+        const bool subdir = directory_entry_is_directory(entry);
+        const auto after_rename = (advance && !active_purge) || renamed_entries != nullptr;
+        auto checked = detail::verify_preserved_trash_payload(child, directory_entry_snapshot(entry),
+            item.directory_security_descriptors_sddl_utf8[n],
+            after_rename || (subdir && (active_purge || item.directory_purge_cursor != 0)), subdir, private_sid);
+        if (!checked.ok()) return checked;
+        if (after_rename && checked.snapshot.modified_unix_ns != entry.modified_unix_ns)
+            return fail("SMB Trash child modification time changed across the rename");
+        if (renamed_entries) renamed_entries->push_back(std::move(checked.snapshot));
+        expected.insert(child);
+        if (subdir) directories.push_back(child);
+    }
+    // Enumerate only captured physical directories; never follow an unknown child.
+    for (const auto &parent : directories) {
+        std::error_code ec;
+        std::filesystem::directory_iterator it(parent, ec), end;
+        while (!ec && it != end) {
+            if (!expected.erase(it->path())) return fail("SMB Trash directory contains an unrecorded entry");
+            it.increment(ec);
+        }
+        if (ec) return fail("SMB Trash directory membership is unavailable: " + ec.message());
+    }
+    if (!expected.empty()) return fail("SMB Trash directory is missing a recorded entry");
+    return root;
+}
+
+bool verify_transaction_security(const TrashTransaction &transaction, const bool restoring,
                               OperationStatus &status, std::string &detail,
                               const bool cancelling = false) {
     static_cast<void>(restoring);
@@ -655,12 +833,15 @@ bool preflight_trash_security(const TrashTransaction &transaction, const bool re
         return false;
     }
     std::wstring sid;
-    if (!vove::fileops::detail::current_user_sid_text(sid, detail)) {
+    if (!namespace_sid(transaction, sid, detail)) {
         status = OperationStatus::io_error;
         return false;
     }
     const auto vault = transaction.items.front().stored.parent_path().parent_path();
-    if (!vove::fileops::detail::verify_owned_trash_vault(vault, sid, detail)) {
+    const auto vault_lease = transaction.items.front().storage_identity_utf8.empty()
+        ? detail::pin_owned_trash_directory(vault, sid, detail)
+        : detail::pin_smb_trash_directory(vault, sid, detail);
+    if (!vault_lease.valid()) {
         status = OperationStatus::permission_denied;
         return false;
     }
@@ -687,8 +868,8 @@ bool preflight_trash_security(const TrashTransaction &transaction, const bool re
         }
         if (item.payload_policy == TrashPayloadPolicy::preserve_permissions) {
             const auto verify = [&](const std::filesystem::path &path, const bool advance) {
-                return detail::verify_preserved_trash_payload(
-                    path, item.current_snapshot, item.original_security_descriptor_sddl_utf8, advance);
+                return verify_preserved_item(item, path, item.current_snapshot, advance,
+                    transaction.active_step == TrashStep::purge && transaction.active_index == index);
             };
             if (!detail::validate_preserved_trash_security(
                     item.original_security_descriptor_sddl_utf8, detail)) {
@@ -716,6 +897,7 @@ bool preflight_trash_security(const TrashTransaction &transaction, const bool re
                     const auto attributes = GetFileAttributesW(item.current.c_str());
                     const auto error = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
                     if (!(active && transaction.active_step == TrashStep::purge &&
+                          item.directory_purge_cursor == item.directory_entries.size() &&
                           attributes == INVALID_FILE_ATTRIBUTES &&
                           (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND))) {
                         report(checked, item.current);
@@ -808,6 +990,7 @@ bool preflight_trash_security(const TrashTransaction &transaction, const bool re
 }
 
 struct TrashNamespaceLease {
+    detail::SmbParentPins parents;
     vove::fileops::detail::TrashDirectoryLease vault;
     vove::fileops::detail::TrashDirectoryLease container;
     bool container_missing{};
@@ -817,7 +1000,7 @@ struct TrashNamespaceLease {
     }
 };
 
-std::optional<TrashNamespaceLease> pin_trash_namespace(const TrashTransaction &transaction,
+std::optional<TrashNamespaceLease> pin_namespace_directories(const TrashTransaction &transaction,
                                                        std::string &detail,
                                                        const bool allow_missing_container = false) {
     if (transaction.items.empty()) {
@@ -825,25 +1008,32 @@ std::optional<TrashNamespaceLease> pin_trash_namespace(const TrashTransaction &t
         return std::nullopt;
     }
     std::wstring sid;
-    if (!vove::fileops::detail::current_user_sid_text(sid, detail)) {
+    if (!namespace_sid(transaction, sid, detail)) {
         return std::nullopt;
     }
     const auto container_path = transaction.items.front().stored.parent_path();
     const auto vault_path = container_path.parent_path();
-    auto vault = vove::fileops::detail::pin_owned_trash_directory(vault_path, sid, detail);
+    const auto &key = transaction.items.front().storage_identity_utf8;
+    auto parents = key.empty() ? std::optional<detail::SmbParentPins>{std::in_place} :
+                                detail::pin_smb_parents(vault_path.parent_path(), key);
+    if (!parents) {
+        detail = "SMB Trash original parent could not be pinned on its recorded share";
+        return {};
+    }
+    const auto pin = key.empty() ? detail::pin_owned_trash_directory : detail::pin_smb_trash_directory;
+    auto vault = pin(vault_path, sid, detail, nullptr);
     if (!vault.valid()) {
         return std::nullopt;
     }
     bool container_missing{};
-    auto container = vove::fileops::detail::pin_owned_trash_directory(container_path, sid, detail,
-                                                                      &container_missing);
+    auto container = pin(container_path, sid, detail, &container_missing);
     if (!container.valid() && (!allow_missing_container || !container_missing)) {
         return std::nullopt;
     }
     if (container_missing) {
         detail.clear();
     }
-    return TrashNamespaceLease{.vault = std::move(vault),
+    return TrashNamespaceLease{.parents = std::move(*parents), .vault = std::move(vault),
                                .container = std::move(container),
                                .container_missing = container_missing};
 }
@@ -864,6 +1054,19 @@ trash_recovery_root_for_source(const std::filesystem::path &source,
                                const std::filesystem::path &manifest_directory,
                                std::string &detail_utf8) {
 #ifdef _WIN32
+    if (platform::windows_detail::canonical_smb_unc(source)) {
+        const auto canonical = canonical_volume_path(source, detail_utf8);
+        if (!canonical) return {};
+        if (!volume_identity(manifest_directory)) {
+            detail_utf8 = "SMB Trash manifest directory is not on verified fixed local storage";
+            return {};
+        }
+        const auto parent = canonical->parent_path();
+        const auto location = detail::trash_smb_location(parent);
+        std::wstring sid;
+        if (!location || !detail::smb_trash_user_sid(parent, location->key, sid, detail_utf8)) return {};
+        return detail::share_vault(parent, sid);
+    }
     const auto source_volume = volume_identity(source);
     const auto state_volume = volume_identity(manifest_directory);
     if (!source_volume || !state_volume) {
@@ -957,6 +1160,16 @@ bool validate_restore_destination(const TrashTransaction &transaction,
     }
     const auto container = transaction.items.front().stored.parent_path();
 #ifdef _WIN32
+    if (!transaction.items.front().storage_identity_utf8.empty()) {
+        const auto &item = transaction.items.front();
+        const auto location = detail::trash_smb_location(destination_directory);
+        if (!location || !location->directory || location->key != item.storage_identity_utf8 ||
+            !detail::ordinary_share_parent(location->path)) {
+            detail = "SMB Trash restore destination is not an ordinary directory on the recorded share";
+            return false;
+        }
+        return true;
+    }
     const auto stored_volume = volume_identity(container);
     const auto destination_volume = volume_identity(destination_directory);
     if (!stored_volume || !destination_volume ||
@@ -1031,6 +1244,65 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
     std::condition_variable worker_completed;
     std::stop_source worker_stop;
     std::thread::id worker_id;
+
+#ifdef _WIN32
+    // The local journal lease cannot exclude a second client of the same share.
+    // Hold a create-new, delete-on-close slot in the pinned vault through all
+    // phases of this worker (including the store -> F8 purge handoff).
+    struct SmbWriter {
+        std::filesystem::path path;
+        detail::SmbParentPins parents;
+        detail::TrashDirectoryLease vault;
+        detail::TrashSmbLocation::Handle marker;
+    };
+    std::optional<SmbWriter> smb_writer;
+
+    bool acquire_smb_writer(const TrashTransaction &transaction, std::string &reason) {
+        const auto &item = transaction.items.front();
+        if (item.storage_identity_utf8.empty()) return !smb_writer;
+        const auto vault = item.stored.parent_path().parent_path();
+        const auto path = vault / (L"writer-" + std::to_wstring(transaction.operation_id) + L".lock");
+        if (smb_writer) {
+            if (smb_writer->path == path && platform::storage_identity(
+                    reinterpret_cast<platform::NativeFileObject>(smb_writer->marker.get())) == item.storage_identity_utf8)
+                return true;
+            reason = "SMB Trash lost its exclusive operation handle; keep the journal and reconnect";
+            return false;
+        }
+        std::wstring sid;
+        auto parents = detail::pin_smb_parents(vault.parent_path(), item.storage_identity_utf8);
+        if (!parents || !namespace_sid(transaction, sid, reason)) {
+            if (reason.empty()) reason = "SMB Trash could not pin the writer's working directory";
+            return false;
+        }
+        auto lease = detail::pin_smb_trash_directory(vault, sid, reason);
+        if (!lease.valid()) return false;
+        auto marker = detail::create_exclusive_writer(path);
+        if (!marker) {
+            reason = "SMB Trash cannot obtain exclusive access to this operation; finish the other client's "
+                     "operation or reconnect before retrying (Windows error " + std::to_string(GetLastError()) + ")";
+            return false;
+        }
+        if (platform::storage_identity(reinterpret_cast<platform::NativeFileObject>(marker.get())) != item.storage_identity_utf8) {
+            reason = "SMB Trash writer handle is not on the recorded share";
+            return false;
+        }
+        smb_writer.emplace(SmbWriter{path, std::move(*parents), std::move(lease), std::move(marker)});
+        return true;
+    }
+
+    std::optional<TrashNamespaceLease> pin_trash_namespace(const TrashTransaction &transaction,
+            std::string &reason, const bool allow_missing = false) {
+        return acquire_smb_writer(transaction, reason)
+            ? pin_namespace_directories(transaction, reason, allow_missing) : std::nullopt;
+    }
+
+    bool preflight_trash_security(const TrashTransaction &transaction, const bool restoring,
+                                  OperationStatus &status, std::string &reason, const bool cancelling = false) {
+        if (!acquire_smb_writer(transaction, reason)) { status = OperationStatus::file_in_use; return false; }
+        return verify_transaction_security(transaction, restoring, status, reason, cancelling);
+    }
+#endif
 
     [[nodiscard]] bool refresh_recovery_pending() noexcept {
         const auto pending = journal.read().status != DurableJournalStatus::not_found;
@@ -1325,7 +1597,7 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
     [[nodiscard]] OperationResult ensure_container(const TrashTransaction &transaction) {
 #ifdef _WIN32
         std::string detail;
-        const auto ready = ensure_trash_container(transaction, detail);
+        const auto ready = acquire_smb_writer(transaction, detail) && ensure_trash_container(transaction, detail);
         return {.operation_id = transaction.operation_id,
                 .status = ready ? OperationStatus::success : OperationStatus::io_error,
                 .evidence = ready ? OperationEvidence::committed : OperationEvidence::none,
@@ -1519,8 +1791,19 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
 #endif
 
     [[nodiscard]] bool retire_container(const TrashTransaction &transaction, std::string &detail,
-                                        const bool tolerate_foreign_entries = false) {
+                                        const bool tolerate_foreign_entries = false,
+                                        const bool observe_only = false) {
+        constexpr auto unproven =
+            "Trash cleanup: a container is present after an unconfirmed removal; "
+            "the journal has no container identity. Keep the directory and journal for inspection";
 #ifdef _WIN32
+        if (observe_only) {
+            const auto pinned = pin_trash_namespace(transaction, detail, true);
+            if (!pinned) return false;
+            if (pinned->container_missing) return true;
+            detail = unproven;
+            return false;
+        }
         return remove_empty_trash_container(transaction, detail, tolerate_foreign_entries);
 #else
         const auto container = transaction.items.front().stored.parent_path();
@@ -1531,6 +1814,19 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
             .destination = container,
             .destination_parent_revision_utf8 = {},
         };
+        if (observe_only) {
+            const auto &storage = transaction.items.front().storage_identity_utf8;
+            if (!storage.empty() && platform::storage_identity(container.parent_path()) != storage) {
+                detail = "Trash cleanup: the recorded storage is unavailable or has changed";
+                return false;
+            }
+            const auto observed = wait_for_create_directory(request, true);
+            if (observed.ok() && observed.evidence == OperationEvidence::committed &&
+                !observed.destination_present) return true;
+            detail = observed.destination_present ? unproven :
+                "Trash cleanup: container absence could not be verified: " + observed.detail_utf8;
+            return false;
+        }
         auto result = wait_for_create_directory(request, false);
         if (result.status == OperationStatus::not_found) {
             result = wait_for_create_directory(request, true);
@@ -1585,12 +1881,15 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         const auto &item = transaction.items[index];
         auto source = item.current;
         auto expected = item.current_snapshot;
+        const std::string *baseline = &item.original_security_descriptor_sddl_utf8;
         auto object_kind = item.kind == TrashItemKind::directory
                                ? OperationObjectKind::directory
                                : OperationObjectKind::regular_file;
         if (item.kind == TrashItemKind::directory &&
             item.directory_purge_cursor < item.directory_entries.size()) {
             const auto &entry = item.directory_entries[item.directory_purge_cursor];
+            if (item.payload_policy == TrashPayloadPolicy::preserve_permissions)
+                baseline = &item.directory_security_descriptors_sddl_utf8.at(item.directory_purge_cursor);
             source /= entry.relative_path;
             expected = directory_entry_snapshot(entry);
             object_kind = directory_entry_is_directory(entry) ? OperationObjectKind::directory
@@ -1609,12 +1908,19 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                 .guard_parent_identity_utf8 = {},
                 .trash_security_baseline_sddl_utf8 =
                     item.payload_policy == TrashPayloadPolicy::preserve_permissions
-                        ? item.original_security_descriptor_sddl_utf8 : std::string{}};
+                        ? *baseline : std::string{}};
     }
 
     [[nodiscard]] OperationResult submit_step(const TrashTransaction &transaction,
                                               const std::size_t index, const TrashStep step,
                                               const bool reconcile) {
+#ifdef _WIN32
+        std::string reason;
+        if (!acquire_smb_writer(transaction, reason))
+            return {.operation_id = step_operation_id(transaction, step, index),
+                    .status = OperationStatus::disconnected, .confirmed_snapshot = {},
+                    .detail_utf8 = std::move(reason)};
+#endif
         if (step == TrashStep::purge) {
             return wait_for_delete(purge_request(transaction, index), reconcile);
         }
@@ -1643,13 +1949,7 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         const auto expected = stable_object_identity(item.current_snapshot.source_revision_utf8);
         const auto confirmed =
             stable_object_identity(result.confirmed_snapshot.source_revision_utf8);
-        auto trustworthy_identity = !expected.empty() && expected == confirmed;
-#ifndef _WIN32
-        trustworthy_identity =
-            trustworthy_identity || same_private_trash_payload_after_remount(
-                                        item.current_snapshot, result.confirmed_snapshot,
-                                        item.storage_identity_utf8, item.storage_identity_utf8);
-#endif
+        const bool trustworthy_identity = !expected.empty() && expected == confirmed;
         if (!result.ok() || !trustworthy_identity) {
             detail = "trash rename succeeded without a trustworthy physical identity";
             return false;
@@ -1818,12 +2118,14 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         auto &item = transaction.items[index];
         const auto destination = step == TrashStep::store ? item.stored : item.restore_path;
         if (item.payload_policy == TrashPayloadPolicy::preserve_permissions) {
-            auto security = detail::verify_preserved_trash_payload(destination, result.confirmed_snapshot,
-                item.original_security_descriptor_sddl_utf8);
+            std::vector<SourceSnapshot> children;
+            auto security = verify_preserved_item(item, destination, result.confirmed_snapshot, false, false, &children);
             if (!security.ok()) {
                 detail = security.detail_utf8;
                 return false;
             }
+            for (std::size_t n = 0; n < children.size(); ++n)
+                update_directory_entry_snapshot(item.directory_entries[n], children[n]);
             result.confirmed_snapshot = std::move(security.snapshot);
             return true;
         }
@@ -1873,8 +2175,7 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
 #else
         auto &item = transaction.items[index];
         if (item.payload_policy == TrashPayloadPolicy::preserve_permissions) {
-            const auto checked = detail::verify_preserved_trash_payload(
-                item.restore_path, item.current_snapshot, item.original_security_descriptor_sddl_utf8);
+            const auto checked = verify_preserved_item(item, item.restore_path, item.current_snapshot);
             return checked.ok() ? StepResult{StepOutcome::committed, OperationStatus::success, {}}
                                 : StepResult{StepOutcome::recovery_required, checked.status, checked.detail_utf8};
         }
@@ -1976,10 +2277,8 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                 return {StepOutcome::recovery_required, OperationStatus::invalid_request,
                         trash_cancel_item_detail(index, transaction.items.size(), baseline_detail)};
             }
-            auto stored = detail::verify_preserved_trash_payload(item.stored, item.current_snapshot,
-                item.original_security_descriptor_sddl_utf8, true);
-            auto source = detail::verify_preserved_trash_payload(item.restore_path, item.current_snapshot,
-                item.original_security_descriptor_sddl_utf8, true);
+            auto stored = verify_preserved_item(item, item.stored, item.current_snapshot, true);
+            auto source = verify_preserved_item(item, item.restore_path, item.current_snapshot, true);
             if (stored.ok() == source.ok() ||
                 !(stored.ok() ? confirmed_missing_or_distinct_source(item.restore_path, item.current_snapshot)
                               : confirmed_missing_path(item.stored))) {
@@ -2431,20 +2730,55 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                                  ? encode_trash_transaction(*subset)
                                  : (primary.ok() ? primary.payload
                                                  : (previous.ok() ? previous.payload : temporary.payload));
-        for (std::size_t generation{}; generation < 2; ++generation) {
-            const auto saved = store.write(payload);
-            if (!saved.ok()) {
-                detail = journal_error_detail(saved, "cancellation metadata");
+        const auto approved = [&](const DurableJournalReadResult &copy) {
+            return copy.status == DurableJournalStatus::not_found ||
+                   (copy.ok() && (copy.payload == payload ||
+                    (primary.ok() && copy.payload == primary.payload) ||
+                    (previous.ok() && copy.payload == previous.payload) ||
+                    (temporary.ok() && copy.payload == temporary.payload)));
+        };
+        std::size_t writes{};
+#ifdef _WIN32
+        constexpr std::array backoff{std::chrono::milliseconds{50},
+                                     std::chrono::milliseconds{150},
+                                     std::chrono::milliseconds{300}};
+        std::size_t retries{};
+#endif
+        for (;;) {
+            const auto p = store.read_primary_generation();
+            const auto q = store.read_previous_generation();
+            const auto t = DurableJournalStore(store.temporary_path()).read_primary_generation();
+            if (!approved(p) || !approved(q) || !approved(t)) {
+                detail = "cancellation metadata changed or could not be verified before publication";
                 return false;
             }
-            invoke_manifest_republish_hook(path);
-        }
-        for (const auto &generation : {store.read_primary_generation(),
-                                      store.read_previous_generation()}) {
-            if (!generation.ok() || generation.payload != payload) {
+            // This proves only metadata alignment. Payload reconciliation has already
+            // run separately, under the operation lease, before this publication.
+            if (p.ok() && q.ok() && p.payload == payload && q.payload == payload &&
+                t.status == DurableJournalStatus::not_found) break;
+            if (writes == 2 || ((primary.ok() || previous.ok()) && !p.ok() && !q.ok())) {
                 detail = "cancellation metadata generations did not align";
                 return false;
             }
+            const auto saved = store.write(payload);
+            if (!saved.ok()) {
+#ifdef _WIN32
+                // Replacement can be denied while a reader still holds a generation.
+                // Never delete the blocker, relax permissions or retry a payload step.
+                if (saved.status == DurableJournalStatus::io_error &&
+                    saved.error.category() == std::system_category() &&
+                    (saved.error.value() == ERROR_ACCESS_DENIED ||
+                     saved.error.value() == ERROR_SHARING_VIOLATION ||
+                     saved.error.value() == ERROR_LOCK_VIOLATION) && retries < backoff.size()) {
+                    std::this_thread::sleep_for(backoff[retries++]);
+                    continue;
+                }
+#endif
+                detail = journal_error_detail(saved, "cancellation metadata");
+                return false;
+            }
+            ++writes;
+            invoke_manifest_republish_hook(path);
         }
         if (subset == nullptr) {
             const auto removed = store.remove_if_payload_matches(payload);
@@ -3053,6 +3387,71 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                 transaction, {StepOutcome::recovery_required, security_status, std::move(detail)});
         }
 #endif
+        struct Record {
+            std::filesystem::path path;
+            const char *label;
+            std::vector<std::byte> payload;
+        };
+        std::vector<Record> records;
+        const auto blocked = [&](const char *label, const char *reason) {
+            return recovery_result(transaction, {StepOutcome::recovery_required, OperationStatus::conflict,
+                std::string("Trash purge stopped: ") + label + " " + reason +
+                ". No further deletion was sent; keep the journal and compare all recovery copies"});
+        };
+        if (transaction.phase == TrashPhase::purge_prepared || transaction.phase == TrashPhase::purging) {
+            // Purge changes the locations and cursors, not the originally published snapshots.
+            auto published = transaction;
+            published.phase = TrashPhase::published;
+            clear_active(published);
+            for (auto &item : published.items) {
+                item.location = TrashItemLocation::stored;
+                item.current = item.stored;
+                item.directory_purge_cursor = 0;
+            }
+            const auto expected = encode_trash_transaction(published);
+            const auto capture = [&](const std::filesystem::path &path, const char *label,
+                                     const TrashPhase phase) -> std::optional<TrashResult> {
+                auto primary = DurableJournalStore(path).read_primary_generation();
+                if (!primary.ok() || !exact_manifest_generations(path, primary.payload)) {
+                    return blocked(label, "does not have matching primary and previous generations with no temporary copy");
+                }
+                TrashTransaction saved;
+                if (!decode_trash_transaction(primary.payload, saved, detail) || saved.phase != phase ||
+                    (phase == TrashPhase::published ? encode_trash_transaction(saved) != expected
+                                                     : !same_manifest_identity(saved, published, false))) {
+                    return blocked(label, "does not match the recorded purge selection");
+                }
+                if (phase == TrashPhase::prepared) {
+                    // Hardening/rename can advance change time, not the content stamp of a file.
+                    for (std::size_t n = 0; n < saved.items.size(); ++n) {
+                        const auto &a = saved.items[n];
+                        const auto &b = published.items[n];
+                        if (a.kind == TrashItemKind::regular_file &&
+                            (a.current_snapshot.size_bytes != b.current_snapshot.size_bytes ||
+                             a.current_snapshot.modified_unix_ns != b.current_snapshot.modified_unix_ns)) {
+                            return blocked(label, "has different file content metadata");
+                        }
+                        for (std::size_t j = 0; j < a.directory_entries.size(); ++j) {
+                            const auto &entry = a.directory_entries[j];
+                            if (!directory_entry_is_directory(entry) &&
+                                entry.modified_unix_ns != b.directory_entries[j].modified_unix_ns) {
+                                return blocked(label, "has different directory-entry content metadata");
+                            }
+                        }
+                    }
+                }
+                records.push_back({path, label, std::move(primary.payload)});
+                return {};
+            };
+            if (auto failure = capture(manifest_path(options.manifest_directory, transaction.operation_id),
+                                       "central manifest", TrashPhase::published)) return *failure;
+#ifdef _WIN32
+            if (auto failure = capture(trash_rescue_manifest_path(transaction), "rescue manifest",
+                                       TrashPhase::published)) return *failure;
+            if (auto failure = capture(trash_rescue_plan_path(transaction), "rescue plan",
+                                       TrashPhase::prepared)) return *failure;
+#endif
+        }
         if (transaction.active_step != TrashStep::none) {
             const auto reconciled = reconcile_active(transaction, stop);
             if (reconciled.outcome != StepOutcome::committed &&
@@ -3070,8 +3469,21 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         if (transaction.phase == TrashPhase::purging) {
             for (std::size_t index{}; index < transaction.items.size(); ++index) {
                 while (transaction.items[index].location == TrashItemLocation::stored) {
+                    if (progress) {
+                        progress({.phase = transaction.phase, .completed = progress_completed(transaction),
+                                  .total = transaction.items.size(), .source = transaction.items[index].original});
+                    }
+                    if (stop.stop_requested()) {
+                        return recovery_result(transaction, {StepOutcome::stopped, OperationStatus::success,
+                                                             "Trash purge stopped before the next deletion"});
+                    }
+                    for (const auto &record : records) {
+                        if (!exact_manifest_generations(record.path, record.payload)) {
+                            return blocked(record.label, "changed before the next deletion");
+                        }
+                    }
                     const auto step =
-                        execute_step(transaction, index, TrashStep::purge, progress, stop);
+                        execute_step(transaction, index, TrashStep::purge, {}, stop);
                     if (step.outcome != StepOutcome::committed) {
                         return recovery_result(transaction, step);
                     }
@@ -3307,25 +3719,42 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         }
         const auto operation_id = next_trash_operation_id();
         auto prepared_sources = sources;
-        if (const auto captured = capture_trash_directories(prepared_sources, operation_id)) {
-            return *captured;
-        }
-        if (const auto declined = confirm_captured_delete(prepared_sources, operation_id, confirm_delete, stop)) {
-            return *declined;
-        }
-        for (const auto &source : prepared_sources) {
-            if (classify_delete_target(source.path) != DeleteTargetKind::local) {
+        for (auto &source : prepared_sources) {
+            const auto kind = classify_delete_target(source.path);
+            if (kind == DeleteTargetKind::remote) {
+                const auto smb = detail::trash_smb_location(source.path);
+                if (smb && smb->path != smb->share && detail::ordinary_share_parent(smb->path.parent_path()) &&
+                    !core::is_internal_filename(smb->path.filename().u8string()) &&
+                    volume_identity(options.journal_path.parent_path()) && volume_identity(options.manifest_directory)) {
+                    source.path = smb->path;
+                    source.storage_identity_utf8 = smb->key;
+                    continue;
+                }
+            } else if (kind == DeleteTargetKind::local && volume_identity(source.path)) {
+                source.storage_identity_utf8.clear();
+                continue;
+            }
                 return {.status = TrashRunStatus::unsupported,
                         .operation_status = OperationStatus::unsupported,
                         .completed = 0,
                         .total = sources.size(),
                         .manifest_path = {},
                         .stored_paths = {},
-                        .detail_utf8 = "VO-VE Trash is restricted to local filesystems"};
-            }
+                        .detail_utf8 = "Trash requires local state and a physical item on fixed storage or a verified SMB share"};
         }
-        if (const auto storage = prepare_vault_owner(prepared_sources, stop)) {
-            return *storage;
+        if (!std::ranges::all_of(prepared_sources, [&](const auto &source) {
+                return source.path.parent_path() == prepared_sources.front().path.parent_path() &&
+                       source.storage_identity_utf8 == prepared_sources.front().storage_identity_utf8;
+            })) {
+            return {.status = TrashRunStatus::invalid_request, .operation_status = OperationStatus::invalid_request,
+                    .total = sources.size(), .manifest_path = {}, .stored_paths = {},
+                    .detail_utf8 = "one Trash selection must be in one verified parent"};
+        }
+        if (const auto captured = capture_trash_directories(prepared_sources, operation_id)) return *captured;
+        if (const auto declined = confirm_captured_delete(prepared_sources, operation_id, confirm_delete, stop))
+            return *declined;
+        if (prepared_sources.front().storage_identity_utf8.empty()) {
+            if (const auto storage = prepare_vault_owner(prepared_sources, stop)) return *storage;
         }
         if (const auto quota = verify_quota(prepared_sources, stop)) {
             return *quota;
@@ -3373,6 +3802,13 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
             }
             transaction =
                 prepare_trash_transaction(secured_sources, operation_id, created, vault.path);
+            for (const auto &item : transaction.items) {
+                std::string reason;
+                if (!can_restore_smb_tree(item, item.restore_path.parent_path(), reason))
+                    return {.status = TrashRunStatus::unsupported, .operation_status = OperationStatus::unsupported,
+                            .total = sources.size(), .manifest_path = {}, .stored_paths = {},
+                            .detail_utf8 = "SMB Trash cannot guarantee the original permissions on restore: " + reason};
+            }
             if (const auto budget =
                     verify_transaction_journal_budget(transaction, sources.size())) {
                 return *budget;
@@ -3557,6 +3993,12 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                     .manifest_path = requested_manifest,
                     .stored_paths = {},
                     .detail_utf8 = std::move(detail)};
+        }
+        for (const auto &item : transaction.items) {
+            if (!can_restore_smb_tree(item, item.restore_path.parent_path(), detail))
+                return {.status = TrashRunStatus::unsupported, .operation_status = OperationStatus::unsupported,
+                        .total = transaction.items.size(), .manifest_path = requested_manifest, .stored_paths = {},
+                        .detail_utf8 = "SMB Trash destination cannot reproduce the original permissions: " + detail};
         }
         if (!destination_directory) {
             const auto published_payload = encode_trash_transaction(transaction);
@@ -3775,6 +4217,13 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                                    {StepOutcome::recovery_required, OperationStatus::invalid_request,
                                     "trash journal kind disagrees with its transaction phase"});
         }
+        if (loaded.source == DurableJournalReadSource::previous) {
+            return recovery_result(transaction, {StepOutcome::recovery_required,
+                OperationStatus::unknown_outcome,
+                "Only the previous Trash journal generation is readable; it may predate the "
+                "last dispatched step. No operation was repeated. Keep both generations and "
+                "verify the primary journal and recorded paths before retrying"});
+        }
         if (cancel && loaded.kind != CurrentOperationKind::trash_move) {
             auto result = recovery_result(
                 transaction, {StepOutcome::recovery_required, OperationStatus::unsupported,
@@ -3813,6 +4262,45 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                     .manifest_path = {},
                     .stored_paths = {},
                     .detail_utf8 = std::move(detail)};
+        }
+        const bool finishing_rollback = transaction.phase == TrashPhase::rollback_container_remove_intent;
+        const bool finishing_cancel = transaction.phase == TrashPhase::cancel_container_remove_intent;
+        if (finishing_rollback || finishing_cancel ||
+            transaction.phase == TrashPhase::restore_container_remove_intent ||
+            transaction.phase == TrashPhase::purge_container_remove_intent) {
+            if (!retire_container(transaction, detail, false, true)) {
+                return recovery_result(transaction, {StepOutcome::recovery_required,
+                    OperationStatus::unknown_outcome, std::move(detail)});
+            }
+            // Absence completes the recorded removal. Never reopen the name for deletion.
+            if (finishing_rollback || finishing_cancel) {
+#ifdef _WIN32
+                // Rollback still verifies the restored sources. Empty cancellation has released them.
+                OperationStatus security_status{};
+                if (finishing_rollback && !preflight_trash_security(transaction, false, security_status, detail)) {
+                    return recovery_result(transaction, {StepOutcome::recovery_required,
+                        security_status, std::move(detail)});
+                }
+#endif
+                // Both rescue records live inside the confirmed-absent container.
+                const DurableJournalStore central(manifest_path(options.manifest_directory, transaction.operation_id));
+                if (central.read().status != DurableJournalStatus::not_found ||
+                    central.read_physical_generation(DurableJournalGeneration::temporary).status !=
+                        DurableJournalStatus::not_found) {
+                    return recovery_result(transaction, {StepOutcome::recovery_required, OperationStatus::conflict,
+                        "Trash cleanup: absence of the central manifest could not be verified; journal retained"});
+                }
+                if (!remove_journal(detail)) {
+                    return recovery_result(transaction, {StepOutcome::journal_error,
+                        OperationStatus::io_error, std::move(detail)});
+                }
+                return {.status = finishing_rollback ? TrashRunStatus::rolled_back : TrashRunStatus::success,
+                        .operation_status = finishing_rollback ? transaction.failure_status : OperationStatus::success,
+                        .completed = 0, .total = transaction.items.size(), .manifest_path = {}, .stored_paths = {},
+                        .detail_utf8 = finishing_rollback ? transaction.failure_detail_utf8 : std::string{}};
+            }
+            transaction.phase = loaded.kind == CurrentOperationKind::trash_restore
+                ? TrashPhase::restored : TrashPhase::purged;
         }
         if (loaded.kind == CurrentOperationKind::trash_move) {
             if (cancel && transaction.phase != TrashPhase::cancel_remaining_intent &&
@@ -3866,6 +4354,9 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                 } catch (...) {
                     result.detail_utf8 = "trash operation failed unexpectedly";
                 }
+#ifdef _WIN32
+                self->smb_writer.reset();
+#endif
                 lease.release();
                 {
                     std::scoped_lock worker_lock(self->worker_mutex);

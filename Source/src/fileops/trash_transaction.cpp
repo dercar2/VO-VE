@@ -5,6 +5,7 @@
 #include "delete_identity.hpp"
 #ifdef _WIN32
 #include "windows/trash_security.hpp"
+#include "trash_windows_storage.hpp"
 #endif
 
 #include <algorithm>
@@ -398,7 +399,8 @@ bool valid_trash_transaction(const TrashTransaction &transaction, std::string &d
         }
         if (item.current_snapshot.source_revision_utf8.empty() ||
 #ifdef _WIN32
-            !item.current_snapshot.source_revision_utf8.starts_with("win-file128:") ||
+            (item.storage_identity_utf8.empty() &&
+             !item.current_snapshot.source_revision_utf8.starts_with("win-file128:")) ||
             !detail::valid_strong_delete_revision(item.current_snapshot.source_revision_utf8) ||
 #else
             (!item.current_snapshot.source_revision_utf8.starts_with("posix:") &&
@@ -413,8 +415,44 @@ bool valid_trash_transaction(const TrashTransaction &transaction, std::string &d
         }
 #ifdef _WIN32
         const auto preserve = item.payload_policy == TrashPayloadPolicy::preserve_permissions;
+        const auto smb = !item.storage_identity_utf8.empty();
+        const auto vault = container.parent_path();
+        const auto share = detail::trash_unc_share(vault);
+        if (smb) {
+            std::string reason;
+            if (!preserve || !valid_utf8(item.storage_identity_utf8) ||
+                !detail::trash_smb_key_matches(item.storage_identity_utf8, vault) ||
+                item.storage_identity_utf8 != transaction.items.front().storage_identity_utf8 ||
+                item.original.parent_path() != vault.parent_path() ||
+                !detail::ordinary_share_parent(vault.parent_path()) ||
+                !detail::ordinary_share_parent(item.restore_path.parent_path()) ||
+                !vault.filename().native().starts_with(std::wstring(core::kTrashVaultDirectoryNameWide) + L"-user-S-") ||
+                !detail::same_trash_path(share, detail::trash_unc_share(item.restore_path)) ||
+                std::ranges::any_of(item.restore_path, [](const auto &part) {
+                    return core::is_trash_filename(part.u8string());
+                }) ||
+                item.directory_security_descriptors_sddl_utf8.size() != item.directory_entries.size()) {
+                detail_utf8 = "SMB Trash needs one canonical share, private vault and complete ACL baselines";
+                return false;
+            }
+            for (std::size_t n = 0; n < item.directory_entries.size(); ++n) {
+                const auto &entry = item.directory_entries[n];
+                if (!detail::valid_strong_delete_revision(entry.source_revision_utf8) ||
+                    !std::ranges::all_of(entry.relative_path, [&](const auto &part) {
+                        return valid_destination_filename(part, reason);
+                    }) || !detail::validate_preserved_trash_security(
+                        item.directory_security_descriptors_sddl_utf8[n], reason)) {
+                    detail_utf8 = "SMB Trash has an invalid captured entry: " + reason;
+                    return false;
+                }
+            }
+        } else if (platform::windows_detail::direct_unc(vault.native()) ||
+                   platform::windows_detail::direct_unc(item.restore_path.native())) {
+            detail_utf8 = "SMB Trash is missing its storage identity";
+            return false;
+        }
         if ((item.payload_policy != TrashPayloadPolicy::strict && !preserve) ||
-            (preserve && (item.kind != TrashItemKind::regular_file ||
+            (preserve && ((!smb && item.kind != TrashItemKind::regular_file) ||
                           item.security_state != TrashSecurityState::original ||
                           item.original_security_descriptor_sddl_utf8.size() >
                               kMaximumTrashSecurityBaselineBytes ||
@@ -428,7 +466,6 @@ bool valid_trash_transaction(const TrashTransaction &transaction, std::string &d
             item.security_state == TrashSecurityState::hardened &&
             transaction.active_step == TrashStep::store && transaction.active_index == index;
         if (item.original_security_descriptor_sddl_utf8.empty() ||
-            !item.storage_identity_utf8.empty() ||
             !valid_utf8(item.original_security_descriptor_sddl_utf8) ||
             (item.location == TrashItemLocation::source &&
              item.security_state != TrashSecurityState::original &&

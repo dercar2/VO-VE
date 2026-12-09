@@ -20,6 +20,7 @@
 
 #ifdef _WIN32
 #include "windows/trash_security.hpp"
+#include "trash_windows_storage.hpp"
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -95,6 +96,25 @@ std::optional<std::uint64_t> trash_container_operation_id(const std::filesystem:
 std::filesystem::path rescue_manifest_path(const std::filesystem::path &container) {
     return container / std::filesystem::path(std::u8string(core::kTrashRescueManifestFilename));
 }
+
+std::optional<std::wstring> catalog_vault_sid(const std::filesystem::path &vault) {
+    const auto prefix = std::wstring(core::kTrashVaultDirectoryNameWide) + L"-user-";
+    const auto leaf = vault.filename().native();
+    if (!leaf.starts_with(prefix + L"S-1-5-21-")) return {};
+    return leaf.substr(prefix.size());
+}
+
+detail::TrashDirectoryLease pin_catalog_smb_vault(const std::filesystem::path &vault,
+                                                  const std::string &key, std::string &reason) {
+    const auto sid = catalog_vault_sid(vault);
+    if (!sid || key.empty() || !detail::verified_share_vault(vault, *sid, key)) return {};
+    PSID candidate{};
+    if (!ConvertStringSidToSidW(sid->c_str(), &candidate)) return {};
+    const bool authorized = detail::smb_trash_connection_user(vault.parent_path(), candidate, reason);
+    LocalFree(candidate);
+    if (!authorized) return {};
+    return detail::pin_smb_trash_directory(vault, *sid, reason);
+}
 #endif
 
 bool is_local_recovery_root(const std::filesystem::path &root) {
@@ -132,6 +152,9 @@ bool is_local_recovery_root(const std::filesystem::path &root) {
 
 std::filesystem::path storage_root_for(const std::filesystem::path &path) {
 #ifdef _WIN32
+    if (const auto unc = platform::windows_detail::canonical_smb_unc(path)) {
+        return std::filesystem::path(LR"(\\?\UNC\)" + platform::windows_detail::unc_share(*unc).substr(2));
+    }
     std::array<wchar_t, 32'768> volume_root{};
     if (GetVolumePathNameW(path.c_str(), volume_root.data(),
                            static_cast<DWORD>(volume_root.size())) != FALSE) {
@@ -191,9 +214,14 @@ std::optional<std::uint64_t> revision_device(const std::string_view revision) {
 bool transaction_matches_storage_filter(const TrashTransaction &transaction,
                                         const TrashStorageFilter &filter) {
 #ifdef _WIN32
-    const auto expected = filter.root.lexically_normal().string();
+    if (!filter.storage_identity_utf8.empty()) {
+        return std::ranges::all_of(transaction.items, [&](const auto &item) {
+            return item.storage_identity_utf8 == filter.storage_identity_utf8;
+        });
+    }
+    const auto expected = filter.root.lexically_normal();
     return std::ranges::all_of(transaction.items, [&](const auto &item) {
-        return storage_root_for(item.stored).lexically_normal().string() == expected;
+        return detail::same_trash_path(storage_root_for(item.stored).lexically_normal(), expected);
     });
 #else
     if (!filter.storage_identity_utf8.empty()) {
@@ -217,6 +245,8 @@ bool rescue_manifest_matches(const std::filesystem::path &candidate,
         transaction.items.empty()) {
         return false;
     }
+    if (!transaction.items.front().storage_identity_utf8.empty() &&
+        candidate != trash_rescue_manifest_path(transaction)) return false;
     const auto expected_container = transaction.items.front().stored.parent_path().filename();
     if (candidate.parent_path().filename() != expected_container) {
         return false;
@@ -231,8 +261,8 @@ bool trusted_transaction_storage(
 #ifdef _WIN32
     ,
     const std::wstring &sid,
-    std::unordered_map<std::string, vove::fileops::detail::TrashDirectoryLease> &trusted_roots,
-    std::unordered_set<std::string> &untrusted_roots
+    std::unordered_map<std::filesystem::path, vove::fileops::detail::TrashDirectoryLease> &trusted_roots,
+    std::unordered_set<std::filesystem::path> &untrusted_roots
 #endif
 ) {
 #ifdef _WIN32
@@ -245,7 +275,9 @@ bool trusted_transaction_storage(
         })) {
         return false;
     }
-    const auto key = vault.lexically_normal().string();
+    const auto key = vault.lexically_normal();
+    const auto &smb_key = transaction.items.front().storage_identity_utf8;
+    if (!smb_key.empty() && platform::storage_identity(vault) != smb_key) return false;
     if (trusted_roots.contains(key)) {
         return true;
     }
@@ -253,7 +285,8 @@ bool trusted_transaction_storage(
         return false;
     }
     std::string detail;
-    auto lease = vove::fileops::detail::pin_owned_trash_directory(vault, sid, detail);
+    auto lease = smb_key.empty() ? vove::fileops::detail::pin_owned_trash_directory(vault, sid, detail)
+                                 : pin_catalog_smb_vault(vault, smb_key, detail);
     if (lease.valid()) {
         trusted_roots.emplace(key, std::move(lease));
         return true;
@@ -302,10 +335,10 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
     }
 
     std::unordered_map<std::uint64_t, std::vector<std::filesystem::path>> candidates;
-    std::unordered_set<std::string> visited;
-    std::unordered_set<std::string> storage_roots;
+    std::unordered_set<std::filesystem::path> visited;
+    std::unordered_set<std::filesystem::path> storage_roots;
     const auto filtered_storage_root =
-        storage_filter ? storage_filter->root.lexically_normal().string() : std::string{};
+        storage_filter ? storage_filter->root.lexically_normal() : std::filesystem::path{};
     if (storage_filter) {
         storage_roots.insert(filtered_storage_root);
     }
@@ -318,8 +351,8 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
         result.error = std::make_error_code(std::errc::permission_denied);
         return result;
     }
-    std::unordered_map<std::string, vove::fileops::detail::TrashDirectoryLease> trusted_roots;
-    std::unordered_set<std::string> untrusted_roots;
+    std::unordered_map<std::filesystem::path, vove::fileops::detail::TrashDirectoryLease> trusted_roots;
+    std::unordered_set<std::filesystem::path> untrusted_roots;
 #endif
     const std::filesystem::directory_iterator end;
     if (central_exists) {
@@ -331,7 +364,7 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
             }
             const auto primary = primary_manifest_path(iterator->path());
             if (primary) {
-                const auto key = primary->lexically_normal().string();
+                const auto key = primary->lexically_normal();
                 if (visited.insert(key).second) {
                     const auto operation_id = manifest_operation_id(*primary);
                     if (operation_id) {
@@ -353,7 +386,12 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
             result.status = TrashCatalogStatus::cancelled;
             return result;
         }
-        if (!is_local_recovery_root(root)) {
+        const auto local_root = is_local_recovery_root(root);
+        if (!local_root
+#ifdef _WIN32
+            && detail::trash_unc_share(root).empty()
+#endif
+            ) {
             ++result.unreadable_recovery_roots;
             continue;
         }
@@ -370,13 +408,14 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
             continue;
         }
         std::string security_detail;
-        auto root_lease =
-            vove::fileops::detail::pin_owned_trash_directory(root, current_sid, security_detail);
+        auto root_lease = local_root
+            ? detail::pin_owned_trash_directory(root, current_sid, security_detail)
+            : pin_catalog_smb_vault(root, platform::storage_identity(root), security_detail);
         if (!root_lease.valid()) {
             ++result.unreadable_recovery_roots;
             continue;
         }
-        trusted_roots.insert_or_assign(root.lexically_normal().string(), std::move(root_lease));
+        trusted_roots.insert_or_assign(root.lexically_normal(), std::move(root_lease));
 #if defined(VOVE_TRASH_CATALOG_TEST_HOOKS)
         if (const auto hook = after_root_pin_hook.load(std::memory_order_acquire);
             hook != nullptr) {
@@ -394,7 +433,7 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
                                           : std::nullopt;
             if (operation_id && !root_error) {
                 const auto rescue = rescue_manifest_path(root_iterator->path());
-                const auto key = rescue.lexically_normal().string();
+                const auto key = rescue.lexically_normal();
                 if (visited.insert(key).second) {
                     candidates[*operation_id].push_back(rescue);
                     recovery_candidates.insert(*operation_id);
@@ -414,8 +453,20 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
             return result;
         }
         bool recovered{};
+        bool detached{};
         bool filtered_candidate_seen{};
         for (const auto &path : paths) {
+#ifdef _WIN32
+            detail::TrashDirectoryLease smb_container;
+            if (!detail::trash_unc_share(path).empty()) {
+                const auto container = path.parent_path(), vault = container.parent_path();
+                std::string reason;
+                const auto sid = catalog_vault_sid(vault);
+                if (!trusted_roots.contains(vault) || !sid ||
+                    !(smb_container = detail::pin_smb_trash_directory(container, *sid, reason)).valid())
+                    continue;
+            }
+#endif
             const auto loaded = DurableJournalStore(path).read();
             TrashTransaction transaction;
             std::string detail;
@@ -445,6 +496,22 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
             if (!is_central && !is_rescue) {
                 continue;
             }
+#ifdef _WIN32
+            // A second client may have restored or purged from the shared rescue
+            // manifest. Keep this client's evidence, but do not offer a phantom
+            // item when its exact container is absent in a verified private vault.
+            if (is_central && !transaction.items.front().storage_identity_utf8.empty()) {
+                const auto container = transaction.items.front().stored.parent_path();
+                const auto sid = catalog_vault_sid(container.parent_path());
+                bool missing{};
+                auto pinned = sid ? vove::fileops::detail::pin_smb_trash_directory(
+                    container, *sid, detail, &missing) : vove::fileops::detail::TrashDirectoryLease{};
+                if (!pinned.valid()) {
+                    detached = missing;
+                    continue;
+                }
+            }
+#endif
             result.manifests.push_back(
                 {.manifest_path = is_central ? path : trash_rescue_manifest_path(transaction),
                  .transaction = std::move(transaction)});
@@ -457,7 +524,7 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
                 result.total_items += stored.items.size();
             }
             for (const auto &item : stored.items) {
-                storage_roots.insert(storage_root_for(item.stored).lexically_normal().string());
+                storage_roots.insert(storage_root_for(item.stored).lexically_normal());
                 if (item.payload_bytes >
                     std::numeric_limits<std::uint64_t>::max() - result.total_bytes) {
                     result.total_bytes = std::numeric_limits<std::uint64_t>::max();
@@ -472,7 +539,9 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
             recovered = true;
             break;
         }
-        if (!recovered && (!storage_filter || filtered_candidate_seen ||
+        if (!recovered && detached && !recovery_candidates.contains(operation_id)) {
+            ++result.detached_smb_manifests;
+        } else if (!recovered && (!storage_filter || filtered_candidate_seen ||
                            recovery_candidates.contains(operation_id))) {
             ++result.corrupt_manifests;
         }
@@ -483,14 +552,14 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
         }
         return left.transaction.operation_id > right.transaction.operation_id;
     });
-    std::unordered_map<std::string, std::size_t> storage_indices;
+    std::unordered_map<std::filesystem::path, std::size_t> storage_indices;
     for (const auto &root : storage_roots) {
         storage_indices.emplace(root, result.storage_usage.size());
         result.storage_usage.push_back({.root = std::filesystem::path(root)});
     }
     for (const auto &manifest : result.manifests) {
         for (const auto &item : manifest.transaction.items) {
-            const auto root = storage_root_for(item.stored).lexically_normal().string();
+            const auto root = storage_root_for(item.stored).lexically_normal();
             const auto found = storage_indices.find(root);
             if (found == storage_indices.end()) {
                 continue;
@@ -540,6 +609,37 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
 
 std::filesystem::path trash_storage_root_for(const std::filesystem::path &path) {
     return storage_root_for(path);
+}
+
+std::filesystem::path discover_smb_trash_vault(const std::filesystem::path &working_directory,
+                                               std::error_code &error, const std::stop_token &stop) {
+    error.clear();
+#ifdef _WIN32
+    if (!platform::windows_detail::canonical_smb_unc(working_directory)) return {};
+    const auto location = detail::trash_smb_location(working_directory, true);
+    if (!location || !location->directory || !detail::ordinary_share_parent(location->path)) {
+        error = std::make_error_code(std::errc::operation_not_supported);
+        return {};
+    }
+    bool unverified{};
+    for (std::filesystem::directory_iterator it(location->path, error), end;
+         !error && it != end; it.increment(error)) {
+        if (stop.stop_requested()) {
+            error = std::make_error_code(std::errc::operation_canceled);
+            return {};
+        }
+        std::string reason;
+        if (catalog_vault_sid(it->path())) {
+            if (pin_catalog_smb_vault(it->path(), location->key, reason).valid()) return it->path();
+            unverified = true;
+        }
+    }
+    if (!error && unverified) error = std::make_error_code(std::errc::permission_denied);
+#else
+    static_cast<void>(working_directory);
+    static_cast<void>(stop);
+#endif
+    return {};
 }
 
 std::uintmax_t effective_trash_limit(const TrashStorageUsage &usage,

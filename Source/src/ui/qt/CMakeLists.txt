@@ -1403,6 +1403,16 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_RENAME_UI_ONLY=1" TIMEOUT 65)
     add_test(NAME vove-trash-error-ui-tests COMMAND vove-qt-shell-tests)
     add_test(NAME vove-f8-ui-tests COMMAND vove-qt-shell-tests)
+    if(WIN32)
+        target_sources(vove-qt-shell-tests PRIVATE
+            "${PROJECT_SOURCE_DIR}/tests/ui/windows_smb_trash_test.cpp")
+        add_test(NAME vove-windows-smb-trash-tests COMMAND vove-qt-shell-tests --windows-smb-trash)
+        set_tests_properties(vove-windows-smb-trash-tests PROPERTIES
+            LABELS "ui-focused;live-smb" SKIP_RETURN_CODE 77 TIMEOUT 360
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            ENVIRONMENT_MODIFICATION
+                "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
+    endif()
     set_tests_properties(vove-f8-ui-tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_F8_ONLY=1" TIMEOUT 45)
     set_tests_properties(vove-trash-error-ui-tests PROPERTIES

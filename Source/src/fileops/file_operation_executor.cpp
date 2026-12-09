@@ -12,6 +12,7 @@
 
 #ifdef _WIN32
 #include "windows/trash_security.hpp"
+#include "windows/smb_trash_scope.hpp"
 #include "windows/file_identity.hpp"
 #include "windows/file_time.hpp"
 #define WIN32_LEAN_AND_MEAN
@@ -26,6 +27,10 @@
 #endif
 
 namespace vove::fileops::detail {
+#if defined(VOVE_FILEOP_TEST_HOOKS) && defined(__linux__)
+static thread_local const char *test_storage_key{};
+void set_observed_smb_key_for_test(const char *key) noexcept { test_storage_key = key; }
+#endif
 namespace {
 
 struct ObservedSource {
@@ -114,7 +119,18 @@ ObservedSource observe(const std::filesystem::path &path, const SourceSnapshot &
     static_cast<void>(require_single_link);
 #endif
     const auto &source = *opened.source;
-#if defined(__linux__)
+    auto revision = source.source_revision_utf8();
+#ifdef _WIN32
+    const auto handle = std::bit_cast<HANDLE>(source.native_object());
+    const bool remote_smb = require_single_link && platform::windows_detail::verified_smb_handle(handle);
+    if (remote_smb && expected.source_revision_utf8.starts_with("win-smb64:")) {
+        FILE_BASIC_INFO basic{};
+        if (GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic))) {
+            const auto identity = platform::windows_detail::query_file_identity(handle, basic.ChangeTime);
+            revision = platform::windows_detail::matching_revision(identity, expected.source_revision_utf8);
+        }
+    }
+#elif defined(__linux__)
     struct statfs filesystem{};
     constexpr std::uint32_t cifs_magic = 0xFF534D42U;
     constexpr std::uint32_t smb2_magic = 0xFE534D42U;
@@ -129,12 +145,12 @@ ObservedSource observe(const std::filesystem::path &path, const SourceSnapshot &
         remote_smb ? platform::storage_identity(source.native_object()) : std::string{};
     const SourceSnapshot observed_snapshot{.size_bytes = source.size_bytes(),
                                            .modified_unix_ns = source.modified_unix_ns(),
-                                           .source_revision_utf8 = source.source_revision_utf8()};
+                                           .source_revision_utf8 = revision};
     const bool stable_identity_matches =
-        same_object_identity(expected.source_revision_utf8, source.source_revision_utf8()) ||
+        same_object_identity(expected.source_revision_utf8, revision) ||
         same_object_after_rename(expected, observed_snapshot);
     const bool revision_matches =
-        same_source_revision(expected.source_revision_utf8, source.source_revision_utf8());
+        same_source_revision(expected.source_revision_utf8, revision);
     const bool matches = source.size_bytes() == expected.size_bytes &&
                          source.modified_unix_ns() == expected.modified_unix_ns && revision_matches;
     return {.present = true,
@@ -148,7 +164,7 @@ ObservedSource observe(const std::filesystem::path &path, const SourceSnapshot &
 }
 
 ObservedSource observe_directory(const std::filesystem::path &path,
-                                 const SourceSnapshot &expected) {
+                                 const SourceSnapshot &expected, const bool check_storage) {
 #ifdef _WIN32
     const auto handle = CreateFileW(
         path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -186,7 +202,12 @@ ObservedSource observe_directory(const std::filesystem::path &path,
                 .snapshot = {}};
     }
     const auto identity = platform::windows_detail::query_file_identity(handle, basic.ChangeTime);
-    const auto revision = platform::windows_detail::preferred_revision(identity);
+    const bool remote_smb = check_storage && platform::windows_detail::verified_smb_handle(handle);
+    const auto storage_identity = remote_smb
+        ? platform::storage_identity(std::bit_cast<platform::NativeFileObject>(handle)) : std::string{};
+    const auto revision = remote_smb && expected.source_revision_utf8.starts_with("win-smb64:")
+        ? platform::windows_detail::matching_revision(identity, expected.source_revision_utf8)
+        : platform::windows_detail::preferred_revision(identity);
     static_cast<void>(CloseHandle(handle));
     if (revision.empty()) {
         return {.present = true,
@@ -200,6 +221,7 @@ ObservedSource observe_directory(const std::filesystem::path &path,
                                 platform::windows_detail::filetime_to_unix_ns(basic.LastWriteTime),
                             .source_revision_utf8 = revision};
 #else
+    static_cast<void>(check_storage);
     auto flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW;
 #ifdef O_CLOEXEC
     flags |= O_CLOEXEC;
@@ -258,13 +280,8 @@ ObservedSource observe_directory(const std::filesystem::path &path,
     return {.present = true,
             .matches = stable,
             .stable_identity_matches = stable,
-#ifdef _WIN32
-            .remote_smb = false,
-            .storage_identity_utf8 = {},
-#else
             .remote_smb = remote_smb,
             .storage_identity_utf8 = storage_identity,
-#endif
             .failure = stable ? OperationStatus::success : OperationStatus::source_changed,
             .detail = stable ? std::string{} : "directory identity changed before operation",
             .snapshot = std::move(snapshot)};
@@ -273,13 +290,24 @@ ObservedSource observe_directory(const std::filesystem::path &path,
 ObservedSource observe_object(const std::filesystem::path &path, const SourceSnapshot &expected,
                               const bool require_single_link,
                               const OperationObjectKind object_kind) {
-    return object_kind == OperationObjectKind::directory
-               ? observe_directory(path, expected)
+    auto observed = object_kind == OperationObjectKind::directory
+               ? observe_directory(path, expected, require_single_link)
                : observe(path, expected, require_single_link);
+#if defined(VOVE_FILEOP_TEST_HOOKS) && defined(__linux__)
+    if (observed.present && test_storage_key) {
+        observed.storage_identity_utf8 = test_storage_key;
+        observed.remote_smb = true;
+    }
+#endif
+    return observed;
 }
 
 bool expected_storage_matches(const std::string_view expected,
                               const ObservedSource &observed) noexcept {
+#ifdef _WIN32
+    // A pre-SMB (local NTFS) Trash record is never an authorization on a share.
+    if (expected.empty() && observed.remote_smb) return false;
+#endif
     return expected.empty() || (observed.remote_smb && observed.storage_identity_utf8 == expected);
 }
 
@@ -338,9 +366,19 @@ OperationResult reconcile_rename(const RenameRequest &request) {
 
     const bool trash_mode =
         is_trash_store_mode(request.mode) || is_trash_restore_mode(request.mode);
-    const bool source_is_private_payload = is_trash_restore_mode(request.mode);
     const auto expected_storage =
         trash_mode ? std::string_view(request.source_parent_identity_utf8) : std::string_view{};
+#ifdef _WIN32
+    const bool source_is_private_payload = is_trash_restore_mode(request.mode);
+    SmbTrashScope smb_scope;
+    if (!expected_storage.empty() &&
+        !smb_scope.pin(source_is_private_payload ? request.source : request.destination,
+                       source_is_private_payload ? request.destination : request.source,
+                       request.source_parent_identity_utf8, !source_is_private_payload, result.detail_utf8)) {
+        result.status = OperationStatus::unknown_outcome;
+        return result;
+    }
+#endif
     const auto source =
         observe_object(request.source, request.expected_source, trash_mode, request.object_kind);
     const auto destination = observe_object(request.destination, request.expected_source,
@@ -351,7 +389,9 @@ OperationResult reconcile_rename(const RenameRequest &request) {
             const auto &observed = path == request.source ? source : destination;
             if (!observed.present || !observed.stable_identity_matches) continue;
             const auto checked = verify_preserved_trash_payload(path, request.expected_source,
-                request.trash_security_baseline_sddl_utf8, true);
+                request.trash_security_baseline_sddl_utf8, true,
+                request.object_kind == OperationObjectKind::directory,
+                (path == request.source) == source_is_private_payload ? smb_scope.server_sid : std::wstring{});
             if (!checked.ok()) {
                 result.status = OperationStatus::source_changed;
                 result.detail_utf8 = checked.detail_utf8;
@@ -363,24 +403,11 @@ OperationResult reconcile_rename(const RenameRequest &request) {
     const auto source_storage_matches = expected_storage_matches(expected_storage, source);
     const auto destination_storage_matches =
         expected_storage_matches(expected_storage, destination);
-    const auto source_matches_after_remount =
-        source_is_private_payload && source.remote_smb &&
-        same_private_trash_payload_after_remount(request.expected_source, source.snapshot,
-                                                 request.source_parent_identity_utf8,
-                                                 source.storage_identity_utf8);
-    const auto destination_matches_after_remount =
-        trash_mode && destination.remote_smb &&
-        same_private_trash_payload_after_remount(request.expected_source, destination.snapshot,
-                                                 request.source_parent_identity_utf8,
-                                                 destination.storage_identity_utf8);
     const auto source_matches = source.matches && source_storage_matches;
-    const auto source_equivalent =
-        (source.stable_identity_matches && source_storage_matches) || source_matches_after_remount;
-    const auto destination_equivalent =
-        (destination.stable_identity_matches && destination_storage_matches) ||
-        destination_matches_after_remount;
+    const auto source_equivalent = source.stable_identity_matches && source_storage_matches;
+    const auto destination_equivalent = destination.stable_identity_matches && destination_storage_matches;
     result.source_present = source.present;
-    result.source_matches_expected = source_matches || source_matches_after_remount;
+    result.source_matches_expected = source_matches;
     result.destination_present = destination.present;
     result.destination_matches_source = destination_equivalent;
     const bool destination_known_not_expected =
@@ -400,7 +427,7 @@ OperationResult reconcile_rename(const RenameRequest &request) {
     }
 #ifdef _WIN32
     const auto is_case_only = case_only_rename(request);
-    if (destination.stable_identity_matches &&
+    if (!trash_mode && destination.stable_identity_matches &&
         destination_spelling_is_published(request.destination) &&
         (is_case_only || !source.stable_identity_matches)) {
         anchor = verify_anchor();
@@ -410,6 +437,13 @@ OperationResult reconcile_rename(const RenameRequest &request) {
         result.status = OperationStatus::success;
         result.evidence = OperationEvidence::committed;
         result.confirmed_snapshot = destination.snapshot;
+        return result;
+    }
+    if (!expected_storage.empty() && destination_equivalent &&
+        (source.present || source.failure != OperationStatus::not_found)) {
+        result.status = OperationStatus::unknown_outcome;
+        result.detail_utf8 = "destination matches, but the original path is occupied or unreadable; "
+                             "keep the journal and check both locations before retrying recovery";
         return result;
     }
 #endif
@@ -423,7 +457,7 @@ OperationResult reconcile_rename(const RenameRequest &request) {
         result.confirmed_snapshot = destination.snapshot;
         return result;
     }
-    if (source.present && (source_matches || source_matches_after_remount) && destination.present) {
+    if (source.present && source_matches && destination.present) {
         result.status = OperationStatus::conflict;
         result.evidence =
             destination_equivalent ? OperationEvidence::none : OperationEvidence::no_commit;
@@ -436,8 +470,9 @@ OperationResult reconcile_rename(const RenameRequest &request) {
         }
         return result;
     }
-    if (source.present && !source_matches && !source_matches_after_remount) {
-        result.status = OperationStatus::source_changed;
+    if (source.present && !source_matches) {
+        result.status = !expected_storage.empty() && !source_equivalent
+            ? OperationStatus::unknown_outcome : OperationStatus::source_changed;
         result.evidence = source_equivalent && destination_known_not_expected
                               ? OperationEvidence::no_commit
                               : OperationEvidence::none;
@@ -466,7 +501,6 @@ OperationResult execute_rename(const RenameRequest &request) {
     }
     const bool trash_mode =
         is_trash_store_mode(request.mode) || is_trash_restore_mode(request.mode);
-    const bool source_is_private_payload = is_trash_restore_mode(request.mode);
     const auto expected_storage =
         trash_mode ? std::string_view(request.source_parent_identity_utf8) : std::string_view{};
     const auto source =
@@ -474,16 +508,8 @@ OperationResult execute_rename(const RenameRequest &request) {
     const auto source_storage_matches = expected_storage_matches(expected_storage, source);
     const auto source_matches = source.matches && source_storage_matches;
     if (!source.present || !source_matches) {
-        const auto refreshable_after_remount =
-            source_is_private_payload &&
-            same_private_trash_payload_after_remount(request.expected_source, source.snapshot,
-                                                     request.source_parent_identity_utf8,
-                                                     source.storage_identity_utf8);
-        if ((transfer_rename(request.mode) || source_is_private_payload) && source.present &&
-            source.remote_smb &&
-            ((source_storage_matches &&
-              same_object_after_rename(request.expected_source, source.snapshot)) ||
-             refreshable_after_remount)) {
+        if (transfer_rename(request.mode) && source.present && source.remote_smb &&
+            source_storage_matches && same_object_after_rename(request.expected_source, source.snapshot)) {
             auto refreshed = request;
             refreshed.expected_source = source.snapshot;
             auto result = rename_no_replace(refreshed);
@@ -494,6 +520,12 @@ OperationResult execute_rename(const RenameRequest &request) {
                 result = merge_reconciliation(std::move(result), reconcile_rename(refreshed));
             }
             return result;
+        }
+        if (!expected_storage.empty() && source.present && !source.stable_identity_matches) {
+            return {.operation_id = request.operation_id, .status = OperationStatus::unknown_outcome,
+                    .evidence = OperationEvidence::conflicting, .source_present = true,
+                    .confirmed_snapshot = {}, .detail_utf8 = "Trash object ID differs on the recorded share; "
+                    "the journal and both paths were left unchanged"};
         }
         const auto storage_changed = source.present && !source_storage_matches;
         return {.operation_id = request.operation_id,
@@ -534,12 +566,21 @@ OperationResult reconcile_delete(const DeleteRequest &request) {
     const bool trash_purge = is_trash_purge_mode(request.mode);
     const auto expected_storage =
         trash_purge ? std::string_view(request.source_parent_identity_utf8) : std::string_view{};
+#ifdef _WIN32
+    SmbTrashScope smb_scope;
+    if (!expected_storage.empty() &&
+        !smb_scope.pin(request.source, {}, request.source_parent_identity_utf8, false, result.detail_utf8)) {
+        result.status = OperationStatus::unknown_outcome;
+        return result;
+    }
+#endif
     const auto source =
         observe_object(request.source, request.expected_source, trash_purge, request.object_kind);
 #ifdef _WIN32
     if (preserves_trash_permissions(request.mode) && source.present && source.stable_identity_matches) {
         const auto checked = verify_preserved_trash_payload(request.source, request.expected_source,
-            request.trash_security_baseline_sddl_utf8, true);
+            request.trash_security_baseline_sddl_utf8, true,
+            request.object_kind == OperationObjectKind::directory, smb_scope.server_sid);
         if (!checked.ok()) {
             result.status = OperationStatus::source_changed;
             result.detail_utf8 = checked.detail_utf8;
@@ -548,15 +589,22 @@ OperationResult reconcile_delete(const DeleteRequest &request) {
     }
 #endif
     const auto source_storage_matches = expected_storage_matches(expected_storage, source);
-    const auto source_matches_after_remount =
-        trash_purge && source.remote_smb &&
-        same_private_trash_payload_after_remount(request.expected_source, source.snapshot,
-                                                 request.source_parent_identity_utf8,
-                                                 source.storage_identity_utf8);
     result.source_present = source.present;
-    result.source_matches_expected =
-        (source.matches && source_storage_matches) || source_matches_after_remount;
+    result.source_matches_expected = source.matches && source_storage_matches;
     if (!source.present && source.failure == OperationStatus::not_found) {
+#ifndef _WIN32
+        if (trash_purge) {
+            // POSIX Trash records the payload ID and optionally the mount, not the physical
+            // parent ID. Even an accessible private directory at this name may be a replacement.
+            result.status = OperationStatus::unknown_outcome;
+            result.evidence = OperationEvidence::none;
+            result.platform_code = source.platform_code;
+            result.detail_utf8 = "Trash payload is not found; the recorded parent directory's "
+                                 "identity cannot be verified. Keep the journal and check the "
+                                 "original container before continuing";
+            return result;
+        }
+#endif
         if (!expected_storage_matches_parent(expected_storage, request.source)) {
             result.status = OperationStatus::source_changed;
             result.evidence = OperationEvidence::conflicting;
@@ -579,7 +627,7 @@ OperationResult reconcile_delete(const DeleteRequest &request) {
             "concurrent remote rename";
         return result;
     }
-    if ((source.matches && source_storage_matches) || source_matches_after_remount) {
+    if (result.source_matches_expected) {
         result.status = OperationStatus::conflict;
         result.evidence = OperationEvidence::no_commit;
         result.confirmed_snapshot = source.snapshot;
@@ -627,17 +675,8 @@ OperationResult execute_delete(const DeleteRequest &request) {
     const auto source_storage_matches = expected_storage_matches(expected_storage, source);
     const auto source_matches = source.matches && source_storage_matches;
     if (!source.present || !source_matches) {
-        const auto refreshable_after_remount =
-            is_trash_purge_mode(request.mode) &&
-            same_private_trash_payload_after_remount(request.expected_source, source.snapshot,
-                                                     request.source_parent_identity_utf8,
-                                                     source.storage_identity_utf8);
-        if ((request.mode == DeleteMode::transfer_temp_cleanup ||
-             is_trash_purge_mode(request.mode)) &&
-            source.present && source.remote_smb &&
-            ((source_storage_matches &&
-              same_object_after_rename(request.expected_source, source.snapshot)) ||
-             refreshable_after_remount)) {
+        if (request.mode == DeleteMode::transfer_temp_cleanup && source.present && source.remote_smb &&
+            source_storage_matches && same_object_after_rename(request.expected_source, source.snapshot)) {
             auto refreshed = request;
             refreshed.expected_source = source.snapshot;
             auto result = permanent_delete_remote(refreshed);
@@ -648,6 +687,12 @@ OperationResult execute_delete(const DeleteRequest &request) {
                 result = merge_reconciliation(std::move(result), reconcile_delete(refreshed));
             }
             return result;
+        }
+        if (!expected_storage.empty() && source.present && !source.stable_identity_matches) {
+            return {.operation_id = request.operation_id, .status = OperationStatus::unknown_outcome,
+                    .evidence = OperationEvidence::conflicting, .source_present = true,
+                    .confirmed_snapshot = {}, .detail_utf8 = "Trash object ID differs on the recorded share; "
+                    "nothing was purged and the journal was retained"};
         }
         const auto storage_changed = source.present && !source_storage_matches;
         return {.operation_id = request.operation_id,

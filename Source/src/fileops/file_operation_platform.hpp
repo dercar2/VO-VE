@@ -17,6 +17,9 @@ verify_private_empty_directory_relative(const CreateDirectoryRequest &request);
 remove_empty_directory_relative(const CreateDirectoryRequest &request);
 
 #ifdef VOVE_FILEOP_TEST_HOOKS
+#ifdef __linux__
+void set_observed_smb_key_for_test(const char *key) noexcept;
+#endif
 using BeforeDirectoryPinHook = void (*)(const std::filesystem::path &source_path);
 using PinnedSourcePathHook = void (*)(std::filesystem::path &observed_path);
 using BeforeRenameCommitHook = void (*)();

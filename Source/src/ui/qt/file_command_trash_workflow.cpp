@@ -16,13 +16,22 @@ bool FileCommandController::Impl::prompt_move_entries_to_trash(
         return false;
     }
 #ifdef Q_OS_WIN
-    const auto all_local = std::ranges::all_of(entries, [](const auto &entry) {
-        return entry.source_revision_utf8.starts_with("win-file128:") &&
-               !is_unc_path(QString::fromUtf8(entry.path_utf8));
-    });
-    if (!all_local) {
+    const auto network = [](const auto &entry) {
+        return entry.source_revision_utf8.starts_with("win-smb64:") ||
+               is_unc_path(QString::fromUtf8(entry.path_utf8));
+    };
+    if (std::ranges::any_of(entries, network) && !std::ranges::all_of(entries, network)) {
         operationStatus_ = QCoreApplication::translate(
-            "MainWindow", "VO-VE Trash is unavailable for this resource");
+            "MainWindow", "Local and network files must be deleted in separate operations");
+        publish_status();
+        return false;
+    }
+    if (!std::ranges::all_of(entries, [](const auto &entry) {
+            return entry.source_revision_utf8.starts_with("win-file128:") ||
+                   entry.source_revision_utf8.starts_with("win-smb64:");
+        })) {
+        operationStatus_ = QCoreApplication::translate("MainWindow",
+            "The storage type could not be determined reliably. Deletion was not started");
         publish_status();
         return false;
     }
@@ -382,20 +391,11 @@ void FileCommandController::Impl::handle_trash_result(const fileops::TrashResult
         operationStatus_ = permanent_delete && result.permanent_delete_staged
             ? QCoreApplication::translate("MainWindow", "Permanent deletion paused. Press F5 for options.")
             : QCoreApplication::translate("MainWindow", "VO-VE Trash operation paused. Press F5 to recover");
-        const auto reason = trash_operation_error_text(result.operation_status, result.detail_utf8);
-        if (!reason.isEmpty()) {
-            operationStatus_ += QStringLiteral(": ") + reason;
-        }
         begin_preview_generation(false);
         ports_.mark_all_previews_unverified();
     } else if (result.status == fileops::TrashRunStatus::unsupported) {
-#ifdef Q_OS_WIN
-        operationStatus_ = QCoreApplication::translate(
-            "MainWindow", "VO-VE Trash supports local files on a fixed NTFS drive");
-#else
         operationStatus_ = QCoreApplication::translate(
             "MainWindow", "VO-VE Trash is unavailable for this file or filesystem");
-#endif
     } else if (result.status == fileops::TrashRunStatus::insufficient_space) {
         operationStatus_ =
             QCoreApplication::translate("MainWindow", "Not enough free disk space for VO-VE Trash");
@@ -405,10 +405,6 @@ void FileCommandController::Impl::handle_trash_result(const fileops::TrashResult
                 ? QCoreApplication::translate("MainWindow",
                     "VO-VE Trash is unavailable on this resource. Originals were not changed")
                 : QCoreApplication::translate("MainWindow", "Failed to check VO-VE Trash storage");
-        if (!result.detail_utf8.empty()) {
-            operationStatus_ += QStringLiteral(": ") +
-                                QString::fromStdString(result.detail_utf8).left(512).simplified();
-        }
     } else {
         operationStatus_ =
             purging || permanent_delete
@@ -416,12 +412,14 @@ void FileCommandController::Impl::handle_trash_result(const fileops::TrashResult
             : restoring
                 ? QCoreApplication::translate("MainWindow", "Restore failed")
                 : QCoreApplication::translate("MainWindow", "Files were not moved to Trash");
+    }
+    if (!result.ok() && result.status != fileops::TrashRunStatus::cancelled) {
         const auto reason = trash_operation_error_text(result.operation_status, result.detail_utf8);
         if (!reason.isEmpty()) {
             operationStatus_ += QStringLiteral(": ") + reason;
         }
         const auto detail = QString::fromStdString(result.detail_utf8).left(512).simplified();
-        if (!detail.isEmpty()) {
+        if (!detail.isEmpty() && detail != reason) {
             operationStatus_ += QStringLiteral(": ") + detail;
         }
     }

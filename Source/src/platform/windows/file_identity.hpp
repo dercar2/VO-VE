@@ -72,8 +72,12 @@ inline WindowsFileIdentity query_file_identity(const HANDLE handle,
     }
 
     FILE_ID_INFO strong{};
-    if (GetFileInformationByHandleEx(handle, FileIdInfo, &strong, sizeof(strong)) != FALSE &&
-        change_time.QuadPart > 0) {
+    if (GetFileInformationByHandleEx(handle, FileIdInfo, &strong, sizeof(strong)) != FALSE) {
+        if (change_time.QuadPart <= 0 ||
+            std::ranges::all_of(strong.FileId.Identifier, [](const auto b) { return b == 0; })) {
+            result.error = ERROR_NOT_SUPPORTED;
+            return result;
+        }
         result.strong_revision = "win-file128:" + std::to_string(strong.VolumeSerialNumber) + ':' +
                                  hex_file_id(strong.FileId) + ':' +
                                  std::to_string(static_cast<std::uint64_t>(change_time.QuadPart));

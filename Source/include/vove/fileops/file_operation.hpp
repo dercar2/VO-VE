@@ -193,10 +193,6 @@ struct OperationResult {
                                             const SourceSnapshot &after);
 [[nodiscard]] bool same_content_after_rename(const SourceSnapshot &before,
                                              const SourceSnapshot &after);
-[[nodiscard]] bool
-same_private_trash_payload_after_remount(const SourceSnapshot &before, const SourceSnapshot &after,
-                                         std::string_view expected_storage_identity,
-                                         std::string_view observed_storage_identity) noexcept;
 [[nodiscard]] bool valid_destination_filename(const std::filesystem::path &path,
                                               std::string &detail_utf8);
 [[nodiscard]] bool valid_rename_request(const RenameRequest &request, std::string &detail_utf8);

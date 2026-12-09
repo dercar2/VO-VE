@@ -24,9 +24,9 @@ class TrashDirectoryLease final {
     explicit TrashDirectoryLease(void *handle) noexcept;
     void *handle_{};
 
-    friend TrashDirectoryLease pin_owned_trash_directory(const std::filesystem::path &,
-                                                         const std::wstring &, std::string &,
-                                                         bool *);
+    friend TrashDirectoryLease pin_private_directory(const std::filesystem::path &,
+                                                    const std::wstring &, std::string &,
+                                                    bool *, bool);
 };
 
 struct TrashSecurityResult {
@@ -44,7 +44,8 @@ struct TrashSecurityResult {
 [[nodiscard]] TrashSecurityResult capture_trash_security(const std::filesystem::path &path,
                                                          const SourceSnapshot &expected,
                                                          bool directory = false,
-                                                         bool allow_foreign_file_owner = false);
+                                                         bool allow_foreign_file_owner = false,
+                                                         bool preserve_permissions = false);
 
 [[nodiscard]] bool validate_preserved_trash_security(const std::string &sddl_utf8,
                                                     std::string &detail_utf8);
@@ -52,10 +53,18 @@ struct TrashSecurityResult {
 // Hardened vault/payload verification continues to require an exact ACL representation.
 [[nodiscard]] bool verify_preserved_trash_security_handle(void *handle,
                                                          const std::string &sddl_utf8,
-                                                         std::string &detail_utf8);
+                                                         std::string &detail_utf8,
+                                                         const std::wstring &private_sid = {},
+                                                         const std::filesystem::path &private_parent = {});
 [[nodiscard]] TrashSecurityResult verify_preserved_trash_payload(
     const std::filesystem::path &path, const SourceSnapshot &expected,
-    const std::string &sddl_utf8, bool allow_revision_advance = false);
+    const std::string &sddl_utf8, bool allow_revision_advance = false, bool directory = false,
+    const std::wstring &private_sid = {});
+
+[[nodiscard]] bool can_restore_smb_inheritance(const std::filesystem::path &parent,
+    const std::string &baseline, bool directory, std::string &detail);
+[[nodiscard]] bool can_restore_smb_child_inheritance(const std::string &parent_sddl,
+    const std::string &baseline, bool directory, std::string &detail);
 
 [[nodiscard]] TrashSecurityResult harden_trash_payload(const std::filesystem::path &path,
                                                        const SourceSnapshot &expected,
@@ -94,6 +103,16 @@ void set_legacy_trash_owner_observation_hook(LegacyTrashOwnerObservationHook hoo
 [[nodiscard]] bool secure_owned_trash_vault(const std::filesystem::path &vault,
                                             const std::wstring &current_user_sid,
                                             std::string &detail_utf8);
+
+// The SID must be independently established for the current connection; it is never
+// inferred from the existing directory. Existing ACLs are only read, never rewritten.
+[[nodiscard]] bool secure_smb_trash_directory(const std::filesystem::path &directory,
+                                              const std::wstring &server_sid, std::string &detail);
+[[nodiscard]] TrashDirectoryLease pin_smb_trash_directory(const std::filesystem::path &directory,
+                                                          const std::wstring &server_sid,
+                                                          std::string &detail, bool *missing = nullptr);
+[[nodiscard]] bool verify_server_trash_acl(void *handle, const std::wstring &server_sid,
+                                           std::string &detail);
 
 [[nodiscard]] bool verify_owned_trash_vault(const std::filesystem::path &vault,
                                             const std::wstring &current_user_sid,

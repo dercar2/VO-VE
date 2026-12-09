@@ -7,6 +7,7 @@
 #include "../file_operation_platform.hpp"
 #include "../file_in_use_error.hpp"
 #include "trash_security.hpp"
+#include "smb_trash_scope.hpp"
 #include "windows/delete_target.hpp"
 #include "windows/file_identity.hpp"
 #include "windows/file_time.hpp"
@@ -216,6 +217,7 @@ std::wstring comparable_path_text(const std::filesystem::path &path) {
 }
 
 bool same_path(const std::filesystem::path &left, const std::filesystem::path &right) {
+    if (const auto match = platform::windows_detail::same_unc_path(left, right)) return *match;
     const auto volume_guid_path =
         [](const std::filesystem::path &path) -> std::optional<std::wstring> {
         std::array<wchar_t, 32'768> full{};
@@ -565,8 +567,21 @@ OperationResult verify_rename_destination_anchor(const RenameRequest &request) {
 }
 
 OperationResult rename_no_replace(const RenameRequest &request) {
+    const bool trash_mode = is_trash_store_mode(request.mode) || is_trash_restore_mode(request.mode);
+    const bool smb_trash = trash_mode && !request.source_parent_identity_utf8.empty();
+    SmbTrashScope smb_scope;
     TrashDirectoryLease preserved_vault, preserved_container;
-    if (preserves_trash_permissions(request.mode)) {
+    if (smb_trash) {
+        const auto store = is_trash_store_mode(request.mode);
+        std::string detail;
+        if (!smb_scope.pin(store ? request.destination : request.source,
+                           store ? request.source : request.destination,
+                           request.source_parent_identity_utf8, store, detail)) {
+            return {.operation_id = request.operation_id, .status = OperationStatus::permission_denied,
+                    .evidence = OperationEvidence::no_commit, .confirmed_snapshot = {},
+                    .detail_utf8 = std::move(detail)};
+        }
+    } else if (preserves_trash_permissions(request.mode)) {
         const auto &payload = is_trash_store_mode(request.mode) ? request.destination : request.source;
         std::wstring sid;
         std::string detail;
@@ -644,13 +659,12 @@ OperationResult rename_no_replace(const RenameRequest &request) {
                 .confirmed_snapshot = {},
                 .detail_utf8 = "opened source path differs from the requested path"};
     }
-    const auto trash_mode =
-        is_trash_store_mode(request.mode) || is_trash_restore_mode(request.mode);
     if (trash_mode) {
         std::string owner_detail;
+        const auto private_source_sid = is_trash_restore_mode(request.mode) ? smb_scope.server_sid : std::wstring{};
         const auto valid_owner = preserves_trash_permissions(request.mode)
             ? verify_preserved_trash_security_handle(source.get(), request.trash_security_baseline_sddl_utf8,
-                                                     owner_detail)
+                                                     owner_detail, private_source_sid, request.source.parent_path())
             : current_user_owns_handle(source.get(), owner_detail);
         if (!valid_owner) {
             return {.operation_id = request.operation_id,
@@ -672,37 +686,34 @@ OperationResult rename_no_replace(const RenameRequest &request) {
         const auto remote_query = GetFileInformationByHandleEx(source.get(), FileRemoteProtocolInfo,
                                                                &remote, sizeof(remote)) != FALSE;
         const auto remote_error = remote_query ? ERROR_SUCCESS : GetLastError();
-        if (remote_query && platform::windows_detail::is_smb_remote_protocol(remote)) {
+        if (smb_trash != (remote_query && platform::windows_detail::is_smb_remote_protocol(remote)) ||
+            (smb_trash && platform::storage_identity(std::bit_cast<platform::NativeFileObject>(source.get())) !=
+                              request.source_parent_identity_utf8)) {
             return {.operation_id = request.operation_id,
                     .status = OperationStatus::unsupported,
                     .evidence = OperationEvidence::no_commit,
                     .source_present = true,
                     .confirmed_snapshot = {},
-                    .detail_utf8 = "VO-VE Trash is restricted to local filesystems"};
+                    .detail_utf8 = "Trash source does not belong to its recorded storage"};
         }
         if (!remote_query && remote_error != ERROR_SUCCESS &&
             remote_error != ERROR_INVALID_PARAMETER && remote_error != ERROR_NOT_SUPPORTED) {
             return windows_failure(request, remote_error, OperationEvidence::no_commit);
         }
-        std::array<wchar_t, 32> filesystem{};
-        if (GetVolumeInformationByHandleW(source.get(), nullptr, 0, nullptr, nullptr, nullptr,
-                                          filesystem.data(),
-                                          static_cast<DWORD>(filesystem.size())) == FALSE) {
-            return windows_failure(request, GetLastError(), OperationEvidence::no_commit);
-        }
-        std::array<wchar_t, MAX_PATH + 1> volume_path{};
-        if (GetVolumePathNameW(source_path->c_str(), volume_path.data(),
-                               static_cast<DWORD>(volume_path.size())) == FALSE) {
-            return windows_failure(request, GetLastError(), OperationEvidence::no_commit);
-        }
-        if (_wcsicmp(filesystem.data(), L"NTFS") != 0 ||
-            GetDriveTypeW(volume_path.data()) != DRIVE_FIXED) {
-            return {.operation_id = request.operation_id,
-                    .status = OperationStatus::unsupported,
-                    .evidence = OperationEvidence::no_commit,
-                    .source_present = true,
-                    .confirmed_snapshot = {},
-                    .detail_utf8 = "VO-VE Trash requires a fixed local NTFS volume"};
+        if (!smb_trash) {
+            std::array<wchar_t, 32> filesystem{};
+            std::array<wchar_t, MAX_PATH + 1> volume_path{};
+            if (!GetVolumeInformationByHandleW(source.get(), nullptr, 0, nullptr, nullptr, nullptr,
+                                               filesystem.data(), static_cast<DWORD>(filesystem.size())) ||
+                !GetVolumePathNameW(source_path->c_str(), volume_path.data(),
+                                    static_cast<DWORD>(volume_path.size()))) {
+                return windows_failure(request, GetLastError(), OperationEvidence::no_commit);
+            }
+            if (_wcsicmp(filesystem.data(), L"NTFS") != 0 || GetDriveTypeW(volume_path.data()) != DRIVE_FIXED) {
+                return {.operation_id = request.operation_id, .status = OperationStatus::unsupported,
+                        .evidence = OperationEvidence::no_commit, .source_present = true,
+                        .confirmed_snapshot = {}, .detail_utf8 = "VO-VE Trash requires a fixed local NTFS volume"};
+            }
         }
         if (is_trash_store_mode(request.mode) &&
             (attributes.FileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) != 0) {
@@ -836,7 +847,8 @@ OperationResult rename_no_replace(const RenameRequest &request) {
     std::optional<std::size_t> destination_anchor_index;
     auto destination_directory_path = request.destination.parent_path();
     const auto destination_root = stable_path_root(destination_directory_path);
-    while (!same_path(destination_directory_path, destination_root)) {
+    while (!same_path(destination_directory_path, destination_root) ||
+           (smb_trash && pinned_destination_directories.empty())) {
         ScopedHandle pinned(CreateFileW(
             destination_directory_path.c_str(), FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
@@ -888,6 +900,7 @@ OperationResult rename_no_replace(const RenameRequest &request) {
             destination_anchor_index = pinned_destination_directories.size();
         }
         pinned_destination_directories.emplace_back(std::move(pinned));
+        if (same_path(destination_directory_path, destination_root)) break;
         const auto parent = destination_directory_path.parent_path();
         if (parent.empty() || same_path(parent, destination_directory_path)) {
             return {.operation_id = request.operation_id,
@@ -943,6 +956,13 @@ OperationResult rename_no_replace(const RenameRequest &request) {
         }
     }
     const auto &destination_directory = pinned_destination_directories.front();
+    if (smb_trash &&
+        platform::storage_identity(std::bit_cast<platform::NativeFileObject>(destination_directory.get())) !=
+            request.source_parent_identity_utf8) {
+        return {.operation_id = request.operation_id, .status = OperationStatus::source_changed,
+                .evidence = OperationEvidence::no_commit, .confirmed_snapshot = {},
+                .detail_utf8 = "Trash rename destination is not on the recorded share"};
+    }
     BY_HANDLE_FILE_INFORMATION source_volume{};
     BY_HANDLE_FILE_INFORMATION destination_volume{};
     if (GetFileInformationByHandle(source.get(), &source_volume) == FALSE ||
@@ -1092,8 +1112,13 @@ OperationResult rename_no_replace(const RenameRequest &request) {
     }
     if (preserves_trash_permissions(request.mode)) {
         std::string detail;
-        if (!verify_preserved_trash_security_handle(source.get(), request.trash_security_baseline_sddl_utf8,
-                                                    detail)) {
+        const auto store = is_trash_store_mode(request.mode);
+        const auto public_parent = (store ? request.source : request.destination).parent_path();
+        if ((smb_trash && !can_restore_smb_inheritance(public_parent, request.trash_security_baseline_sddl_utf8,
+                                                        object_is_directory, detail)) ||
+            !verify_preserved_trash_security_handle(source.get(), request.trash_security_baseline_sddl_utf8,
+                                                    detail, store ? std::wstring{} : smb_scope.server_sid,
+                                                    request.source.parent_path())) {
             return {.operation_id = request.operation_id, .status = OperationStatus::source_changed,
                     .evidence = OperationEvidence::no_commit, .source_present = true,
                     .confirmed_snapshot = {}, .detail_utf8 = std::move(detail)};
@@ -1105,7 +1130,8 @@ OperationResult rename_no_replace(const RenameRequest &request) {
         if (preserves_trash_permissions(request.mode)) {
             std::string detail;
             if (!verify_preserved_trash_security_handle(source.get(), request.trash_security_baseline_sddl_utf8,
-                                                        detail)) {
+                                                        detail, is_trash_store_mode(request.mode) ?
+                                                            smb_scope.server_sid : std::wstring{}, request.destination.parent_path())) {
                 return {.operation_id = request.operation_id, .status = OperationStatus::unknown_outcome,
                         .evidence = OperationEvidence::committed, .destination_present = true,
                         .destination_matches_source = true, .confirmed_snapshot = {},
@@ -1197,6 +1223,20 @@ OperationResult rename_no_replace(const RenameRequest &request) {
             failure.detail_utf8 = "rename committed but its new identity could not be read";
             return failure;
         }
+        SourceSnapshot snapshot{
+            .size_bytes = object_is_directory ? 0U : static_cast<std::uint64_t>(confirmed_size.QuadPart),
+            .modified_unix_ns = platform::windows_detail::filetime_to_unix_ns(confirmed_basic.LastWriteTime),
+            .source_revision_utf8 = confirmed_revision};
+        if (smb_trash &&
+            (platform::storage_identity(std::bit_cast<platform::NativeFileObject>(source.get())) !=
+                 request.source_parent_identity_utf8 ||
+             !same_object_identity(request.expected_source.source_revision_utf8, confirmed_revision) ||
+             (!object_is_directory && !same_content_after_rename(request.expected_source, snapshot)))) {
+            return {.operation_id = request.operation_id, .status = OperationStatus::unknown_outcome,
+                    .evidence = OperationEvidence::committed, .destination_present = true,
+                    .confirmed_snapshot = {},
+                    .detail_utf8 = "SMB rename committed, but its storage or object identity changed; keep the journal"};
+        }
         return {
             .operation_id = request.operation_id,
             .status = OperationStatus::success,
@@ -1204,12 +1244,7 @@ OperationResult rename_no_replace(const RenameRequest &request) {
             .source_present = false,
             .destination_present = true,
             .destination_matches_source = true,
-            .confirmed_snapshot =
-                {.size_bytes =
-                     object_is_directory ? 0U : static_cast<std::uint64_t>(confirmed_size.QuadPart),
-                 .modified_unix_ns =
-                     platform::windows_detail::filetime_to_unix_ns(confirmed_basic.LastWriteTime),
-                 .source_revision_utf8 = confirmed_revision},
+            .confirmed_snapshot = std::move(snapshot),
             .detail_utf8 = {}};
     }
     const auto code = static_cast<DWORD>(RtlNtStatusToDosError(rename_status));
@@ -1230,8 +1265,17 @@ OperationResult rename_no_replace(const RenameRequest &request) {
 }
 
 OperationResult permanent_delete_remote(const DeleteRequest &request) {
+    const bool smb_trash = is_trash_purge_mode(request.mode) && !request.source_parent_identity_utf8.empty();
+    SmbTrashScope smb_scope;
     TrashDirectoryLease preserved_vault, preserved_container;
-    if (preserves_trash_permissions(request.mode)) {
+    if (smb_trash) {
+        std::string detail;
+        if (!smb_scope.pin(request.source, {}, request.source_parent_identity_utf8, false, detail)) {
+            return {.operation_id = request.operation_id, .status = OperationStatus::permission_denied,
+                    .evidence = OperationEvidence::no_commit, .confirmed_snapshot = {},
+                    .detail_utf8 = std::move(detail)};
+        }
+    } else if (preserves_trash_permissions(request.mode)) {
         std::wstring sid;
         std::string detail;
         if (current_user_sid_text(sid, detail)) {
@@ -1298,7 +1342,7 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
         std::string owner_detail;
         const auto valid_owner = preserves_trash_permissions(request.mode)
             ? verify_preserved_trash_security_handle(source.get(), request.trash_security_baseline_sddl_utf8,
-                                                     owner_detail)
+                                                     owner_detail, smb_scope.server_sid, request.source.parent_path())
             : current_user_owns_handle(source.get(), owner_detail);
         if (!valid_owner) {
             return {.operation_id = request.operation_id,
@@ -1355,23 +1399,25 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
     } else if (is_trash_purge_mode(request.mode)) {
         const auto remote_query = GetFileInformationByHandleEx(source.get(), FileRemoteProtocolInfo,
                                                                &remote, sizeof(remote)) != FALSE;
-        if (remote_query && platform::windows_detail::is_smb_remote_protocol(remote)) {
+        if (smb_trash != (remote_query && platform::windows_detail::is_smb_remote_protocol(remote)) ||
+            (smb_trash && platform::storage_identity(std::bit_cast<platform::NativeFileObject>(source.get())) !=
+                              request.source_parent_identity_utf8)) {
             return {.operation_id = request.operation_id,
                     .status = OperationStatus::unsupported,
                     .evidence = OperationEvidence::no_commit,
                     .source_present = true,
                     .confirmed_snapshot = {},
-                    .detail_utf8 = "trash purge is restricted to local filesystems"};
+                    .detail_utf8 = "Trash purge source does not belong to its recorded storage"};
         }
         std::array<wchar_t, MAX_PATH + 1> volume_path{};
-        if (GetVolumePathNameW(source_path->c_str(), volume_path.data(),
+        if (!smb_trash && GetVolumePathNameW(source_path->c_str(), volume_path.data(),
                                static_cast<DWORD>(volume_path.size())) == FALSE) {
             auto failure = windows_failure(request, GetLastError(), OperationEvidence::no_commit);
             failure.detail_utf8 =
                 "trash source volume could not be resolved: " + failure.detail_utf8;
             return failure;
         }
-        if (GetDriveTypeW(volume_path.data()) != DRIVE_FIXED) {
+        if (!smb_trash && GetDriveTypeW(volume_path.data()) != DRIVE_FIXED) {
             return {.operation_id = request.operation_id,
                     .status = OperationStatus::unsupported,
                     .evidence = OperationEvidence::no_commit,
@@ -1583,14 +1629,14 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
     if (preserves_trash_permissions(request.mode)) {
         std::string detail;
         if (!verify_preserved_trash_security_handle(source.get(), request.trash_security_baseline_sddl_utf8,
-                                                    detail)) {
+                                                    detail, smb_scope.server_sid, request.source.parent_path())) {
             return {.operation_id = request.operation_id, .status = OperationStatus::source_changed,
                     .evidence = OperationEvidence::no_commit, .source_present = true,
                     .confirmed_snapshot = {}, .detail_utf8 = std::move(detail)};
         }
     }
     auto disposition_flags = static_cast<DWORD>(FILE_DISPOSITION_FLAG_DELETE);
-    if (is_trash_purge_mode(request.mode)) {
+    if (!smb_trash && is_trash_purge_mode(request.mode)) {
         disposition_flags |= static_cast<DWORD>(FILE_DISPOSITION_FLAG_POSIX_SEMANTICS);
     }
     FILE_DISPOSITION_INFO_EX extended_disposition{.Flags = disposition_flags};
@@ -1782,12 +1828,12 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
                 .confirmed_snapshot = {},
                 .detail_utf8 = "delete handle closed but the source path is occupied"};
     }
-    if (request.mode == DeleteMode::permanent_remote && object_is_directory &&
+    if ((request.mode == DeleteMode::permanent_remote || is_trash_purge_mode(request.mode)) && object_is_directory &&
         disposition_error == ERROR_DIR_NOT_EMPTY) {
         return {.operation_id = request.operation_id, .status = OperationStatus::conflict,
                 .evidence = OperationEvidence::no_commit, .platform_code = disposition_error,
                 .source_present = true, .source_matches_expected = true, .confirmed_snapshot = {},
-                .detail_utf8 = "SMB directory is not physically empty"};
+                .detail_utf8 = "directory is not physically empty; no unrecorded child was removed"};
     }
     auto failure = windows_failure(request, disposition_error);
     failure.detail_utf8 = "handle delete disposition could not be set: " + failure.detail_utf8;

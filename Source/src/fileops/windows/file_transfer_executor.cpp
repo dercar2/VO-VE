@@ -6,6 +6,7 @@
 #include "../file_in_use_error.hpp"
 #include "../sha256.hpp"
 #include "windows/file_identity.hpp"
+#include "windows/smb_path.hpp"
 #include "windows/file_data_streams.hpp"
 #include "windows/file_time.hpp"
 #include "windows/filesystem_error.hpp"
@@ -158,6 +159,7 @@ std::wstring comparable_path(const std::filesystem::path &path) {
 }
 
 bool same_path(const std::filesystem::path &left, const std::filesystem::path &right) {
+    if (const auto match = platform::windows_detail::same_unc_path(left, right)) return *match;
     const auto volume_guid_path =
         [](const std::filesystem::path &path) -> std::optional<std::wstring> {
         std::array<wchar_t, 32'768> full{};
@@ -203,6 +205,12 @@ bool same_path(const std::filesystem::path &left, const std::filesystem::path &r
 
 std::filesystem::path stable_path_root(const std::filesystem::path &path) {
     const auto &text = path.native();
+    if (const auto unc = platform::windows_detail::direct_unc(text)) {
+        const auto share = platform::windows_detail::unc_share(*unc);
+        return platform::windows_detail::unc_prefix(text, LR"(\\?\UNC\)")
+                   ? std::filesystem::path(LR"(\\?\UNC\)" + share.substr(2))
+                   : std::filesystem::path(share);
+    }
     constexpr std::wstring_view extendedUncPrefix = LR"(\\?\UNC\)";
     if (text.starts_with(extendedUncPrefix)) {
         const auto serverEnd = text.find(L'\\', extendedUncPrefix.size());

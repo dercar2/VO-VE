@@ -5,6 +5,7 @@
 #include "file_time.hpp"
 #include "file_identity.hpp"
 #include "filesystem_error.hpp"
+#include "smb_path.hpp"
 #include "vove/platform/read_only_source.hpp"
 
 #include <bit>
@@ -317,13 +318,35 @@ DirectoryRevisionResult query_directory_revision(const std::filesystem::path &pa
 }
 
 std::string storage_identity(const NativeFileObject object) noexcept {
-    static_cast<void>(object);
-    return {};
+    const auto handle = as_handle(object);
+    if (!windows_detail::verified_smb_handle(handle)) return {};
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(handle, &info) ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return {};
+    try {
+        constexpr DWORD flags = FILE_NAME_NORMALIZED | VOLUME_NAME_DOS;
+        const auto size = GetFinalPathNameByHandleW(handle, nullptr, 0, flags);
+        if (!size || size > 32768) return {};
+        std::wstring name(size, L'\0');
+        const auto written = GetFinalPathNameByHandleW(handle, name.data(), size, flags);
+        if (!written || written >= size) return {};
+        name.resize(written);
+        const auto unc = windows_detail::canonical_smb_unc(name);
+        return unc ? windows_detail::smb_storage_key(*unc, info.dwVolumeSerialNumber) : std::string{};
+    } catch (...) {
+        return {};
+    }
 }
 
 std::string storage_identity(const std::filesystem::path &path) noexcept {
-    static_cast<void>(path);
-    return {};
+    const auto handle = CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES,
+                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+                                    nullptr);
+    if (handle == INVALID_HANDLE_VALUE) return {};
+    auto key = storage_identity(std::bit_cast<NativeFileObject>(handle));
+    CloseHandle(handle);
+    return key;
 }
 
 } // namespace vove::platform
