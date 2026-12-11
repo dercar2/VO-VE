@@ -1,7 +1,7 @@
 # Building VO-VE
 
-Generated from clean tracked WORK at commit 97d4f21477694785f7599bd05b1e24658607b5f5.
-Build label: SMB-TRASH-20261209
+Generated from clean tracked WORK at commit 03bc5640dcc94496e7784e7a436d551c1df6ce9d.
+Build label: SMB-COPY-20261211
 In the public tag archive, this snapshot is the Source/ directory beside Site/.
 See PUBLIC-DISTRIBUTION.md (added during release assembly) for pinned supplement URLs
 and SHA-256 digests. LICENSE, THIRD_PARTY_NOTES.md and dependency notices accompany the source.

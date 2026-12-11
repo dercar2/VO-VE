@@ -73,6 +73,38 @@ inline constexpr std::wstring_view kTransferOwnershipMarkerFilenameWide = L".vov
     return filename.starts_with(kTrashItemFilenamePrefix);
 }
 
+// Only concrete storage directory names, not probes, transfer journals or unknown reserved names.
+[[nodiscard]] inline bool is_trash_storage_name(std::u8string_view name) noexcept {
+    if (!is_trash_filename(name)) return false;
+    name.remove_prefix(kTrashFilenamePrefix.size());
+    const auto starts = [name](std::u8string_view prefix) {
+#ifdef _WIN32
+        return ascii_istarts_with(name, prefix);
+#else
+        return name.starts_with(prefix);
+#endif
+    };
+    if (name.size() == 5 && starts(u8"vault")) return true;
+    constexpr std::u8string_view sid_prefix = u8"vault-user-S-1-";
+    if (starts(sid_prefix)) {
+        name.remove_prefix(sid_prefix.size());
+        std::size_t groups = 1, digits = 0;
+        for (const auto c : name) {
+            if (c >= u8'0' && c <= u8'9') {
+                if (++digits > (groups == 1 ? 15U : 10U)) return false;
+            } else if (c == u8'-' && digits && ++groups <= 16) {
+                digits = 0;
+            } else {
+                return false;
+            }
+        }
+        return groups >= 2 && digits != 0;
+    }
+    // Per-operation container: a nonzero uint64 printed in hexadecimal without padding.
+    return !name.empty() && name.size() <= 16 && name.front() != u8'0' &&
+           name.find_first_not_of(u8"0123456789abcdef") == std::u8string_view::npos;
+}
+
 [[nodiscard]] inline bool is_transfer_filename(const std::u8string_view filename) noexcept {
 #ifdef _WIN32
     return ascii_istarts_with(filename, kTransferSourceFilenamePrefix) ||

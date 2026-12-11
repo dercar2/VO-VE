@@ -1189,9 +1189,10 @@ BasicDirectoryTransferResult failure(BasicDirectoryTransferStatus status, std::s
     return result;
 }
 
+enum class CapturePurpose { exact, copy_source, move_source, atomic_destination, owned_cleanup };
+
 TreeCapture capture_tree_impl(const std::filesystem::path &source, const bool source_cifs,
-                              const bool allow_ownership_marker = false,
-                              const bool allow_internal_names = false) {
+                              const CapturePurpose purpose) {
     TreeCapture capture;
     std::error_code error;
     const auto root_status = std::filesystem::symlink_status(source, error);
@@ -1226,15 +1227,37 @@ TreeCapture capture_tree_impl(const std::filesystem::path &source, const bool so
         capture.detail_utf8 = "source directory could not be enumerated";
         return capture;
     }
+    std::size_t visited{};
     while (iterator != end) {
-        if (capture.entries.size() >= kBasicDirectoryTransferMaximumEntries) {
+        if (++visited > kBasicDirectoryTransferMaximumEntries) {
             capture.status = BasicDirectoryTransferStatus::unsupported;
             capture.detail_utf8 = "source tree contains too many entries";
             return capture;
         }
         const auto relative = iterator->path().lexically_relative(source).lexically_normal();
-        if (allow_ownership_marker &&
-            relative == std::filesystem::path(core::kTransferOwnershipMarkerFilename)) {
+        const bool reserved = purpose != CapturePurpose::owned_cleanup && contains_internal_name(relative);
+        bool skip_entry = purpose == CapturePurpose::atomic_destination &&
+                          relative == std::filesystem::path(core::kTransferOwnershipMarkerFilename);
+        if (reserved && (purpose == CapturePurpose::copy_source || purpose == CapturePurpose::move_source) &&
+            core::is_trash_storage_name(iterator->path().filename().u8string())) {
+            const auto type = iterator->symlink_status(error);
+            if (!error && ordinary_directory(iterator->path(), type, error)) {
+                if (purpose == CapturePurpose::move_source) {
+                    capture.status = BasicDirectoryTransferStatus::unsupported;
+                    capture.detail_utf8 = kSourceContainsTrashDetail;
+                    return capture;
+                }
+                iterator.disable_recursion_pending();
+                skip_entry = true;
+            } else if (error) {
+                capture.status = map_transfer_error(error, source_cifs);
+                capture.error = error;
+                capture.platform_code = error.value();
+                capture.detail_utf8 = "source entry metadata could not be read";
+                return capture;
+            }
+        }
+        if (skip_entry) {
             iterator.increment(error);
             if (error) {
                 capture.status = map_transfer_error(error, source_cifs);
@@ -1247,8 +1270,7 @@ TreeCapture capture_tree_impl(const std::filesystem::path &source, const bool so
         }
         const auto depth = path_depth(relative);
         if (!canonical_relative_path(relative) || depth == 0U ||
-            depth > kBasicDirectoryTransferMaximumDepth ||
-            (!allow_internal_names && contains_internal_name(relative))) {
+            depth > kBasicDirectoryTransferMaximumDepth || reserved) {
             capture.status = BasicDirectoryTransferStatus::unsupported;
             capture.detail_utf8 = "source tree contains an unsupported path";
             return capture;
@@ -1359,10 +1381,11 @@ TreeCapture capture_tree_impl(const std::filesystem::path &source, const bool so
     return capture;
 }
 
-TreeCapture capture_tree(const std::filesystem::path &source) {
+TreeCapture capture_tree(const std::filesystem::path &source,
+                         const CapturePurpose purpose = CapturePurpose::exact) {
     const auto source_cifs = path_is_cifs(source);
     try {
-        return capture_tree_impl(source, source_cifs);
+        return capture_tree_impl(source, source_cifs, purpose);
     } catch (const std::bad_alloc &) {
         TreeCapture capture;
         capture.status = BasicDirectoryTransferStatus::unsupported;
@@ -1380,46 +1403,9 @@ TreeCapture capture_tree(const std::filesystem::path &source) {
     }
 }
 
-TreeCapture capture_tree_with_ownership_marker(const std::filesystem::path &source) {
-    const auto source_cifs = path_is_cifs(source);
-    try {
-        return capture_tree_impl(source, source_cifs, true);
-    } catch (const std::bad_alloc &) {
-        TreeCapture capture;
-        capture.status = BasicDirectoryTransferStatus::unsupported;
-        return capture;
-    } catch (const std::length_error &) {
-        TreeCapture capture;
-        capture.status = BasicDirectoryTransferStatus::unsupported;
-        return capture;
-    } catch (const std::filesystem::filesystem_error &exception) {
-        TreeCapture capture;
-        capture.status = map_transfer_error(exception.code(), source_cifs);
-        capture.error = exception.code();
-        capture.platform_code = exception.code().value();
-        return capture;
-    }
-}
-
-TreeCapture capture_owned_staging_tree(const std::filesystem::path &source) {
-    const auto source_cifs = path_is_cifs(source);
-    try {
-        return capture_tree_impl(source, source_cifs, false, true);
-    } catch (const std::bad_alloc &) {
-        TreeCapture capture;
-        capture.status = BasicDirectoryTransferStatus::unsupported;
-        return capture;
-    } catch (const std::length_error &) {
-        TreeCapture capture;
-        capture.status = BasicDirectoryTransferStatus::unsupported;
-        return capture;
-    } catch (const std::filesystem::filesystem_error &exception) {
-        TreeCapture capture;
-        capture.status = map_transfer_error(exception.code(), source_cifs);
-        capture.error = exception.code();
-        capture.platform_code = exception.code().value();
-        return capture;
-    }
+TreeCapture capture_transfer_source(const std::filesystem::path &source, FileTransferKind kind) {
+    return capture_tree(source, kind == FileTransferKind::copy ? CapturePurpose::copy_source
+                                                               : CapturePurpose::move_source);
 }
 
 bool same_tree_capture(const TreeCapture &expected, const TreeCapture &actual) {
@@ -2015,7 +2001,7 @@ BasicDirectoryTransferResult quarantine_owned_tree(const std::filesystem::path &
         return failure(renamed.status, "owned cleanup root could not be quarantined", renamed.error,
                        renamed.platform_code);
     }
-    quarantined_capture = capture_owned_staging_tree(quarantine);
+    quarantined_capture = capture_tree(quarantine, CapturePurpose::owned_cleanup);
     if (!same_tree_physical_identity(expected, quarantined_capture, path_is_cifs(quarantine))) {
         return failure(quarantined_capture.ok() ? BasicDirectoryTransferStatus::staging_changed
                                                 : quarantined_capture.status,
@@ -2043,7 +2029,7 @@ BasicDirectoryTransferResult remove_captured_owned_tree(const std::filesystem::p
                                  : "cleanup root could not be anchored before removal",
                        error, error.value());
     }
-    const auto current = capture_owned_staging_tree(root);
+    const auto current = capture_tree(root, CapturePurpose::owned_cleanup);
     if (!same_tree_capture(expected, current)) {
         return failure(
             current.ok() ? BasicDirectoryTransferStatus::staging_changed : current.status,
@@ -3906,7 +3892,7 @@ continue_move_source_cleanup(const BasicDirectoryTransferManifest &manifest,
                 manifest, namespace_capability.detail_utf8, namespace_capability.error,
                 namespace_capability.platform_code, namespace_capability.status);
         }
-        auto source_capture = capture_tree(manifest.source);
+        auto source_capture = capture_transfer_source(manifest.source, manifest.kind);
         if (!same_owned_content_ignoring_directory_metadata(manifest, source_capture)) {
             return move_recovery_required(
                 manifest,
@@ -4077,7 +4063,7 @@ audit_published_tree_against_source(const BasicDirectoryTransferManifest &manife
 #ifdef VOVE_BASIC_DIRECTORY_TRANSFER_TEST_HOOKS
     pause_network_phase_when_requested("reconciliation-audit");
 #endif
-    const auto source_capture = capture_tree(manifest.source);
+    const auto source_capture = capture_transfer_source(manifest.source, manifest.kind);
     if (!same_owned_content_ignoring_directory_metadata(manifest, source_capture)) {
         return failure(source_capture.ok() ? BasicDirectoryTransferStatus::source_changed
                                            : source_capture.status,
@@ -4193,7 +4179,7 @@ BasicDirectoryTransferResult
 audit_staging_for_restart(const BasicDirectoryTransferManifest &manifest) {
     const auto source_cifs = path_is_cifs(manifest.source);
     const auto destination_cifs = path_is_cifs(manifest.staging_destination);
-    auto source_capture = capture_tree(manifest.source);
+    auto source_capture = capture_transfer_source(manifest.source, manifest.kind);
     if (!same_owned_content_ignoring_directory_metadata(manifest, source_capture)) {
         return failure(source_capture.ok() ? BasicDirectoryTransferStatus::source_changed
                                            : source_capture.status,
@@ -4347,7 +4333,7 @@ audit_staging_for_restart(const BasicDirectoryTransferManifest &manifest) {
                            "restart staging contains both temporary and published leaf content");
         }
     }
-    source_capture = capture_tree(manifest.source);
+    source_capture = capture_transfer_source(manifest.source, manifest.kind);
     if (!same_owned_content_ignoring_directory_metadata(manifest, source_capture)) {
         return failure(source_capture.ok() ? BasicDirectoryTransferStatus::source_changed
                                            : source_capture.status,
@@ -4924,6 +4910,11 @@ plan_basic_directory_transfer_impl(const BasicDirectoryTransferRequest &request,
         return result;
     }
     const auto destination_cifs = path_is_cifs(destination.parent_path());
+    if (contains_internal_name(source) || contains_internal_name(destination)) {
+        result.status = BasicDirectoryTransferStatus::invalid_request;
+        result.detail_utf8 = "reserved source or destination path";
+        return result;
+    }
     const auto source_status = std::filesystem::symlink_status(source, error);
     if (error || !ordinary_directory(source, source_status, error)) {
         result.status = error ? map_transfer_error(error, source_cifs)
@@ -4967,7 +4958,7 @@ plan_basic_directory_transfer_impl(const BasicDirectoryTransferRequest &request,
         request.operation_id == 0U ? operation_id_from_token(token) : request.operation_id;
     TreeCapture captured;
     try {
-        captured = capture_tree(source);
+        captured = capture_transfer_source(source, kind);
     } catch (const std::bad_alloc &) {
         result.status = BasicDirectoryTransferStatus::unsupported;
         result.detail_utf8 = "source tree exceeds the available planning memory";
@@ -5187,7 +5178,7 @@ BasicDirectoryTransferResult execute_basic_directory_copy_impl(
                 capability.manifest_path = result.manifest_path;
                 return capability;
             }
-            const auto source_capture = capture_tree(manifest.source);
+            const auto source_capture = capture_transfer_source(manifest.source, manifest.kind);
             if (!same_owned_content_ignoring_directory_metadata(manifest, source_capture)) {
                 result.status = source_capture.ok() ? BasicDirectoryTransferStatus::source_changed
                                                     : source_capture.status;
@@ -5292,7 +5283,7 @@ BasicDirectoryTransferResult execute_basic_directory_copy_impl(
                     return blocked;
                 }
                 const auto published_capture =
-                    capture_tree_with_ownership_marker(manifest.destination);
+                    capture_tree(manifest.destination, CapturePurpose::atomic_destination);
                 std::string published_shape_detail;
                 if (!same_atomically_renamed_shape(manifest, published_capture,
                                                    published_shape_detail)) {
@@ -5653,7 +5644,7 @@ BasicDirectoryTransferResult execute_basic_directory_copy_impl(
             return final_staging_audit;
         }
     } else {
-        auto source_capture = capture_tree(manifest.source);
+        auto source_capture = capture_transfer_source(manifest.source, manifest.kind);
         // SMB can settle metadata for each parent directory after its children were created. Keep
         // every directory's physical identity and all regular-file metadata strict, while not
         // mistaking those harmless directory timestamp updates for changed source content.
@@ -6088,7 +6079,7 @@ BasicDirectoryTransferResult remove_audited_retired_staging(
     const BasicDirectoryTransferManifest &manifest, const std::filesystem::path &manifest_path,
     const TreeCapture &source_capture, const std::filesystem::path &retirement,
     const std::filesystem::path &quarantine_path) {
-    const auto retirement_capture = capture_owned_staging_tree(retirement);
+    const auto retirement_capture = capture_tree(retirement, CapturePurpose::owned_cleanup);
     if (!retirement_capture.ok()) {
         auto result = failure(retirement_capture.status,
                               "retired unfinished data could not be captured before removal",
@@ -6103,7 +6094,7 @@ BasicDirectoryTransferResult remove_audited_retired_staging(
     pause_after_source_cleanup_validation_when_requested();
     pause_after_staging_retirement_when_requested();
 #endif
-    const auto current_source_capture = capture_tree(manifest.source);
+    const auto current_source_capture = capture_transfer_source(manifest.source, manifest.kind);
     if (!same_tree_capture(source_capture, current_source_capture)) {
         auto result =
             failure(current_source_capture.ok() ? BasicDirectoryTransferStatus::source_changed
@@ -6118,7 +6109,7 @@ BasicDirectoryTransferResult remove_audited_retired_staging(
         result.manifest_path = manifest_path;
         return result;
     }
-    const auto current_retirement_capture = capture_owned_staging_tree(retirement);
+    const auto current_retirement_capture = capture_tree(retirement, CapturePurpose::owned_cleanup);
     if (!same_tree_capture(retirement_capture, current_retirement_capture)) {
         auto result = failure(
             current_retirement_capture.ok() ? BasicDirectoryTransferStatus::staging_changed
@@ -6148,7 +6139,7 @@ BasicDirectoryTransferResult remove_audited_retired_staging(
             return quarantined;
         }
     }
-    const auto final_source_capture = capture_tree(manifest.source);
+    const auto final_source_capture = capture_transfer_source(manifest.source, manifest.kind);
     if (!same_tree_capture(current_source_capture, final_source_capture)) {
         auto result =
             failure(final_source_capture.ok() ? BasicDirectoryTransferStatus::source_changed
@@ -6420,7 +6411,7 @@ resume_basic_directory_copy_impl(const std::filesystem::path &manifest_path,
                 }
             }
             auto captured = marker_present
-                                ? capture_tree_with_ownership_marker(manifest.destination)
+                                ? capture_tree(manifest.destination, CapturePurpose::atomic_destination)
                                 : capture_tree(manifest.destination);
             std::string shape_detail;
             const auto captured_identity =
@@ -6680,7 +6671,7 @@ resume_basic_directory_copy_impl(const std::filesystem::path &manifest_path,
                                         progress);
         }
     }
-    const auto source_capture = capture_tree(manifest.source);
+    const auto source_capture = capture_transfer_source(manifest.source, manifest.kind);
     if (!same_owned_content_ignoring_directory_metadata(manifest, source_capture)) {
         auto result = failure(source_capture.ok() ? BasicDirectoryTransferStatus::source_changed
                                                   : source_capture.status,
@@ -6895,7 +6886,7 @@ BasicDirectoryTransferResult discard_basic_directory_transfer_impl(
             return marker;
         }
     }
-    const auto source_capture = capture_tree(manifest.source);
+    const auto source_capture = capture_transfer_source(manifest.source, manifest.kind);
     if (!same_owned_tree_ignoring_root_metadata(manifest, source_capture)) {
         auto result =
             failure(source_capture.ok() ? BasicDirectoryTransferStatus::source_changed

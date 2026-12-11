@@ -876,8 +876,12 @@ The file does not contain a recognized embedded thumbnail</source>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="801"/>
-        <source>This network resource does not support safe folder transfer</source>
-        <translation>此网络资源不支持安全文件夹传输</translation>
+        <source>Cannot safely transfer this folder or one of its contents</source>
+        <translation>无法安全传输此文件夹或其中的某个项目</translation>
+    </message>
+    <message>
+        <source>This folder contains VO-VE Trash. Use Copy to leave Trash in its original location.</source>
+        <translation>此文件夹内有 VO-VE 回收站。请使用复制，将回收站保留在原处。</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="804"/>

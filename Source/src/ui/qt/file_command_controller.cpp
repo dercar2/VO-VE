@@ -164,9 +164,15 @@ bool ambiguous_rename_status(const fileops::OperationStatus status) {
            status == Status::unknown_outcome || status == Status::io_error;
 }
 
+QString source_contains_trash_text() {
+    return QCoreApplication::translate("MainWindow",
+        "This folder contains VO-VE Trash. Use Copy to leave Trash in its original location.");
+}
+
 QString trash_operation_error_text(const fileops::OperationStatus status,
                                   const std::string_view detail) {
     using Status = fileops::OperationStatus;
+    if (detail == fileops::kSourceContainsTrashDetail) return source_contains_trash_text();
     const auto text = [](const char *source) {
         return QCoreApplication::translate("TrashRecoveryDialog", source);
     };
@@ -238,9 +244,10 @@ std::uint64_t next_directory_transfer_request_id() noexcept {
     return value;
 }
 
-QString directory_transfer_error_text(const fileops::BasicDirectoryTransferStatus status) {
+QString directory_transfer_error_text(const fileops::BasicDirectoryTransferResult &result) {
     using Status = fileops::BasicDirectoryTransferStatus;
-    switch (status) {
+    if (result.detail_utf8 == fileops::kSourceContainsTrashDetail) return source_contains_trash_text();
+    switch (result.status) {
     case Status::success:
         return {};
     case Status::move_pending_publication:
@@ -281,7 +288,7 @@ QString directory_transfer_error_text(const fileops::BasicDirectoryTransferStatu
                                            "The network folder did not respond in time");
     case Status::unsupported:
         return QCoreApplication::translate(
-            "MainWindow", "This network resource does not support safe folder transfer");
+            "MainWindow", "Cannot safely transfer this folder or one of its contents");
     case Status::io_error:
         return QCoreApplication::translate("MainWindow", "Failed to transfer the folder");
     }

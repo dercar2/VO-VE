@@ -1,7 +1,7 @@
-# VO-VE 1.0.11 Distribution
+# VO-VE 1.0.12 Distribution
 
-Application source commit: 97d4f21477694785f7599bd05b1e24658607b5f5.
-Build label: SMB-TRASH-20261209.
+Application source commit: 03bc5640dcc94496e7784e7a436d551c1df6ce9d.
+Build label: SMB-COPY-20261211.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

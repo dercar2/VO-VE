@@ -16,6 +16,7 @@
 namespace vove::fileops {
 
 inline constexpr std::uint32_t kBasicDirectoryTransferManifestVersion = 2U;
+inline constexpr char kSourceContainsTrashDetail[] = "source folder contains VO-VE Trash storage";
 inline constexpr std::size_t kBasicDirectoryTransferMaximumEntries = 100'000U;
 inline constexpr std::uint16_t kBasicDirectoryTransferMaximumDepth = 128U;
 inline constexpr std::size_t kBasicDirectoryTransferDigestBytes = 32U;

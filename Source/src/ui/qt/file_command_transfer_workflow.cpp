@@ -81,6 +81,8 @@ bool FileCommandController::Impl::start_object_transfer(const QList<core::Direct
             window->set_transfer_in_flight(false);
             window->notify_file_in_use(result.operation_status);
             static_cast<void>(window->refresh_current_operation_journal_state());
+            const auto detail = result.detail == QLatin1StringView(fileops::kSourceContainsTrashDetail)
+                              ? source_contains_trash_text() : result.detail;
             if (result.archived) {
                 window->operationStatus_ = QCoreApplication::translate("TrashRecoveryDialog",
                     "Operation stopped. Files were left as they are; the previous result is unknown. Record: %1")
@@ -90,11 +92,11 @@ bool FileCommandController::Impl::start_object_transfer(const QList<core::Direct
             } else if (result.recovery) {
                 window->operationStatus_ = QCoreApplication::translate("TrashRecoveryDialog",
                     "Transfer paused: %1. Press F5 to choose an action.")
-                    .arg(result.detail);
+                    .arg(detail);
             } else if (result.cancelled) {
                 window->operationStatus_ = QCoreApplication::translate("MainWindow", "Transfer cancelled. Objects transferred: %1").arg(result.completed);
             } else {
-                window->operationStatus_ = QCoreApplication::translate("MainWindow", "Cannot transfer the selected objects: %1").arg(result.detail);
+                window->operationStatus_ = QCoreApplication::translate("MainWindow", "Cannot transfer the selected objects: %1").arg(detail);
             }
             window->set_property("objectTransferDetail", result.detail);
             if (stopping || result.archived) {
@@ -804,7 +806,7 @@ void FileCommandController::Impl::handle_directory_transfer_result(
                       "MainWindow",
                       "Cannot delete safely: hidden data may be the only complete copy")
                 : QCoreApplication::translate("MainWindow", "Incomplete data was not deleted: %1")
-                      .arg(directory_transfer_error_text(result.status));
+                      .arg(directory_transfer_error_text(result));
         operationStatus_ +=
             choice_persisted ? QCoreApplication::translate(
                                    "MainWindow", ". Press F5 to choose an action")
@@ -856,7 +858,7 @@ void FileCommandController::Impl::handle_directory_transfer_result(
             operationStatus_ = QCoreApplication::translate(
                 "MainWindow", "Folder transferred. Press F5 to finish internal cleanup");
         } else {
-            operationStatus_ = directory_transfer_error_text(result.status);
+            operationStatus_ = directory_transfer_error_text(result);
             const auto retryable =
                 result.status == fileops::BasicDirectoryTransferStatus::disconnected ||
                 result.status == fileops::BasicDirectoryTransferStatus::timed_out ||
@@ -891,7 +893,7 @@ void FileCommandController::Impl::handle_directory_transfer_result(
     set_transfer_in_flight(false);
     pendingDirectoryTransferBatch_.reset();
     clear_directory_transfer_recovery_state();
-    operationStatus_ = directory_transfer_error_text(result.status);
+    operationStatus_ = directory_transfer_error_text(result);
     refresh_directory_sources();
     poll_catalog();
     publish_status();
