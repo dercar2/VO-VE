@@ -1,21 +1,31 @@
-# DXF Embedded Preview
+# DXF Preview
 
 ## Decision
 
-VO-VE supports ASCII DXF only when the document contains a saved `THUMBNAILIMAGE` section. It
-does not interpret CAD geometry and does not claim complete rendering of blocks, text, dimensions,
-line styles or viewports. A valid DXF without a saved thumbnail returns the normal
-`embedded preview unavailable` result.
+Use a saved `THUMBNAILIMAGE` first. In its absence, render supported planar ASCII DXF
+model-space outlines in the existing isolated document worker. A bounded reader collects
+geometry during the same sequential scan; no reopen, external references, CAD runtime,
+new dependency, UI-thread parsing or separate disk cache. Only rasterize after clean EOF.
+Both paths use the existing source validation, QOI output and cache (`document.dxf`, v2).
+The drawing is an sRGB preview for identification, not a plot or a manufacturing input.
 
-This boundary keeps DXF support inside the lightweight viewer contract: no CAD engine, runtime DLL,
-external process or new package dependency is added. The existing embedded-document worker receives
-an already-opened read-only source, extracts the saved image and sends it through the common raster,
-ICC, QOI and persistent-cache path.
+## Geometry
+
+- LINE, ARC, CIRCLE, ELLIPSE, thin 2D POLYLINE/LWPOLYLINE with bulges, cubic polynomial
+  SPLINEs with repeated knots, and simple in-document BLOCK/INSERT transforms.
+- Respect hidden/frozen layers and paper-space exclusion. Adapt colours to white; line
+  weights and dash styles are not reproduced. Fit cubic control bounds with Y inverted.
+- Unsupported visible objects (including text, hatches, external references and wide
+  polylines) prevent a partial render. Do not promise arbitrary 3D, fonts or layouts.
+- Bound geometry to 1,000,000 groups, 65,536 records, 131,072 points, 4,096 layers and
+  4,096 blocks. Limit nesting to 12, expansion work to 131,072 units, output to 65,536
+  curves, 2,048 px and a 16-million-sample raster budget. Failure discards the drawing
+  but does not stop scanning for a later saved image within the existing input limits.
 
 ## Format contour
 
 - ASCII code/value pairs only. Binary DXF is reported as unsupported.
-- A real `SECTION` / `THUMBNAILIMAGE` structure is required; the `.dxf` suffix only selects the
+- For saved images a real `SECTION` / `THUMBNAILIMAGE` structure is required; the `.dxf` suffix only selects the
   candidate handler.
 - Group `90` supplies the exact image byte count. One or more group `310` records supply hexadecimal
   image chunks. Odd, non-hex, missing or mismatched data fails closed.
@@ -36,10 +46,12 @@ unrelated text, binary DXF and conservative V5 rejection. The valid fixture is e
 extraction, raster decoding, QOI encoding, helper routing, isolated worker and persistent-cache
 reopen/scale reuse on Windows and Linux.
 
-The approved Synology corpus contained no `.dxf` sample during the bounded read-only search on
-2026-08-29. Therefore real-writer compatibility remains an explicit corpus gap before a public
-support claim. Synthetic fixtures prove the documented container contract, not every AutoCAD writer
-variant.
+Geometry tests cover curves, repeated knots, layer visibility, transform order, cyclic
+blocks, missing vertices, widths, unsupported objects and thumbnail priority. The worker
+test fetches 512/160/512 from reopened caches with a single render. Optional
+`VOVE_TEST_DXF_NETWORK_DIR` creates and removes a unique synthetic file in an approved
+test folder. `VOVE_TEST_DXF_PATH` and `VOVE_TEST_DXF_REFERENCE_PNG` are read-only local
+comparison inputs; never publish customer assets.
 
 Official references:
 

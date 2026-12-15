@@ -1,7 +1,7 @@
 # Building VO-VE
 
-Generated from clean tracked WORK at commit 079fd062fe16848326f36b548d119f208681a0b5.
-Build label: NESTED-20261216
+Generated from clean tracked WORK at commit 8c48e56a269e4c3d5d9fda4845c2ffaae428d448.
+Build label: DXF-20261216
 In the public tag archive, this snapshot is the Source/ directory beside Site/.
 See PUBLIC-DISTRIBUTION.md (added during release assembly) for pinned supplement URLs
 and SHA-256 digests. LICENSE, THIRD_PARTY_NOTES.md and dependency notices accompany the source.

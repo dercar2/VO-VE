@@ -1,4 +1,5 @@
 #include "vove/handlers/dxf/embedded_preview.hpp"
+#include "drawing.hpp"
 
 #include <algorithm>
 #include <array>
@@ -232,8 +233,7 @@ class LineReader final {
 
 } // namespace
 
-DxfPreviewResult extract_dxf_embedded_preview(const raster::NativeSource &source,
-                                              const DxfPreviewLimits &limits) {
+DxfPreviewResult read_preview(const raster::NativeSource &source, const DxfPreviewLimits &limits) {
     if (limits.maximum_scan_bytes == 0 || limits.maximum_scan_bytes > kMaximumDxfScanBytes ||
         limits.maximum_preview_bytes < 12U ||
         limits.maximum_preview_bytes > kMaximumDxfPreviewBytes || limits.maximum_line_bytes == 0 ||
@@ -255,6 +255,9 @@ DxfPreviewResult extract_dxf_embedded_preview(const raster::NativeSource &source
     }
 
     LineReader reader(source, limits);
+    // THUMBNAILIMAGE can follow the entities. Collect bounded paths during this same
+    // scan, but only rasterize them after a clean EOF without a saved thumbnail.
+    DrawingReader drawing;
     std::string code_line;
     std::string value_line;
     bool expecting_section_name{};
@@ -301,6 +304,7 @@ DxfPreviewResult extract_dxf_embedded_preview(const raster::NativeSource &source
                 return failure(DxfPreviewStatus::malformed, "DXF SECTION has no name");
             }
             thumbnail_section = value == "THUMBNAILIMAGE";
+            drawing.section(value);
             saw_dxf_section = saw_dxf_section || value == "HEADER" || value == "CLASSES" ||
                               value == "TABLES" || value == "BLOCKS" || value == "ENTITIES" ||
                               value == "OBJECTS" || thumbnail_section;
@@ -324,6 +328,7 @@ DxfPreviewResult extract_dxf_embedded_preview(const raster::NativeSource &source
             }
             inside_section = false;
             if (!thumbnail_section) {
+                drawing.end_section();
                 continue;
             }
             if (!saw_count || preview.size() != expected_bytes) {
@@ -348,6 +353,7 @@ DxfPreviewResult extract_dxf_embedded_preview(const raster::NativeSource &source
             break;
         }
         if (!thumbnail_section) {
+            if (inside_section) drawing.group(code, value);
             continue;
         }
         if (code == 90) {
@@ -375,8 +381,8 @@ DxfPreviewResult extract_dxf_embedded_preview(const raster::NativeSource &source
     if (inside_section || thumbnail_section || expecting_section_name) {
         return failure(DxfPreviewStatus::malformed, "DXF section is truncated");
     }
-    return failure(saw_eof ? DxfPreviewStatus::no_preview : DxfPreviewStatus::malformed,
-                   saw_eof ? "DXF has no saved thumbnail" : "DXF end marker is missing");
+    if (!saw_eof) return failure(DxfPreviewStatus::malformed, "DXF end marker is missing");
+    return drawing.render(limits.edge);
 }
 
 } // namespace vove::handlers::dxf

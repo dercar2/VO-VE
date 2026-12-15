@@ -29,6 +29,7 @@ struct DxfPreviewLimits {
     std::uint64_t maximum_preview_bytes{kMaximumDxfPreviewBytes};
     std::size_t maximum_line_bytes{kMaximumDxfLineBytes};
     std::uint64_t maximum_pairs{kMaximumDxfPairs};
+    std::uint32_t edge{512};
 };
 
 struct DxfEmbeddedCandidate {
@@ -37,17 +38,25 @@ struct DxfEmbeddedCandidate {
     std::vector<std::byte> encoded_image;
 };
 
+struct DxfDrawing {
+    std::vector<std::byte> rgba8;
+    std::uint32_t width{};
+    std::uint32_t height{};
+};
+
 struct DxfPreviewResult {
     DxfPreviewStatus status{DxfPreviewStatus::malformed};
     DxfEmbeddedCandidate candidate;
     std::string diagnostic;
+    DxfDrawing drawing{};
 
     [[nodiscard]] bool ok() const noexcept {
-        return status == DxfPreviewStatus::success && !candidate.encoded_image.empty();
+        return status == DxfPreviewStatus::success &&
+               (!candidate.encoded_image.empty() || !drawing.rgba8.empty());
     }
 };
 
-[[nodiscard]] DxfPreviewResult extract_dxf_embedded_preview(const raster::NativeSource &source,
-                                                            const DxfPreviewLimits &limits = {});
+[[nodiscard]] DxfPreviewResult read_preview(const raster::NativeSource &source,
+                                            const DxfPreviewLimits &limits = {});
 
 } // namespace vove::handlers::dxf

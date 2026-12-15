@@ -584,7 +584,7 @@ uses_fallback_profile(const HandlerKind handler,
     case HandlerKind::xcf:
         return kXcfThumbnailHandlerId;
     case HandlerKind::dxf:
-        return kDxfEmbeddedPreviewHandlerId;
+        return kDxfPreviewHandlerId;
     }
     return kRasterThumbnailHandlerId;
 }
@@ -618,7 +618,7 @@ uses_fallback_profile(const HandlerKind handler,
     case HandlerKind::xcf:
         return kXcfThumbnailHandlerVersion;
     case HandlerKind::dxf:
-        return kDxfEmbeddedPreviewHandlerVersion;
+        return kDxfPreviewHandlerVersion;
     }
     return kRasterThumbnailHandlerVersion;
 }

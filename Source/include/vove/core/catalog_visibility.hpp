@@ -17,7 +17,7 @@ namespace vove::core {
                                                 "tif", "tiff", "heic", "heif", "avif", "jxl"};
     static constexpr std::string_view design[]{
         "pdf", "ai", "eps", "ps", "cdr", "psd", "psb", "kra", "ora", "xcf", "idml", "indd",
-        "indt", "afdesign", "afphoto", "afpub", "af", "aftemplate", "svg", "svgz", "plt", "hpgl"};
+        "indt", "afdesign", "afphoto", "afpub", "af", "aftemplate", "svg", "svgz", "plt", "hpgl", "dxf"};
     for (auto suffix : raster) if (ascii_iequal(ext, suffix)) return 0;
     for (auto suffix : design) if (ascii_iequal(ext, suffix)) return 1;
     return 2;

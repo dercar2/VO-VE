@@ -463,11 +463,14 @@ WorkerResult execute_cdr_job_native(const NativeJobIo io, const WorkerJob &job) 
     }
     // Keep the existing small worker and raster/ICC path for all saved document previews.
     auto extracted = handlers::cdr::CdrPreviewResult{};
+    std::optional<DecodedCandidate> best;
+    auto provenance = PreviewProvenance::embedded_preview;
     bool archive_fallback{};
     if (job.source_format_hint == SourceFormatHint::idml) {
         extracted = handlers::indesign::extract_idml_embedded_previews(*source_result.source);
     } else if (job.source_format_hint == SourceFormatHint::dxf) {
-        auto saved = handlers::dxf::extract_dxf_embedded_preview(*source_result.source);
+        auto saved = handlers::dxf::read_preview(*source_result.source,
+                                                {.edge = job.limits.canonical_edge});
         if (!saved.ok()) {
             using Status = handlers::dxf::DxfPreviewStatus;
             ResultStatus status = ResultStatus::malformed_source;
@@ -492,12 +495,27 @@ WorkerResult execute_cdr_job_native(const NativeJobIo io, const WorkerJob &job) 
             }
             return failure(job, status, std::move(saved.diagnostic));
         }
-        extracted.status = handlers::cdr::CdrPreviewStatus::success;
-        extracted.candidates.push_back(
-            {.format = saved.candidate.format,
-             .normalized_name = std::move(saved.candidate.normalized_name),
-             .encoded_image = std::move(saved.candidate.encoded_image),
-             .page_one = true});
+        if (!saved.drawing.rgba8.empty()) {
+            auto &image = saved.drawing;
+            best = DecodedCandidate{.rgba8 = std::move(image.rgba8),
+                                    .width = image.width,
+                                    .height = image.height,
+                                    .source_width = image.width,
+                                    .source_height = image.height,
+                                    .stride = static_cast<std::size_t>(image.width) * 4U,
+                                    .color_model = ColorModel::rgb,
+                                    .profile_name = "sRGB",
+                                    .profile_fingerprint = {},
+                                    .page_one = true};
+            provenance = PreviewProvenance::primary_render;
+        } else {
+            extracted.status = handlers::cdr::CdrPreviewStatus::success;
+            extracted.candidates.push_back(
+                {.format = saved.candidate.format,
+                 .normalized_name = std::move(saved.candidate.normalized_name),
+                 .encoded_image = std::move(saved.candidate.encoded_image),
+                 .page_one = true});
+        }
     } else if (job.source_format_hint == SourceFormatHint::layered_archive) {
         auto saved = handlers::archive::extract_archive_preview(*source_result.source);
         if (!saved.ok()) {
@@ -547,13 +565,12 @@ WorkerResult execute_cdr_job_native(const NativeJobIo io, const WorkerJob &job) 
             return handlers::cdr::CdrPreviewResult{};
         }();
     }
-    if (!extracted.ok()) {
+    if (!best && !extracted.ok()) {
         return failure(job, cdr_error_status(extracted.status),
                        extracted.diagnostic.empty() ? "embedded document preview extraction failed"
                                                     : extracted.diagnostic);
     }
 
-    std::optional<DecodedCandidate> best;
     ResultStatus last_status = ResultStatus::malformed_source;
     std::string last_diagnostic = "saved document preview could not be decoded";
     for (const auto &candidate : extracted.candidates) {
@@ -603,7 +620,7 @@ WorkerResult execute_cdr_job_native(const NativeJobIo io, const WorkerJob &job) 
             .width = best->width,
             .height = best->height,
             .color_model = best->color_model,
-            .provenance = PreviewProvenance::embedded_preview,
+            .provenance = provenance,
             .color_profile_utf8 = std::move(best->profile_name),
             .source_profile_fingerprint = std::move(best->profile_fingerprint),
             .page_index = 0,

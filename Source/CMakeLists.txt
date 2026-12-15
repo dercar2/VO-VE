@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(VO_VE VERSION 1.1.0 LANGUAGES C CXX)
+project(VO_VE VERSION 1.1.1 LANGUAGES C CXX)
 
 option(VOVE_BUILD_TESTS "Build headless core tests" ON)
 option(VOVE_BUILD_BENCHMARKS "Build headless benchmarks" ON)
@@ -316,6 +316,8 @@ vove_enable_warnings(vove-cdr-preview)
 
 add_library(vove-dxf-preview STATIC
     src/handlers/dxf/embedded_preview.cpp
+    src/handlers/dxf/drawing.cpp
+    src/handlers/dxf/strokes.cpp
 )
 add_library(vove::dxf_preview ALIAS vove-dxf-preview)
 target_include_directories(vove-dxf-preview PUBLIC

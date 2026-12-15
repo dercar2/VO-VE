@@ -38,8 +38,8 @@ inline constexpr std::string_view kHpglThumbnailHandlerId = "document.hp2xx.hpgl
 inline constexpr std::uint32_t kHpglThumbnailHandlerVersion = 1;
 inline constexpr std::string_view kXcfThumbnailHandlerId = "document.kimageformats.xcf";
 inline constexpr std::uint32_t kXcfThumbnailHandlerVersion = 2;
-inline constexpr std::string_view kDxfEmbeddedPreviewHandlerId = "document.dxf.embedded-preview";
-inline constexpr std::uint32_t kDxfEmbeddedPreviewHandlerVersion = 1;
+inline constexpr std::string_view kDxfPreviewHandlerId = "document.dxf";
+inline constexpr std::uint32_t kDxfPreviewHandlerVersion = 2;
 inline constexpr std::uint32_t kThumbnailRenderPolicyVersion = 1;
 inline constexpr std::uint32_t kThumbnailColorPolicyVersion = 1;
 // Offline locators omit handler identity; retire aliases with legacy raster page counts too.
