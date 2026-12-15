@@ -102,6 +102,7 @@ struct RenderedThumbnail {
 };
 
 struct ThumbnailPipelineResult {
+    cache::CacheDigest cache_key_digest{};
     ThumbnailPipelineStatus status{ThumbnailPipelineStatus::internal_error};
     std::uint32_t width{};
     std::uint32_t height{};

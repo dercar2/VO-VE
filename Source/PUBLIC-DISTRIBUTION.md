@@ -1,7 +1,7 @@
-# VO-VE 1.0.13 Distribution
+# VO-VE 1.1.0 Distribution
 
-Application source commit: cf4acfef6b234454e7a46a7dd26c90a094e444f5.
-Build label: CAPTION-20261215.
+Application source commit: 079fd062fe16848326f36b548d119f208681a0b5.
+Build label: NESTED-20261216.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

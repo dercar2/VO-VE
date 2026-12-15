@@ -1,7 +1,7 @@
 # Building VO-VE
 
-Generated from clean tracked WORK at commit cf4acfef6b234454e7a46a7dd26c90a094e444f5.
-Build label: CAPTION-20261215
+Generated from clean tracked WORK at commit 079fd062fe16848326f36b548d119f208681a0b5.
+Build label: NESTED-20261216
 In the public tag archive, this snapshot is the Source/ directory beside Site/.
 See PUBLIC-DISTRIBUTION.md (added during release assembly) for pinned supplement URLs
 and SHA-256 digests. LICENSE, THIRD_PARTY_NOTES.md and dependency notices accompany the source.

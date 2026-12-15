@@ -32,6 +32,7 @@ std::vector<std::byte> encode_request_payload(const catalog::CatalogRequest &req
     append_integer(payload, request.maximum_directories);
     append_integer(payload, request.maximum_depth);
     append_integer(payload, static_cast<std::int64_t>(request.total_timeout.count()));
+    append_integer(payload, static_cast<std::uint8_t>(request.mosaic_sample));
     return payload;
 }
 
@@ -44,12 +45,13 @@ bool decode_request_payload(const std::span<const std::byte> payload,
     std::string path_utf8;
     std::string exact_entry_path_utf8;
     std::uint8_t recursive{};
+    std::uint8_t mosaic_sample{};
     std::int64_t total_timeout{};
     if (!cursor.read(magic) || !cursor.read(version) || !cursor.read(request.generation) ||
         !cursor.read(maximum_entries) || !cursor.read_string(path_utf8) ||
         !cursor.read_string(exact_entry_path_utf8) || !cursor.read(recursive) ||
         !cursor.read(request.maximum_directories) || !cursor.read(request.maximum_depth) ||
-        !cursor.read(total_timeout)) {
+        !cursor.read(total_timeout) || !cursor.read(mosaic_sample)) {
         error = "catalog request is truncated";
         return false;
     }
@@ -72,8 +74,9 @@ bool decode_request_payload(const std::span<const std::byte> payload,
     request.exact_entry_path = std::filesystem::path(
         std::u8string(exact_first, exact_first + exact_entry_path_utf8.size()));
     request.recursive = recursive != 0;
+    request.mosaic_sample = mosaic_sample != 0;
     request.total_timeout = std::chrono::milliseconds(total_timeout);
-    if (recursive > 1 || !catalog::valid_recursive_request(request) ||
+    if (recursive > 1 || mosaic_sample > 1 || !catalog::valid_recursive_request(request) ||
         (request.recursive && (path_utf8.empty() || path_utf8.find('\0') != std::string::npos ||
                               path_utf8.size() > catalog::kRecursiveCatalogMaximumPathBytes))) {
         error = "catalog recursive request bounds or mode are invalid";

@@ -152,7 +152,15 @@ PreviewController::PreviewController(QObject *parent, QString helper_program_ove
     previewTimer_->setObjectName(QStringLiteral("previewDispatchTimer"));
     previewTimer_->setSingleShot(true);
     previewTimer_->setInterval(40);
-    connect(previewTimer_, &QTimer::timeout, this, &PreviewController::dispatchVisiblePreviews);
+    connect(previewTimer_, &QTimer::timeout, this, [this] { dispatchVisiblePreviews(); });
+    nestedTimer_ = new QTimer(this);
+    nestedTimer_->setSingleShot(true);
+    nestedTimer_->setInterval(400);
+    connect(nestedTimer_, &QTimer::timeout, this, [this] { dispatchVisiblePreviews(true); });
+    folderDetailTimer_ = new QTimer(this);
+    folderDetailTimer_->setSingleShot(true);
+    folderDetailTimer_->setInterval(350);
+    connect(folderDetailTimer_, &QTimer::timeout, this, &PreviewController::refineFolder);
     previewClient_.set_reply_handler(
         [this](PreviewReply reply) { handle_preview_reply(std::move(reply)); });
     folderMosaicController_.set_reply_handler(
@@ -178,6 +186,14 @@ void PreviewController::attachViews(PreviewViews views, PreviewCallbacks callbac
              views.cancel_attempt);
     views_ = views;
     callbacks_ = std::move(callbacks);
+    connect(views_.model, &QAbstractItemModel::dataChanged, this,
+            [this](const QModelIndex &first, const QModelIndex &last, const QList<int> &roles) {
+                if (!selectedCatalogEntryId_ || selectedEntryId_ ||
+                    (!roles.isEmpty() && !roles.contains(DirectoryListModel::ThumbnailRole) &&
+                     !roles.contains(DirectoryListModel::PreviewStatusRole))) return;
+                const auto current = views_.catalog->currentIndex();
+                if (current.row() >= first.row() && current.row() <= last.row()) showFolder(current);
+            });
     windowAvailable_ = views_.window->isVisible() && !views_.window->isMinimized();
     views_.window->installEventFilter(this);
     views_.canvas->installEventFilter(this);
@@ -186,8 +202,11 @@ void PreviewController::attachViews(PreviewViews views, PreviewCallbacks callbac
     connect(
         views_.catalog->selectionModel(), &QItemSelectionModel::currentChanged, this,
         [this](const QModelIndex &current, const QModelIndex &) { selectedEntryChanged(current); });
-    connect(views_.catalog->verticalScrollBar(), &QScrollBar::valueChanged, this,
-            [this] { scheduleIfIdle(); });
+    connect(views_.catalog->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
+        nestedTimer_->stop();
+        folderMosaicController_.cancel_nested();
+        scheduleIfIdle();
+    });
     connect(views_.model, &QAbstractItemModel::rowsInserted, this, [this] { scheduleIfIdle(); });
     connect(views_.model, &QAbstractItemModel::modelReset, this, [this] {
         views_.modified->set_modified_time(std::nullopt);
@@ -344,6 +363,8 @@ void PreviewController::scheduleIfIdle() {
 void PreviewController::suspendDispatch() {
     suspended_ = true;
     previewTimer_->stop();
+    nestedTimer_->stop();
+    folderMosaicController_.cancel_nested();
 }
 
 void PreviewController::refreshSelectedMetadata() {
@@ -399,6 +420,8 @@ void PreviewController::catalogProgress(const catalog::CatalogSessionUpdate &upd
                           (!selectedAnimationKey_.isEmpty() &&
                            selectedAnimationKey_ != animation_source_key(*entry)))) {
             selectedEntryChanged(current);
+        } else if (automatic && entry && entry->kind == core::EntryKind::directory) {
+            showFolder(current);
         }
         if (update.state == catalog::CatalogSessionState::ready) {
             schedule();
@@ -481,6 +504,12 @@ void PreviewController::resume(const int delay_ms) {
 
 void PreviewController::setWindowAvailable(const bool available) {
     windowAvailable_ = available;
+    if (!available) {
+        nestedTimer_->stop();
+        folderMosaicController_.cancel_nested();
+    } else {
+        scheduleIfIdle();
+    }
     gifAnimationClient_.set_suspended(!available);
 }
 
@@ -491,6 +520,8 @@ bool PreviewController::readersIdle() const noexcept {
 
 void PreviewController::stop() {
     previewTimer_->stop();
+    nestedTimer_->stop();
+    folderDetailTimer_->stop();
     folderMosaicController_.clear_pending();
     gifAnimationClient_.stop();
     previewClient_.stop();
@@ -501,6 +532,7 @@ void PreviewController::setThumbnailExtent(const int extent) {
 }
 
 void PreviewController::cancelFolderPreviews() {
+    nestedTimer_->stop();
     folderMosaicController_.clear_pending();
 }
 
@@ -559,9 +591,7 @@ void PreviewController::retranslate() {
     if (entry == nullptr) {
         views_.canvas->setText(QCoreApplication::translate("MainWindow", "Select a file"));
     } else if (entry->kind == core::EntryKind::directory) {
-        views_.canvas->setText(QCoreApplication::translate(
-            "MainWindow", "Folder\n\nA mosaic will appear after thumbnails are connected"));
-        update_preview_support_label(false);
+        showFolder(current);
     } else {
         if (selectedPageIndex_ == 0) {
             update_selected_preview(current);
@@ -619,6 +649,7 @@ void PreviewController::monitor_profile_changed() {
 }
 
 void PreviewController::startGeneration(const bool clear_previews) {
+    nestedTimer_->stop();
     resetSelectedPreview(clear_previews);
     const auto previous_preview = previewGeneration_;
     const auto previous_viewport = viewportGeneration_;
@@ -822,7 +853,7 @@ bool PreviewController::request_preview(const QModelIndex &index, const std::uin
     return false;
 }
 
-void PreviewController::dispatchVisiblePreviews() {
+void PreviewController::dispatchVisiblePreviews(const bool allow_nested) {
     if (suspended_) {
         return;
     }
@@ -905,7 +936,22 @@ void PreviewController::dispatchVisiblePreviews() {
     }
     // Speculative files must not age ahead of the visible folder mosaics in the shared queue.
     if (views_.model->loading() || !folderMosaicController_.idle()) {
+        nestedTimer_->stop();
         return;
+    }
+    // Recheck the live viewport after the quiet interval. No background queue of
+    // descendant requests survives a scroll, selection or catalog replacement.
+    if (windowAvailable_ && !offline_cache_only()) {
+        for (const auto &index : visible_folders) {
+            const auto *entry = views_.model->entry_at(index);
+            if (!entry || !folderMosaicController_.needs_nested(entry->id)) continue;
+            if (allow_nested && pendingPreviewEdges_.isEmpty() && !selectedPreviewRequest_) {
+                folderMosaicController_.start_nested(entry->id, QString::fromUtf8(entry->path_utf8));
+            } else if (!nestedTimer_->isActive()) {
+                nestedTimer_->start();
+            }
+            return;
+        }
     }
     const auto request_background_row =
         [this, edge, &requested](const int row, const preview::ThumbnailPriority priority,
@@ -1016,7 +1062,7 @@ void PreviewController::handle_folder_mosaic(FolderMosaicReply reply) {
         status == preview::helper_protocol::ResponseStatus::source_unavailable ||
         status == preview::helper_protocol::ResponseStatus::success_offline_cached) {
         const auto *entry = views_.model->entry_for_id(reply.folder_id);
-        if (catalogWideProtection() && entry != nullptr && preview_failure_can_disconnect(*entry)) {
+        if (!reply.nested && catalogWideProtection() && entry != nullptr && preview_failure_can_disconnect(*entry)) {
             enterOfflineState();
         }
     } else if (status == preview::helper_protocol::ResponseStatus::authentication_failed) {
@@ -1072,11 +1118,9 @@ void PreviewController::selectedEntryChanged(const QModelIndex &index) {
     if (entry->kind == core::EntryKind::directory) {
         selectedEntryId_ = 0;
         update_page_navigation(0, 0);
-        views_.canvas->setText(QCoreApplication::translate(
-            "MainWindow", "Folder\n\nA mosaic will appear after thumbnails are connected"));
+        showFolder(index);
         views_.format->clear();
         views_.format->hide();
-        update_preview_support_label(false);
         selectedColorSummary_.clear();
         views_.password->hide();
     } else {
@@ -1095,9 +1139,63 @@ void PreviewController::selectedEntryChanged(const QModelIndex &index) {
     notifyStatus();
 }
 
+void PreviewController::setFolderPlaceholder(const QImage &image) {
+    folderPlaceholder_ = image;
+    if (selectedCatalogEntryId_ && !selectedEntryId_) {
+        showFolder(views_.catalog->currentIndex());
+    }
+}
+
+void PreviewController::showFolder(const QModelIndex &index) {
+    const auto *entry = views_.model->entry_at(index);
+    if (!entry || entry->kind != core::EntryKind::directory || entry->id != selectedCatalogEntryId_ ||
+        previewRuntimeState_ == PreviewRuntimeState::blocked) return;
+
+    // Read only what the model accepted for this folder revision, never a raw worker reply.
+    const auto image = index.data(DirectoryListModel::ThumbnailRole).value<QImage>();
+    const auto status = index.data(DirectoryListModel::PreviewStatusRole);
+    using Status = preview::helper_protocol::ResponseStatus;
+    const auto verified = status.isValid() && status.toInt() == static_cast<int>(Status::success_decoded);
+    update_preview_support_label(!image.isNull());
+    if (selectedMosaicKey_ && selectedMosaicKey_ == image.cacheKey() && verified) return;
+    if (selectedMosaicKey_) resetSelectedPreview();
+    if (!image.isNull()) {
+        views_.canvas->set_mosaic(folderMosaicController_.pane_image(image), image.cacheKey());
+        if (verified) {
+            selectedMosaicKey_ = image.cacheKey();
+            folderDetailTimer_->start();
+        }
+    } else if (!status.isValid() || status.toInt() == DirectoryListModel::VerificationPendingStatus) {
+        views_.canvas->clear();
+    } else if (verified || status.toInt() == static_cast<int>(Status::success_cached)) {
+        views_.canvas->set_preview(folderPlaceholder_);
+    } else {
+        views_.canvas->setText(selected_preview_status_text(static_cast<Status>(status.toInt())));
+    }
+}
+
+void PreviewController::refineFolder() {
+    if (!selectedMosaicKey_ || suspended_ || !windowAvailable_ ||
+        previewRuntimeState_ != PreviewRuntimeState::online) return;
+    const auto generation = selectedPreviewGeneration_;
+    const auto key = selectedMosaicKey_;
+    folderMosaicController_.refine_from_cache(key, generation, [this, key, generation](QImage image) {
+        if (generation != selectedPreviewGeneration_ || key != selectedMosaicKey_ || suspended_ ||
+            previewRuntimeState_ != PreviewRuntimeState::online || image.isNull()) return;
+        const auto current = views_.catalog->currentIndex();
+        if (current.data(DirectoryListModel::ThumbnailRole).value<QImage>().cacheKey() == key) {
+            views_.canvas->set_mosaic(image, key);
+        }
+    });
+}
+
 void PreviewController::update_selected_preview(const QModelIndex &index) {
     views_.canvas->setToolTip({});
     const auto *entry = views_.model->entry_at(index);
+    if (entry && entry->kind == core::EntryKind::directory) {
+        showFolder(index);
+        return;
+    }
     if (entry == nullptr || entry->id != selectedEntryId_) {
         return;
     }
@@ -1182,7 +1280,7 @@ void PreviewController::update_selected_color_summary(const QModelIndex &index, 
 }
 
 void PreviewController::update_preview_support_label(const bool preview_ready) {
-    const auto row = views_.model->row_for_id(selectedEntryId_);
+    const auto row = views_.model->row_for_id(selectedCatalogEntryId_);
     const auto embedded =
         selectedPreview_
             ? selectedPreview_->provenance ==
@@ -1249,12 +1347,18 @@ void PreviewController::stopSelectedAnimation() {
 }
 
 void PreviewController::resetSelectedPreview(const bool clear_image) {
+    folderDetailTimer_->stop();
     stopSelectedAnimation();
     selectedPreviewExtended_ = false;
     if (views_.cancel_attempt != nullptr) {
         views_.cancel_attempt->setEnabled(false);
     }
-    previewClient_.cancel_generation(selectedPreviewGeneration_);
+    if (selectedMosaicKey_) {
+        previewClient_.discard_cache_lookups(selectedPreviewGeneration_);
+        selectedMosaicKey_ = 0;
+    } else {
+        previewClient_.cancel_generation(selectedPreviewGeneration_);
+    }
     constexpr auto generation_bit = 1ULL << 62U;
     selectedPreviewGeneration_ =
         generation_bit | ((selectedPreviewGeneration_ + 1U) & (generation_bit - 1U));

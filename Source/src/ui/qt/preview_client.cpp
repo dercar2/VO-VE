@@ -455,6 +455,15 @@ bool PreviewClient::readers_idle() const noexcept {
            (process_->state() == QProcess::NotRunning || authenticated_);
 }
 
+void PreviewClient::discard_cache_lookups(const std::uint64_t generation) {
+    // Let an already dispatched local lookup drain. Hard-cancelling it would restart
+    // the shared helper and interrupt unrelated thumbnails during keyboard navigation.
+    retain_generation_entries(generation, {});
+    for (auto &pending : pending_) {
+        if (pending.generation == generation) pending.handler = [](PreviewReply) {};
+    }
+}
+
 void PreviewClient::cancel_generation(const std::uint64_t generation) {
     if (generation == 0) {
         return;
@@ -915,7 +924,8 @@ void PreviewClient::dispatch_frame(const QByteArray &frame) {
                           ? response.page_index
                           : pending.page_index,
         .page_count = response.page_count,
-        .startup_diagnostic = response.startup_diagnostic};
+        .startup_diagnostic = response.startup_diagnostic,
+        .cache_key_digest = response.cache_key_digest};
     const auto diagnostic_request = std::to_string(response.request_id);
     const auto diagnostic_status = std::to_string(static_cast<unsigned>(response.status));
     const auto diagnostic_path = utf8(pending.path);

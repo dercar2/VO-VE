@@ -95,6 +95,13 @@ class Reader {
         return true;
     }
 
+    [[nodiscard]] bool read_digest(cache::CacheDigest &digest) {
+        if (remaining() < digest.bytes.size()) return false;
+        std::copy_n(bytes_.data() + offset_, digest.bytes.size(), digest.bytes.begin());
+        offset_ += digest.bytes.size();
+        return true;
+    }
+
     [[nodiscard]] std::size_t remaining() const noexcept {
         return bytes_.size() - offset_;
     }
@@ -295,6 +302,7 @@ struct HelloFields {
                response.source_color_model_utf8.empty() &&
                response.source_color_profile_utf8.empty() &&
                response.source_profile_fingerprint.empty() && response.rgba8.empty() &&
+               response.cache_key_digest == cache::CacheDigest{} &&
                response.provenance == PreviewProvenance::primary_render;
     }
 
@@ -684,7 +692,8 @@ std::vector<std::byte> encode_preview_response(const PreviewResponse &response) 
     }
 
     std::vector<std::byte> payload;
-    payload.reserve(34U + response.source_color_model_utf8.size() +
+    const auto digest_size = is_success(response.status) ? response.cache_key_digest.bytes.size() : 0U;
+    payload.reserve(34U + digest_size + response.source_color_model_utf8.size() +
                     response.source_color_profile_utf8.size() +
                     response.source_profile_fingerprint.size() + response.rgba8.size());
     append_integer(payload, static_cast<std::uint8_t>(response.status));
@@ -704,6 +713,7 @@ std::vector<std::byte> encode_preview_response(const PreviewResponse &response) 
     append_text(payload, response.source_color_model_utf8);
     append_text(payload, response.source_color_profile_utf8);
     append_text(payload, response.source_profile_fingerprint);
+    if (is_success(response.status)) append_blob(payload, response.cache_key_digest.bytes);
     append_blob(payload, response.rgba8);
     return make_frame(MessageType::preview_response, response.request_id, payload);
 }
@@ -754,9 +764,14 @@ bool decode_preview_response(const std::span<const std::byte> bytes, PreviewResp
              "helper preview response field exceeds its size limit");
         return false;
     }
+    if (!is_success(decoded.status) && rgba_size != 0) {
+        fail(error, DecodeErrorCode::invalid_value, "failed response must not carry pixels");
+        return false;
+    }
     if (!reader.read_string(decoded.source_color_model_utf8, model_size) ||
         !reader.read_string(decoded.source_color_profile_utf8, profile_size) ||
         !reader.read_string(decoded.source_profile_fingerprint, fingerprint_size) ||
+        (is_success(decoded.status) && !reader.read_digest(decoded.cache_key_digest)) ||
         !reader.read_blob(decoded.rgba8, rgba_size)) {
         fail(error, DecodeErrorCode::truncated, "helper preview response payload is truncated");
         return false;

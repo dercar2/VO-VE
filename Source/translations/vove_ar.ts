@@ -2703,16 +2703,6 @@ Actions apply to the complete deletion operation</source>
         <translation> · عرض %1 من %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6817"/>
-        <location filename="../src/ui/qt/main_window.cpp" line="8587"/>
-        <source>Folder
-
-A mosaic will appear after thumbnails are connected</source>
-        <translation>مجلد
-
-ستظهر لوحة بعد ربط المصغرات</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="181"/>
         <source>Search approved work folders with the system filename index</source>
         <translation>البحث في مجلدات العمل المسموح بها بفهرس أسماء ملفات النظام</translation>

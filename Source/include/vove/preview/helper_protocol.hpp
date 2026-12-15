@@ -1,5 +1,6 @@
 #pragma once
 
+#include "vove/cache/cache_types.hpp"
 #include "vove/preview/thumbnail_types.hpp"
 
 #include <cstddef>
@@ -14,7 +15,7 @@ using RequestId = std::uint64_t;
 
 inline constexpr std::uint32_t kMagic = 0x48564F56U; // "VOVH" in little-endian order.
 inline constexpr std::uint16_t kProtocolMajor = 1;
-inline constexpr std::uint16_t kProtocolMinor = 19;
+inline constexpr std::uint16_t kProtocolMinor = 20;
 inline constexpr std::size_t kFrameHeaderBytes = 24;
 inline constexpr std::size_t kMaximumFrameBytes = std::size_t{17} * 1024U * 1024U;
 inline constexpr std::size_t kMaximumFramePayloadBytes = kMaximumFrameBytes - kFrameHeaderBytes;
@@ -168,6 +169,7 @@ struct PreviewResponse {
     std::uint32_t page_count{};
     std::vector<std::byte> rgba8;
     WorkerStartupDiagnostic startup_diagnostic{};
+    cache::CacheDigest cache_key_digest{};
 };
 
 struct CacheRequest {

@@ -73,6 +73,7 @@ ZoomPreview::ZoomPreview(const QString &text, QWidget *parent) : ZoomPreview(par
 }
 
 void ZoomPreview::setPixmap(const QPixmap &image) {
+    fitMosaic_ = false;
     set_animation_state(AnimationState::hidden);
     imageKey_ = 0;
     sourceKey_.clear();
@@ -89,6 +90,11 @@ void ZoomPreview::set_preview(const QImage &image, const QString &stable_key) {
     update_preview(image, stable_key, false);
 }
 
+void ZoomPreview::set_mosaic(const QImage &image, const qint64 key) {
+    set_animation_state(AnimationState::hidden);
+    update_preview(image, QStringLiteral("mosaic:%1").arg(key), true, true);
+}
+
 void ZoomPreview::set_animation_frame(QImage image, const QString &stable_key) {
     if (image.isNull()) {
         set_animation_state(AnimationState::hidden);
@@ -97,13 +103,14 @@ void ZoomPreview::set_animation_frame(QImage image, const QString &stable_key) {
 }
 
 void ZoomPreview::update_preview(const QImage &image, const QString &stable_key,
-                                 const bool preserve_panning) {
+                                 const bool preserve_panning, const bool fit_mosaic) {
     const auto same_source = !image.isNull() && !source_.isNull() && sourceKey_ == stable_key &&
                              (!stable_key.isEmpty() || imageKey_ == image.cacheKey());
     if (same_source && imageKey_ == image.cacheKey()) {
         return;
     }
     const auto old_size = fitted_size();
+    fitMosaic_ = fit_mosaic;
     source_ = QPixmap::fromImage(image);
     QLabel::setPixmap(source_);
     imageKey_ = image.cacheKey();
@@ -209,10 +216,9 @@ QSizeF ZoomPreview::fitted_size() const {
         return {};
     }
     const auto source_size = QSizeF(source_.size()) / devicePixelRatioF();
-    // 100% is the existing fit-to-pane baseline, never an upscale of a small native raster.
-    const auto scale = std::min({qreal{1.0}, area.width() / source_size.width(),
-                                area.height() / source_size.height()});
-    return source_size * scale;
+    // The grid mosaic is a layout, not a native raster: fit it even before refinement.
+    const auto fit = std::min(area.width() / source_size.width(), area.height() / source_size.height());
+    return source_size * (fitMosaic_ ? fit : std::min(qreal{1.0}, fit));
 }
 
 QRectF ZoomPreview::image_rect() const {

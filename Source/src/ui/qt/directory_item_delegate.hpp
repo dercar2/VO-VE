@@ -18,6 +18,7 @@ class DirectoryItemDelegate final : public QStyledItemDelegate {
     void set_thumbnail_extent(int extent);
     [[nodiscard]] int thumbnail_extent() const noexcept;
     void set_placeholder_theme(AppTheme theme);
+    [[nodiscard]] const QImage &folder_placeholder() const { return folderPlaceholder_; }
     void set_folder_colors(const QColor &frame, const QColor &text);
     void set_file_label_colors(const QColor &text, const QColor &page_background,
                                const QColor &page_text, const QColor &page_border);

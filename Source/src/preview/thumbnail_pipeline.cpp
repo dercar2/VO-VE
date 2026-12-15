@@ -59,7 +59,8 @@ materialize(const cache::ArtifactData &artifact, const MaterializeOptions option
         height = scaled.height;
         pixels = std::move(scaled.rgba8);
     }
-    return {.status = ThumbnailPipelineStatus::success,
+    return {.cache_key_digest = artifact.cache_key_digest,
+            .status = ThumbnailPipelineStatus::success,
             .width = width,
             .height = height,
             .page_index = options.page_index,
@@ -75,6 +76,7 @@ materialize(const cache::ArtifactData &artifact, const MaterializeOptions option
 }
 
 void cache_save_failed(ThumbnailPipelineResult &result, std::string diagnostic) {
+    result.cache_key_digest = {};
     result.from_cache = false;
     result.diagnostic =
         diagnostic.empty() ? "preview cache persistence failed" : std::move(diagnostic);
@@ -333,6 +335,7 @@ ThumbnailPipelineResult ThumbnailPipeline::render_and_publish(
     }
 
     std::optional<cache::QoiDecodeResult> decoded;
+    cache::CacheDigest digest;
     std::string persistence_error;
     if (allow_persistent_cache) {
         auto published =
@@ -343,6 +346,7 @@ ThumbnailPipelineResult ThumbnailPipeline::render_and_publish(
                             .source_profile_fingerprint = rendered.source_profile_fingerprint,
                             .access_unix_ns = request.access_unix_ns});
         decoded = std::move(published.decoded);
+        digest = published.cache_key_digest;
         if (!published.published || !published.index_published) {
             persistence_error = published.error.empty() ? "thumbnail cache publication failed"
                                                         : std::move(published.error);
@@ -363,7 +367,7 @@ ThumbnailPipelineResult ThumbnailPipeline::render_and_publish(
     }
     const cache::ArtifactData artifact{
         .metadata = rendered.metadata,
-        .cache_key_digest = {},
+        .cache_key_digest = digest,
         .color_identity = {.source_profile_name = std::move(rendered.source_profile_name),
                            .source_profile_fingerprint =
                                std::move(rendered.source_profile_fingerprint)},

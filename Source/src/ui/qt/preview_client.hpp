@@ -43,6 +43,7 @@ struct PreviewReply {
     std::uint32_t page_index{};
     std::uint32_t page_count{};
     preview::WorkerStartupDiagnostic startup_diagnostic{};
+    cache::CacheDigest cache_key_digest{};
 };
 
 struct CacheReply {
@@ -83,6 +84,7 @@ class PreviewClient final : public QObject {
                     bool offline_cache_only = false, bool allow_offline_fallback = true,
                     bool selected_view = false, bool extended_limits = false);
     void cancel_generation(std::uint64_t generation);
+    void discard_cache_lookups(std::uint64_t generation);
     [[nodiscard]] bool readers_idle() const noexcept;
     // Synchronously cancels only undispatched entries outside entry_ids; active work is retained.
     void retain_generation_entries(std::uint64_t generation, const QSet<qulonglong> &entry_ids);

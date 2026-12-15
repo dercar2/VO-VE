@@ -27,6 +27,7 @@ class ZoomPreview final : public QLabel {
     // Raw decoded pixels; fit uses the widget DPR, not the image's metadata DPR.
     // Include source identity/revision and page in the key; a better raster for that key keeps zoom.
     void set_preview(const QImage &image, const QString &stable_key = {});
+    void set_mosaic(const QImage &image, qint64 key);
     // Use one nonempty source/revision key for all frames; also preserves an active mouse drag.
     void set_animation_frame(QImage image, const QString &stable_key);
     void set_animation_state(AnimationState state);
@@ -59,7 +60,8 @@ class ZoomPreview final : public QLabel {
     void zoom_at(qreal factor, const QPointF &anchor);
     void clamp_pan();
     void stop_pan();
-    void update_preview(const QImage &image, const QString &stable_key, bool preserve_panning);
+    void update_preview(const QImage &image, const QString &stable_key, bool preserve_panning,
+                        bool fit_mosaic = false);
     void refresh_indicator();
     void refresh_animation_control();
     void refresh_cursor();
@@ -73,6 +75,7 @@ class ZoomPreview final : public QLabel {
     QPointF dragPosition_;
     qint64 imageKey_{};
     QString sourceKey_;
+    bool fitMosaic_{};
     bool panning_{};
     bool ownsCursor_{};
     bool hadExplicitCursor_{};

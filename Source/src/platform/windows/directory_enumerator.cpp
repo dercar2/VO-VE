@@ -377,10 +377,11 @@ RecursiveHandle open_recursive_root(RecursiveTraversal &scan, std::filesystem::p
 
 void walk_recursive(RecursiveTraversal &scan, const HANDLE directory,
                     const std::filesystem::path &path, const DWORD volume,
-                    const std::uint32_t depth) {
+                    const std::uint32_t depth, SampleLevel *sample = nullptr) {
     // One fixed buffer per depth, no pending-directory queue or whole-tree metadata cache.
     auto storage = std::make_unique<std::array<std::byte, 64U * 1024U>>();
     auto &buffer = *storage;
+    std::size_t records{};
     while (scan.tick()) {
         buffer.fill(std::byte{});
         if (!GetFileInformationByHandleEx(directory, FileIdBothDirectoryInfo, buffer.data(),
@@ -408,6 +409,8 @@ void walk_recursive(RecursiveTraversal &scan, const HANDLE directory,
                 return;
             }
             const std::wstring name(record->FileName, record->FileNameLength / sizeof(wchar_t));
+            if (sample && name != L"." && name != L".." && !scan.sample_record(depth, records))
+                return;
             const auto child_path = path / name;
             auto name_utf8 = wide_to_utf8(name);
             const auto directory_entry = (record->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
@@ -417,6 +420,12 @@ void walk_recursive(RecursiveTraversal &scan, const HANDLE directory,
                 (record->FileAttributes & FILE_ATTRIBUTE_HIDDEN) == 0) {
                 if ((record->FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
                     scan.skip();
+                } else if (sample && directory_entry) {
+                    if (depth < scan.request.maximum_depth && sample->names.size() < catalog::kMosaicBranches)
+                        sample->names.push_back(name);
+                    if (depth == 0 && sample->names.size() == catalog::kMosaicBranches) return;
+                } else if (sample && !sample->accept_file(name_utf8)) {
+                    // Skip direct files, unsupported formats and over-budget candidates.
                 } else if (!directory_entry || scan.enter(depth + 1)) {
                     DWORD error{};
                     auto child = open_relative(directory, name, directory_entry, error);
@@ -490,6 +499,25 @@ EnumerationResult enumerate_directory(const catalog::CatalogRequest &request,
             if (!scan.result.error) {
                 scan.skip(make_error(path, error), true);
             }
+        } else if (request.mosaic_sample) {
+            sample_folders(scan, root, path,
+                [&](const RecursiveHandle &parent, const std::filesystem::path &name,
+                    const auto &child_path) -> RecursiveHandle {
+                    auto child = open_relative(parent.get(), name.native(), true, error);
+                    BY_HANDLE_FILE_INFORMATION info{};
+                    if (!child || !inspect_recursive_handle(child.get(), info, error)) {
+                        scan.skip(make_error(child_path, error));
+                        return {};
+                    }
+                    if (info.dwVolumeSerialNumber != information.dwVolumeSerialNumber ||
+                        (info.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN) != 0) return {};
+                    return child;
+                },
+                [&](const RecursiveHandle &dir, const auto &child_path, std::uint32_t depth,
+                    SampleLevel &names) {
+                    walk_recursive(scan, dir.get(), child_path, information.dwVolumeSerialNumber,
+                                   depth, &names);
+                });
         } else {
             walk_recursive(scan, root.get(), path, information.dwVolumeSerialNumber, 0);
         }

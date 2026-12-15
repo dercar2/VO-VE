@@ -4,6 +4,7 @@
 #include "vove/platform/directory_service.hpp"
 #include "vove/preview/folder_mosaic.hpp"
 
+#include <QCache>
 #include <QHash>
 #include <QImage>
 #include <QObject>
@@ -33,6 +34,7 @@ struct FolderMosaicReply {
     preview::helper_protocol::ResponseStatus status{
         preview::helper_protocol::ResponseStatus::success_decoded};
     QImage image;
+    bool nested{};
 };
 
 struct FolderMosaicControllerOptions {
@@ -59,9 +61,15 @@ class FolderMosaicController final : public QObject {
     void reset(std::uint64_t app_generation);
     void clear_pending();
     void discard_queued();
+    void cancel_nested();
+    [[nodiscard]] bool needs_nested(qulonglong folder_id) const;
+    void start_nested(qulonglong folder_id, const QString &path);
     void set_offline(bool offline);
     void set_allow_offline_fallback(bool allow);
     void invalidate_display_images();
+    [[nodiscard]] QImage pane_image(const QImage &mosaic) const;
+    void refine_from_cache(qint64 mosaic_key, std::uint64_t generation,
+                           std::function<void(QImage)> ready);
     void enqueue(qulonglong folder_id, const QString &path, std::uint64_t source_size,
                  std::int64_t modified_unix_ns, QString source_revision,
                  std::uint16_t presentation_edge);
@@ -77,6 +85,7 @@ class FolderMosaicController final : public QObject {
         QString source_revision;
         std::uint16_t presentation_edge{};
         std::size_t retry_attempt{};
+        bool nested{};
     };
 
     struct ChildSource {
@@ -84,10 +93,12 @@ class FolderMosaicController final : public QObject {
         std::uint64_t size{};
         std::int64_t modified_unix_ns{};
         QString source_revision;
+        cache::CacheDigest digest{};
     };
 
     struct EnumeratedChild {
         qulonglong id{};
+        int rank{};
         ChildSource source;
     };
 
@@ -96,6 +107,13 @@ class FolderMosaicController final : public QObject {
         std::int64_t modified_unix_ns{};
         QString source_revision;
         std::uint16_t edge{};
+        bool needs_nested{};
+    };
+
+    struct MosaicPlan {
+        preview::FolderMosaicResult result;
+        std::array<ChildSource, preview::kMaximumFolderMosaicCandidates> sources;
+        QRect bounds;
     };
 
     struct PendingRetry {
@@ -122,6 +140,7 @@ class FolderMosaicController final : public QObject {
         QHash<qulonglong, QImage> images;
         QSet<qulonglong> pending_children;
         bool enumeration_finished{};
+        bool has_subfolders{};
         bool enumeration_timed_out{};
         bool transient_failure{};
         std::optional<preview::helper_protocol::ResponseStatus> terminal_failure;
@@ -133,6 +152,7 @@ class FolderMosaicController final : public QObject {
     void start_next();
     void poll();
     void consume_catalog();
+    void choose_nested_candidates();
     void launch_probes();
     void handle_probe(std::uint64_t preview_generation, qulonglong child_id,
                       const PreviewReply &reply);
@@ -140,7 +160,11 @@ class FolderMosaicController final : public QObject {
     void finish_if_ready();
     void abandon_active();
     void schedule_retry(FolderRequest request);
-    [[nodiscard]] QImage compose(const preview::FolderMosaicResult &result) const;
+    void request_cached_tile(qint64 mosaic_key, std::uint64_t generation,
+                             QHash<qulonglong, QImage> tiles, std::function<void(QImage)> ready);
+    [[nodiscard]] static QImage compose(const preview::FolderMosaicResult &result,
+                                        const QHash<qulonglong, QImage> &images, int edge,
+                                        QRect &bounds);
 
     PreviewClient &previewClient_;
     std::unique_ptr<catalog::DirectorySource> source_;
@@ -149,12 +173,15 @@ class FolderMosaicController final : public QObject {
     QQueue<FolderRequest> queue_;
     QSet<qulonglong> queuedFolderIds_;
     QHash<qulonglong, CompletedFolder> completedEdges_;
+    // Keyed by the exact published grid image. Keep only the winning paths, never the pixels.
+    QCache<qint64, MosaicPlan> panePlans_{256};
     QHash<qulonglong, PendingRetry> pendingRetries_;
     std::optional<ActiveFolder> active_;
     ReplyHandler replyHandler_;
     std::uint64_t appGeneration_{1};
     std::uint64_t serial_{};
     bool offline_{};
+    bool nestedPaused_{};
     bool allowOfflineFallback_{true};
 };
 

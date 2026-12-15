@@ -99,6 +99,7 @@ class PreviewController final : public QObject {
     void startGeneration(bool clear_previews = true);
     void viewportChanged();
     void selectedEntryChanged(const QModelIndex &index);
+    void setFolderPlaceholder(const QImage &image);
     // Refresh only the current entry's modified-time label, without resetting or rendering.
     void refreshSelectedMetadata();
     void refreshSelectedPreview();
@@ -109,7 +110,7 @@ class PreviewController final : public QObject {
     void scheduleIfIdle();
     // Block new dispatch until resume(), without cancelling or advancing generations.
     void suspendDispatch();
-    void dispatchVisiblePreviews();
+    void dispatchVisiblePreviews(bool allow_nested = false);
 
     void prepareCatalogNavigation();
     void catalogOpened();
@@ -193,6 +194,8 @@ class PreviewController final : public QObject {
     [[nodiscard]] bool request_preview(const QModelIndex &index, std::uint16_t edge,
                                        preview::ThumbnailPriority priority);
     void update_selected_preview(const QModelIndex &index);
+    void showFolder(const QModelIndex &index);
+    void refineFolder();
     void update_selected_color_summary(const QModelIndex &index, bool current);
     void handle_selected_page_reply(PreviewReply reply);
     void update_page_navigation(std::uint32_t page_index, std::uint32_t page_count);
@@ -220,6 +223,10 @@ class PreviewController final : public QObject {
     GifAnimationClient gifAnimationClient_;
     FolderMosaicController folderMosaicController_;
     QTimer *previewTimer_{};
+    QTimer *nestedTimer_{};
+    QTimer *folderDetailTimer_{};
+    QImage folderPlaceholder_;
+    qint64 selectedMosaicKey_{};
     QString selectedColorSummary_;
     qulonglong selectedCatalogEntryId_{};
     qulonglong selectedEntryId_{};

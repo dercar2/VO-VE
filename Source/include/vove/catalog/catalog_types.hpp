@@ -27,6 +27,12 @@ inline constexpr auto kRecursiveCatalogProgressInterval = std::chrono::milliseco
 inline constexpr std::size_t kRecursiveCatalogMaximumMetadataBytes = 64U * 1024U * 1024U;
 inline constexpr std::size_t kRecursiveCatalogMaximumFrameBytes = 8U * 1024U * 1024U;
 inline constexpr std::size_t kRecursiveCatalogMaximumPathBytes = 32U * 1024U;
+inline constexpr std::uint32_t kMosaicBranches = 4;
+inline constexpr std::uint32_t kMosaicDepth = 2;
+inline constexpr std::uint32_t kMosaicDirectories = 1 + kMosaicBranches * kMosaicDepth;
+inline constexpr std::size_t kMosaicSampleEntries = 64;
+inline constexpr std::size_t kMosaicSampleFiles = 8;
+inline constexpr auto kMosaicSampleTimeout = std::chrono::seconds(2);
 
 // Zero means no entry limit only for ordinary listings. Recursive requests are always capped.
 struct CatalogRequest {
@@ -40,6 +46,7 @@ struct CatalogRequest {
     std::uint32_t maximum_directories{kRecursiveCatalogMaximumDirectories};
     std::uint32_t maximum_depth{kRecursiveCatalogMaximumDepth};
     std::chrono::milliseconds total_timeout{kRecursiveCatalogTotalTimeout};
+    bool mosaic_sample{};
 };
 
 [[nodiscard]] inline std::size_t recursive_entry_limit(const CatalogRequest &request) noexcept {
@@ -48,6 +55,13 @@ struct CatalogRequest {
 }
 
 [[nodiscard]] inline bool valid_recursive_request(const CatalogRequest &request) noexcept {
+    if (request.mosaic_sample &&
+        (!request.recursive || !request.maximum_entries ||
+         request.maximum_entries > kMosaicSampleEntries ||
+         request.maximum_directories > kMosaicDirectories ||
+         request.maximum_depth > kMosaicDepth || request.total_timeout > kMosaicSampleTimeout)) {
+        return false;
+    }
     return !request.recursive ||
            (!request.path.empty() && request.path.native().size() <= kRecursiveCatalogMaximumPathBytes &&
             request.path.native().find(std::filesystem::path::value_type{}) ==

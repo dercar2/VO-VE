@@ -11,7 +11,7 @@
 
 namespace vove::platform::detail {
 
-inline constexpr std::uint32_t kCatalogProtocolVersion = 6;
+inline constexpr std::uint32_t kCatalogProtocolVersion = 7;
 inline constexpr std::size_t kCatalogMaximumFrameBytes = 32U * 1024U * 1024U;
 inline constexpr std::size_t kCatalogFrameHeaderBytes = sizeof(std::uint32_t);
 

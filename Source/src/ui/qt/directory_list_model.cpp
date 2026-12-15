@@ -439,7 +439,9 @@ void DirectoryListModel::set_preview(const qulonglong id, const qulonglong sourc
     if (response_status != preview::helper_protocol::ResponseStatus::worker_start_failed ||
         !startup_diagnostic.valid())
         startup_diagnostic = {};
-    const auto invalidates_pixels =
+    const auto empty_folder = entry->kind == core::EntryKind::directory && image.isNull() &&
+                              response_status == preview::helper_protocol::ResponseStatus::success_decoded;
+    const auto invalidates_pixels = empty_folder ||
         response_status == preview::helper_protocol::ResponseStatus::source_changed ||
         response_status == preview::helper_protocol::ResponseStatus::not_found ||
         response_status == preview::helper_protocol::ResponseStatus::permission_denied ||

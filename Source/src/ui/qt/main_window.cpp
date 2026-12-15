@@ -334,6 +334,7 @@ void MainWindow::connect_commands() {
 void MainWindow::apply_style(const ViewerStyle &style) {
     if (!delegate_) return;
     delegate_->set_placeholder_theme(style.theme);
+    if (preview_) preview_->setFolderPlaceholder(delegate_->folder_placeholder());
     delegate_->set_folder_colors(style.folder_frame, style.folder_text);
     delegate_->set_file_label_colors(style.file_text, style.page_background, style.page_text, style.page_border);
     if (status_) status_->setThemeColors(style.muted,

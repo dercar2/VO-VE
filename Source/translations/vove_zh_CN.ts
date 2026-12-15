@@ -2693,16 +2693,6 @@ Actions apply to the complete deletion operation</source>
         <translation> · 显示 %1/%2</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6817"/>
-        <location filename="../src/ui/qt/main_window.cpp" line="8587"/>
-        <source>Folder
-
-A mosaic will appear after thumbnails are connected</source>
-        <translation>文件夹
-
-连接缩略图后将显示拼贴图</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="181"/>
         <source>Search approved work folders with the system filename index</source>
         <translation>使用系统文件名索引搜索已允许的工作文件夹</translation>

@@ -66,25 +66,34 @@ int open_recursive_directory(const int parent, const std::filesystem::path &name
 #endif
 }
 
-void walk_recursive(RecursiveTraversal &scan, const int parent,
-                    const std::filesystem::path &name, const std::filesystem::path &path,
-                    const std::uint32_t depth) {
-    if (!scan.enter(depth)) {
-        return;
-    }
-    const auto descriptor = open_recursive_directory(parent, name, depth == 0);
+struct CloseDirectory {
+    void operator()(DIR *directory) const noexcept { static_cast<void>(::closedir(directory)); }
+};
+using Directory = std::unique_ptr<DIR, CloseDirectory>;
+
+Directory open_directory(RecursiveTraversal &scan, const int parent,
+                         const std::filesystem::path &name, const std::filesystem::path &path,
+                         const bool root = false) {
+    const auto descriptor = open_recursive_directory(parent, name, root);
     if (descriptor < 0) {
-        scan.skip(make_error(path, std::error_code(errno, std::generic_category())), depth == 0);
-        return;
+        if (!root && errno == EXDEV && scan.request.mosaic_sample) scan.skip();
+        else scan.skip(make_error(path, std::error_code(errno, std::generic_category())), root);
+        return {};
     }
-    const auto close_directory = [](DIR *directory) { static_cast<void>(::closedir(directory)); };
-    std::unique_ptr<DIR, decltype(close_directory)> directory(::fdopendir(descriptor), close_directory);
+    Directory directory(::fdopendir(descriptor));
     if (!directory) {
         const auto code = errno;
         static_cast<void>(::close(descriptor));
-        scan.skip(make_error(path, std::error_code(code, std::generic_category())), depth == 0);
-        return;
+        scan.skip(make_error(path, std::error_code(code, std::generic_category())), root);
     }
+    return directory;
+}
+
+void walk_recursive(RecursiveTraversal &scan, const Directory &directory,
+                    const std::filesystem::path &path, const std::uint32_t depth,
+                    SampleLevel *sample = nullptr) {
+    const auto descriptor = ::dirfd(directory.get());
+    std::size_t records{};
     while (scan.tick()) {
         errno = 0;
         const auto *record = ::readdir(directory.get());
@@ -95,6 +104,8 @@ void walk_recursive(RecursiveTraversal &scan, const int parent,
             return;
         }
         const std::string_view name_utf8(record->d_name);
+        if (sample && name_utf8 != "." && name_utf8 != ".." &&
+            !scan.sample_record(depth, records)) return;
         if (recursive_name_excluded(name_utf8)) {
             continue;
         }
@@ -111,11 +122,19 @@ void walk_recursive(RecursiveTraversal &scan, const int parent,
         }
         if (S_ISDIR(status.st_mode)) {
             if (!core::service_catalog_directory(name_utf8)) {
-                walk_recursive(scan, descriptor, child_name, child_path, depth + 1);
+                if (sample) {
+                    if (depth < scan.request.maximum_depth && sample->names.size() < catalog::kMosaicBranches)
+                        sample->names.push_back(child_name);
+                    if (depth == 0 && sample->names.size() == catalog::kMosaicBranches) return;
+                } else if (scan.enter(depth + 1)) {
+                    auto child = open_directory(scan, descriptor, child_name, child_path);
+                    if (child) walk_recursive(scan, child, child_path, depth + 1);
+                }
             }
             continue;
         }
-        if (!S_ISREG(status.st_mode) || core::service_catalog_file(name_utf8)) {
+        if (!S_ISREG(status.st_mode) || core::service_catalog_file(name_utf8) ||
+            (sample && !sample->accept_file(name_utf8))) {
             continue;
         }
         // Check file mounts too; opening O_PATH neither reads contents nor blocks on a FIFO swap.
@@ -126,7 +145,8 @@ void walk_recursive(RecursiveTraversal &scan, const int parent,
         const auto file = static_cast<int>(::syscall(SYS_openat2, descriptor, record->d_name,
                                                     &how, sizeof(how)));
         if (file < 0) {
-            scan.skip(make_error(child_path, std::error_code(errno, std::generic_category())));
+            if (sample && errno == EXDEV) scan.skip();
+            else scan.skip(make_error(child_path, std::error_code(errno, std::generic_category())));
             continue;
         }
         if (::fstat(file, &status) != 0 || !S_ISREG(status.st_mode)) {
@@ -162,7 +182,19 @@ EnumerationResult enumerate_directory(const catalog::CatalogRequest &request,
                     .truncated = true, .root_failed = true};
         }
         RecursiveTraversal scan(request, on_entry, on_progress);
-        walk_recursive(scan, AT_FDCWD, request.path, request.path, 0);
+        if (!scan.enter(0)) return std::move(scan.result);
+        auto root = open_directory(scan, AT_FDCWD, request.path, request.path, true);
+        if (root && request.mosaic_sample) {
+            sample_folders(scan, root, request.path,
+                [&](const Directory &parent, const auto &name, const auto &path) {
+                    return open_directory(scan, ::dirfd(parent.get()), name, path);
+                },
+                [&](const Directory &dir, const auto &path, std::uint32_t depth, SampleLevel &names) {
+                    walk_recursive(scan, dir, path, depth, &names);
+                });
+        } else if (root) {
+            walk_recursive(scan, root, request.path, 0);
+        }
         return std::move(scan.result);
     }
     std::error_code error;

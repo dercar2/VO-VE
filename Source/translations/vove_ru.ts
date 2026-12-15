@@ -2697,16 +2697,6 @@ Actions apply to the complete deletion operation</source>
         <translation> · показано %1 из %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6817"/>
-        <location filename="../src/ui/qt/main_window.cpp" line="8587"/>
-        <source>Folder
-
-A mosaic will appear after thumbnails are connected</source>
-        <translation>Папка
-
-Мозаика появится после подключения миниатюр</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="181"/>
         <source>Search approved work folders with the system filename index</source>
         <translation>Поиск по разрешённым рабочим папкам через системный индекс имён</translation>

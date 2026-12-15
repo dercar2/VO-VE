@@ -368,6 +368,7 @@ CachePublishResult PersistentThumbnailCache::publish(const CachePublishRequest &
             memory_.insert(digest.hex(), std::move(artifact), request.access_unix_ns));
         result.published = true;
         result.index_published = true;
+        result.cache_key_digest = digest;
     } catch (const std::exception &error) {
         result.error = error.what();
     }

@@ -518,6 +518,7 @@ class Service::Impl final {
                 response.startup_diagnostic = result.startup_diagnostic;
             }
             if (result.ok()) {
+                response.cache_key_digest = result.cache_key_digest;
                 response.width = static_cast<std::uint16_t>(result.width);
                 response.height = static_cast<std::uint16_t>(result.height);
                 response.source_color_model_utf8 = color_model_name(result.source_color_model);

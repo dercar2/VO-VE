@@ -7,6 +7,22 @@
 
 namespace vove::core {
 
+// Keep the cheap nested-directory filter in step with the direct mosaic order.
+// Direct mosaics can still try unknown extensions after recognized formats.
+[[nodiscard]] inline int mosaic_decode_rank(std::string_view name) noexcept {
+    const auto dot = name.find_last_of('.');
+    if (dot == std::string_view::npos) return 2;
+    const auto ext = name.substr(dot + 1);
+    static constexpr std::string_view raster[]{"jpg", "jpeg", "png", "webp", "bmp", "gif",
+                                                "tif", "tiff", "heic", "heif", "avif", "jxl"};
+    static constexpr std::string_view design[]{
+        "pdf", "ai", "eps", "ps", "cdr", "psd", "psb", "kra", "ora", "xcf", "idml", "indd",
+        "indt", "afdesign", "afphoto", "afpub", "af", "aftemplate", "svg", "svgz", "plt", "hpgl"};
+    for (auto suffix : raster) if (ascii_iequal(ext, suffix)) return 0;
+    for (auto suffix : design) if (ascii_iequal(ext, suffix)) return 1;
+    return 2;
+}
+
 [[nodiscard]] inline bool catalog_name_has_suffix(const std::string_view name,
                                                  const std::string_view suffix) noexcept {
     return name.size() >= suffix.size() &&

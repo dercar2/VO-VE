@@ -47,6 +47,7 @@ struct CachePublishRequest {
 };
 
 struct CachePublishResult {
+    CacheDigest cache_key_digest{};
     bool published{};
     bool index_published{};
     std::string error;

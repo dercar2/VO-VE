@@ -1552,6 +1552,9 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     vove_copy_cxx_runtime(vove-preview-pane-tests)
     vove_enable_warnings(vove-preview-pane-tests)
     add_test(NAME vove-preview-pane-tests COMMAND vove-preview-pane-tests)
+    add_test(NAME vove-folder-pane-tests COMMAND vove-preview-pane-tests)
+    set_tests_properties(vove-folder-pane-tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_TEST_FOLDER_PANE_ONLY=1" TIMEOUT 60)
     add_test(NAME vove-page-jump-tests COMMAND vove-preview-pane-tests)
     set_tests_properties(vove-page-jump-tests PROPERTIES TIMEOUT 90 LABELS ui-focused
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_TEST_PAGE_JUMP_ONLY=1")
@@ -1566,7 +1569,7 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     endif()
     set_tests_properties(vove-preview-pane-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     if(WIN32)
-        set_tests_properties(vove-preview-pane-tests vove-page-jump-tests PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(vove-preview-pane-tests vove-folder-pane-tests vove-page-jump-tests PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
     endif()
 
@@ -1624,7 +1627,7 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     set_tests_properties(vove-settings-ui-tests vove-file-in-use-ui-tests vove-trash-error-ui-tests
         vove-navigation-tests vove-mixed-transfer-ui-tests vove-search-dnd-ui-tests
         vove-folder-rename-ui-tests vove-single-rename-ui-tests vove-clipboard-ui-tests vove-modified-time-tests
-        vove-recursive-catalog-ui-tests vove-preview-caption-tests vove-gif-animation-ui-tests
+        vove-recursive-catalog-ui-tests vove-preview-caption-tests vove-folder-pane-tests vove-gif-animation-ui-tests
         PROPERTIES LABELS "ui-focused")
     include(controller_tests.cmake)
 endif()
