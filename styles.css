@@ -309,6 +309,7 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 .specs :is(.indd,.idml){color:#FF72A1}
 .specs .jpg{color:#52C7E8}
 .specs .png{color:#48D6B2}
+.specs .webp{color:#35D4C7}
 .specs .tiff{color:#A99AFF}
 .specs .heic{color:#F38AC3}
 .specs .avif{color:#FB817A}
