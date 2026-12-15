@@ -6,25 +6,19 @@
 
 **VO-VE** is an ultra-lightweight, fast viewer with a clean, straightforward interface. The concept rests on two principles: view only and view everything (View Only - View Everything). No graphics editing, tags or other junk features, now or ever.
 
-VO-VE is built for designers, print shops, publishers, prepress specialists and anyone who works with large collections of graphics files on local drives, file servers and
-NAS devices. It helps you quickly find the artwork you need, recognise it by its thumbnail and examine it in a large viewing pane without opening a heavy graphics editor.
+**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Current version: **[VO-VE 1.1.0](https://github.com/dercar2/VO-VE/releases/tag/v1.1.0)**.
 
+- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.1.0/VO-VE-1.1.0-windows-x64-setup.exe)
+- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.1.0/vo-ve_1.1.0_amd64.deb)
+- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.1.0/SHA256SUMS.txt)
 - Website: [vo-ve.ru](https://vo-ve.ru) (not ready yet)
-- Repository: [github.com/dercar2/VO-VE](https://github.com/dercar2/VO-VE)
 - Report a problem: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
-- Version: **1.0.13**
-- Build: **Beta**
-- Currently available for: **Windows x64 and Linux amd64**
-
-**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)**
 
 ![VO-VE in action](Site/assets/images/vove-demo.gif)
 
 ## Why VO-VE Exists
 
 An ordinary file manager shows names and standard low-resolution icons. A graphics editor can open a document, but it is too heavy for quickly browsing hundreds of pieces of artwork. Cataloguing tools require imports, a database, tags and a separately organised archive. The closest in spirit are XnView, FastStone, IrfanView or the more elite ACDSee, Adobe Bridge and others. But for a simple viewer, they all have too much functionality and support a limited range of graphics formats (cdr being the biggest problem).
-
-VO-VE sits somewhere in between: it works with existing folders like a file manager, shows the contents of graphic artwork right in the directory, supports formats popular in printing and design, does not annoy you with a bulky interface packed with a million tools and needs almost no setup. Besides, there is no need to import files, rebuild your archive or transfer documents.
 
 ## Main Features
 
@@ -35,28 +29,11 @@ VO-VE sits somewhere in between: it works with existing folders like a file mana
    work with selected items through the system clipboard.
 4. Instant local filtering by name in the current directory as you type.
 5. Global filename search through the incomparable Everything on Windows or plocate on Linux.
-6. By default: opening a file in its native application.
-7. A permanent large viewing pane, including for multipage documents; zooming and panning a loaded static preview without opening an editor.
-8. Colour-coded formats without placing a label over the artwork itself.
-9. Folder mosaics made from previews of the documents inside.
+6. Up to four designs on the folder icon and in the preview pane. If there are no previews in the folder itself, VO-VE looks up to two levels deeper.
+7. Flip through PDF pages, play animated GIFs and zoom with the mouse wheel.
 
-   ![Folder content previews](Site/assets/images/Folder.gif)
-
-10. A persistent, size-limited cache: browse again without reprocessing heavy files.
-11. Colour management using embedded ICC profiles.
-12. Page counts and page navigation for multipage documents.
-
-    ![Multipage document navigation](Site/assets/images/Pages.gif)
-
-13. Four themes and an original vintage interface inspired by the aesthetics of circuit boards.
-14. Viewing files from an entire subfolder tree together: "Eye" mode, with a clearly visible border around the thumbnail area (a feature borrowed from Total Commander - Ctrl+B).
-
-    ![Eye mode: files from all subfolders](Site/assets/images/Eyes.gif)
-
-15. Natural filename sorting (`2, 17, 187`) and restoring your position and selection when returning to a folder.
-16. Modification date and time below the selected filename; a recent time is highlighted with a coloured background.
-
-## Supported Formats
+<details>
+<summary>Supported Formats</summary>
 
 | Formats | Viewing Method and Limits |
 | --- | --- |
@@ -84,48 +61,17 @@ container structure. If a document feature is unsupported, VO-VE should honestly
 
 Support for XCF versions 20 and above is deferred until effects, vector layers and linked layers can be safely recognised (an enthusiast is welcome to take this on). CPT and AKVIS are not currently included in the declared support.
 
-## Working With Files
-
-VO-VE does not alter the graphic contents of documents, but it supports the necessary operations on the files and folders themselves:
-
-- creating folders, including with F7;
-- single and batch renaming;
-- copying by drag-and-drop;
-- moving by drag-and-drop while holding `Shift`;
-- choosing what to do when names match: create a copy, overwrite or cancel the entire operation;
-- deleting to the VO-VE Trash pinned in Favourites, restoring to the original location or another directory on the same volume, and explicit permanent deletion;
-- copying the name and full path;
-- opening a document in the system's default application or a chosen external application.
-
-File operations run separately from the interface. A slow network, a dropped connection or
-a damaged document should not freeze the main window or turn an uncertain result
-into a success message.
-
-## What Deliberately Stays Out
-
-- drawing, retouching and colour correction;
-- changing pages, layers or document contents;
-- exporting, converting and resaving graphics;
-- writing EXIF, IPTC and XMP;
-- tags, ratings, collections and media library management;
-- printing (printing is being considered for future implementation), slideshows and a video player;
-- launching native graphics editors to generate previews;
-- user-supplied executable plugins.
+</details>
 
 VO-VE does not replace Photoshop, CorelDRAW, InDesign, Affinity, GIMP or CAD. Its job is to show files quickly and help you work with your existing directory structure.
 
-## How It Works
+<details>
+<summary>Source code and components</summary>
 
-The main code is written in **C++20**, and the interface uses **Qt 6 Widgets**. Small individual adapters are written in C, and the SVG rendering bridge is written in Rust.
-
-The catalogue, cache, search, file operations and document handlers are separate. Heavy and untrusted files are decoded outside the UI process in separate worker processes with limits on time, memory, input file size and output size. A single handler failing should not close the entire application.
-
-Previews are converted to canonical tagged sRGB and saved in a persistent cache. The cache key accounts for the file, profile and processing parameters. When the allocated space is exceeded, old unused
-results are removed; original documents are never touched.
-
-## Components
-
-The distribution uses only the necessary parts of third-party projects:
+- [Source code 1.1.0](https://github.com/dercar2/VO-VE/tree/v1.1.0/Source)
+- [Licences and notices](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
+- [Dependency sources](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip) (for building, not needed for a normal installation)
+- [BUILDING.md](Source/BUILDING.md)
 
 - **Qt 6 Widgets** - interface;
 - **MuPDF** - PDF and PDF-compatible AI;
@@ -142,8 +88,6 @@ The distribution uses only the necessary parts of third-party projects:
 - **GNU hp2xx** - limited PLT/HPGL pipeline;
 - **utf8proc** - correct handling of Unicode filenames.
 
-Exact versions, linking boundaries and licences are listed in `THIRD_PARTY_NOTES.md`.
-
 Installed separately:
 
 - **Ghostscript** - required for PS, EPS and classic AI;
@@ -152,59 +96,12 @@ Installed separately:
 - **plocate** on Linux - global index-based search;
 - **OpenSSL** from the Linux repository - update signature verification.
 
-No native graphics editor is required or launched to generate previews.
-
-## Installation
-
-Ready-to-use builds are in the separate
-[Releases](https://github.com/dercar2/VO-VE/releases) section, not mixed in with the source files.
-
-Current version: **[VO-VE 1.0.13](https://github.com/dercar2/VO-VE/releases/tag/v1.0.13)**.
-
-- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.0.13/VO-VE-1.0.13-windows-x64-setup.exe)
-- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.0.13/vo-ve_1.0.13_amd64.deb)
-- [Source code 1.0.13](https://github.com/dercar2/VO-VE/tree/v1.0.13/Source)
-- [Licences and notices](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
-- [Dependency sources](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip) (for building, not needed for a normal installation)
-- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.0.13/SHA256SUMS.txt)
-
-Windows uses a single `.exe` installer. The current Linux distribution is an amd64 `.deb` package. Additional components are not disguised as part of VO-VE and are installed only
-when explicitly selected by the user.
-
-## Building From Source
-
-The complete source code for the published build is in [Source](Source). This directory contains production source code, CMake files, artwork used by the application, packaging definitions and selected parts of third-party libraries.
-GitHub's automatic `Source code (zip)` / `Source code (tar.gz)` links on the release page include this directory at the release tag. No separate application source archive is needed.
-Compiled objects, tool caches, private test corpora and ready-built release binaries are not included in the Git history.
-
-Basic headless build:
-
-```sh
-cd Source
-cmake --preset source-release
-cmake --build --preset source-release
-```
-
-Building the full interface and all handlers requires Qt and the pinned dependencies. The exact build toolchain is described in [Source/BUILDING.md](Source/BUILDING.md); dependency versions and checksums are in
-`Source/THIRD_PARTY_NOTES.md` and `Source/docs/dependencies`.
-The exact sources of external dependencies are available as a separate attachment,
-`VO-VE-0.2.13-dependency-sources.zip`, on the release page.
-The dependencies have not changed: their source archive and the licence archive are preserved byte-for-byte under the baseline version number 0.2.13. For the application itself, use the 1.0.13 sources.
-
-## Project Status
-
-VO-VE is at the **Beta** stage. The core functionality is implemented and used in real work on Windows and Linux. Field testing, visual refinement and
-expansion of the real-document test corpus continue.
-
-The project deliberately stays focused. A new feature is accepted only when it helps with viewing or working with files and does not undermine the core requirements: compactness, speed, stability and predictable behaviour on local and network resources.
+</details>
 
 ## Authors
 
 - Idea and design: **dercar** - [mail@dercar.pro](mailto:mail@dercar.pro)
 - Programming: **Rubilaks**
-- Contributors: no outside contributors yet
-
-Inspired by the fine ideas and shortcomings of XnView, Geeqie, Total Commander and the incomparable Everything.
 
 ## Licence
 
