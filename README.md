@@ -6,11 +6,11 @@
 
 **VO-VE** is an ultra-lightweight, fast viewer with a clean, straightforward interface. The concept rests on two principles: view only and view everything (View Only - View Everything). No graphics editing, tags or other junk features, now or ever.
 
-**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Current version: **[VO-VE 1.1.0](https://github.com/dercar2/VO-VE/releases/tag/v1.1.0)**.
+**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Current version: **[VO-VE 1.1.1](https://github.com/dercar2/VO-VE/releases/tag/v1.1.1)**.
 
-- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.1.0/VO-VE-1.1.0-windows-x64-setup.exe)
-- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.1.0/vo-ve_1.1.0_amd64.deb)
-- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.1.0/SHA256SUMS.txt)
+- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.1.1/VO-VE-1.1.1-windows-x64-setup.exe)
+- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.1.1/vo-ve_1.1.1_amd64.deb)
+- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.1.1/SHA256SUMS.txt)
 - Website: [vo-ve.ru](https://vo-ve.ru) (not ready yet)
 - Report a problem: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
@@ -54,7 +54,7 @@ An ordinary file manager shows names and standard low-resolution icons. A graphi
 | KRA, ORA | Saved composite image; no layer recompositing |
 | XCF 0-19 | Compact embedded KImageFormats decoder; NONE/RLE/zlib, no GIMP installation |
 | PLT, HPGL | A limited, verifiable set of commands through hp2xx and the SVG worker |
-| DXF | Saved `THUMBNAILIMAGE` in ASCII DXF; no full CAD rendering |
+| DXF | ASCII DXF: embedded thumbnail or supported 2D outlines, including cubic splines |
 
 A file extension is not considered proof of its format: the handler checks the signature and
 container structure. If a document feature is unsupported, VO-VE should honestly refuse to display it rather than show a plausible but incorrect image.
@@ -68,7 +68,7 @@ VO-VE does not replace Photoshop, CorelDRAW, InDesign, Affinity, GIMP or CAD. It
 <details>
 <summary>Source code and components</summary>
 
-- [Source code 1.1.0](https://github.com/dercar2/VO-VE/tree/v1.1.0/Source)
+- [Source code 1.1.1](https://github.com/dercar2/VO-VE/tree/v1.1.1/Source)
 - [Licences and notices](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
 - [Dependency sources](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip) (for building, not needed for a normal installation)
 - [BUILDING.md](Source/BUILDING.md)
