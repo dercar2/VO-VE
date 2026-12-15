@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="ru" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fff4d6">
+  <title>Vo-Ve | Просмотрщик графики для дизайнеров и типографий</title>
+  <meta name="description" content="Смотрите макеты, фотографии и PDF прямо в папках на диске и NAS. Vo-Ve для Windows и Linux. Бесплатно, с открытым исходным кодом.">
+  <meta property="og:title" content="Vo-Ve · View Only, View Everything">
+  <meta property="og:description" content="Просмотр графики и макетов без запуска редактора.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://vo-ve.ru/">
+  <meta property="og:image" content="https://vo-ve.ru/assets/images/screen-blue.webp">
+  <meta property="og:image:alt" content="Серия морских плакатов в Vo-Ve">
+  <link rel="canonical" href="https://vo-ve.ru/">
+  <link rel="preload" href="assets/fonts/line-seed-jp-bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="assets/images/application-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="script.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+  </svg>
+  <a class="skip" href="#main">К содержанию</a>
+  <header id="top">
+    <div class="wrap bar">
+      <a class="brand" href="#top" aria-label="Vo-Ve, в начало"><img src="assets/images/general-logo.svg" width="48" height="48" alt=""></a>
+      <button id="menu" aria-controls="sections" aria-expanded="false" aria-label="Меню"><span></span></button>
+      <nav id="sections" aria-label="Разделы сайта">
+        <a href="#interface">Интерфейс</a>
+        <a href="#features">Возможности</a>
+        <a href="#formats">Форматы</a>
+        <a href="#download">Скачать</a>
+      </nav>
+      <a class="git" href="https://github.com/dercar2/VO-VE">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.66 22.61c.58.1.79-.25.79-.56v-2.16c-3.23.7-3.91-1.37-3.91-1.37-.52-1.34-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.72 1.26 3.38.96.1-.75.41-1.26.74-1.55-2.58-.3-5.3-1.29-5.3-5.75 0-1.27.46-2.3 1.2-3.12-.12-.29-.52-1.48.12-3.08 0 0 .99-.32 3.19 1.19a11.3 11.3 0 0 1 5.81 0c2.21-1.51 3.2-1.19 3.2-1.19.64 1.6.24 2.79.12 3.08.75.82 1.2 1.85 1.2 3.12 0 4.47-2.72 5.45-5.31 5.74.42.36.79 1.06.79 2.14v3.2c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>GitHub</a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <picture aria-hidden="true">
+        <source media="(max-width: 700px)" srcset="assets/images/riviera-mobile.webp">
+        <img src="assets/images/riviera-wide.webp" width="1536" height="1024" fetchpriority="high" alt="">
+      </picture>
+      <div class="wrap intro">
+        <div class="intro-content">
+          <h1 id="title"><img src="assets/images/full-logo.svg" width="1035" height="195" alt="Vo-Ve. View only, view everything"></h1>
+          <div class="intro-details">
+            <p class="lead">Лёгкий просмотрщик графики и макетов для дизайнеров, типографий и издательств.</p>
+            <div class="actions">
+              <a class="primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Скачать Vo-Ve</a>
+              <span>Windows и Linux <br>Vo-Ve 1.1.0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <svg class="gulls" viewBox="0 0 300 142" aria-hidden="true">
+        <defs>
+          <path id="gull" d="M0 1C19 -2 39 5 50 24C61 5 81 -2 100 1C78 4 58 16 54 38L46 38C42 16 22 4 0 1Z"/>
+        </defs>
+        <g transform="translate(14 91) rotate(-8) scale(.43)"><use href="#gull"/></g>
+        <g transform="translate(78 39) rotate(7) scale(.78)"><use href="#gull"/></g>
+        <g transform="translate(174 103) rotate(-12) scale(.53)"><use href="#gull"/></g>
+        <g transform="translate(225 20) rotate(-4) scale(.32)"><use href="#gull"/></g>
+      </svg>
+      <img class="yacht" src="assets/images/yacht.webp" width="560" height="560" alt="">
+    </section>
+    <section class="wrap demo section" id="interface">
+      <div class="heading">
+        <div><p class="label">Интерфейс</p><h2>Превью всех форматов.</h2></div>
+        <div class="themes" role="group" aria-label="Тема Vo-Ve">
+          <span id="theme-name" aria-live="polite">Бриз</span>
+          <button data-theme="snow" aria-label="Север" title="Север" aria-pressed="false"></button>
+          <button data-theme="cream" aria-label="Ваниль" title="Ваниль" aria-pressed="false"></button>
+          <button data-theme="blue" aria-label="Бриз" title="Бриз" aria-pressed="true"></button>
+          <button data-theme="twilight" aria-label="Сумерки" title="Сумерки" aria-pressed="false"></button>
+        </div>
+      </div>
+      <a class="shot boat-frame" href="assets/images/screen-blue.webp" aria-label="Увеличить снимок интерфейса">
+        <img id="screen" src="assets/images/screen-blue.webp" alt="Vo-Ve в теме «Бриз». Слева двенадцать плакатов, в том числе «Катер» в GIF, справа крупно «Диско» в PSD" width="1380" height="685">
+      </a>
+
+    </section>
+    <div id="features">
+      <section class="band sky">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Превью папок</p>
+            <h2>Помните маяк, но не имя файла?</h2>
+            <p>На значке папки Vo-Ve собирает мозаику из нескольких макетов. Знакомая красно-белая башня подсказывает, куда идти дальше.</p>
+            <p>«Лето», «Побережье», «Мыс». Среди шестнадцати плакатов находим маяк и рассматриваем его крупно, не теряя из виду остальные работы.</p>
+          </div>
+          <a class="shot demo-film" href="assets/images/folders.gif" aria-label="Увеличить демонстрацию превью папок">
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="assets/images/screen-folders.webp">
+              <img src="assets/images/folders-start.webp" alt="По мозаикам открываем «Лето», «Побережье» и «Мыс». Слева выделен «Маяк» среди 16 макетов, справа виден крупный плакат." width="732" height="416" loading="lazy">
+            </picture>
+          </a>
+        </div>
+      </section>
+      <section class="band dark" id="folder-preview">
+        <div class="wrap pair section">
+          <div class="copy">
+            <p class="label">Мозаика в окне просмотра</p>
+            <h2>Загляните в папку, не&nbsp;открывая её</h2>
+            <p>Щёлкните по папке один раз. В окне просмотра справа появится крупная мозаика из тех же макетов, что и на значке папки. В ней до четырёх работ.</p>
+            <p>Выберите соседнюю папку, чтобы сравнить серии. Весь каталог остаётся перед глазами.</p>
+          </div>
+          <div class="mosaic-demo" role="group" aria-label="Просмотр выбранной папки">
+            <div class="mosaic-list">
+              <button type="button" aria-pressed="true" aria-controls="sails">
+                <img src="assets/images/mosaic-sails.webp" alt="" width="772" height="772" loading="lazy">Паруса
+              </button>
+              <button type="button" aria-pressed="false" aria-controls="flight">
+                <img src="assets/images/mosaic-flight.webp" alt="" width="772" height="772" loading="lazy">Авиация
+              </button>
+              <button type="button" aria-pressed="false" aria-controls="party">
+                <img src="assets/images/mosaic-party.webp" alt="" width="772" height="772" loading="lazy">Вечеринки
+              </button>
+            </div>
+            <div class="mosaic-pane">
+              <figure id="sails">
+                <img src="assets/images/mosaic-sails.webp" alt="Жёлтый парус, капитан, клипер и регата" width="772" height="772" loading="lazy">
+                <figcaption>Паруса</figcaption>
+              </figure>
+              <figure id="flight" hidden>
+                <img src="assets/images/mosaic-flight.webp" alt="Авиалайнер, биплан, воздушный шар и лётчица" width="772" height="772" loading="lazy">
+                <figcaption>Авиация</figcaption>
+              </figure>
+              <figure id="party" hidden>
+                <img src="assets/images/mosaic-party.webp" alt="Джаз, коктейль, танго и фейерверк" width="772" height="772" loading="lazy">
+                <figcaption>Вечеринки</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="band">
+        <div class="wrap pair section">
+          <div class="copy">
+            <p class="label">Каталоги</p>
+            <h2>Все подпапки одним взглядом</h2>
+            <p>Режим «Глаз» показывает файлы из всех вложенных папок вместе. Так удобно сравнивать варианты одного заказа, разложенные по датам.</p>
+            <p>Оригиналы остаются на своих местах, будь то диск компьютера, сервер или NAS.</p>
+            <button type="button" class="eye" aria-controls="catalogs" aria-pressed="false" title="Показать файлы из подпапок">
+              <svg viewBox="-11 -11 22 22" aria-hidden="true">
+                <circle r="10.71" fill="#5ba9b3"/>
+                <circle r="9.29" fill="#f1e4bb"/>
+                <circle cx=".94" cy="-.26" r="6.035" fill="currentColor"/>
+                <circle cx=".94" cy="-.26" r="3.45" fill="#5ba9b3"/>
+                <circle cx="3.1" cy="-2.68" r="2.15" fill="#f1e4bb"/>
+              </svg>
+              <span>Режим «Глаз»</span>
+            </button>
+          </div>
+          <div class="prints" id="catalogs" aria-hidden="true">
+            <div class="album">
+              <img src="assets/images/liner.webp" alt="" loading="lazy">
+              <img src="assets/images/beach.webp" alt="" loading="lazy">
+              <span class="folder"><b>Июнь</b></span>
+            </div>
+            <div class="album">
+              <img src="assets/images/swallow.webp" alt="" loading="lazy">
+              <img src="assets/images/lighthouse.webp" alt="" loading="lazy">
+              <span class="folder"><b>Июль</b></span>
+            </div>
+            <div class="album">
+              <img src="assets/images/palms.webp" alt="" loading="lazy">
+              <img src="assets/images/disco.webp" alt="" loading="lazy">
+              <span class="folder"><b>Август</b></span>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="band sky">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Поиск по имени</p>
+            <h2>Из двенадцати осталось четыре</h2>
+            <p>Наберите «Море», и из двенадцати макетов останутся видны четыре. Vo-Ve отбирает файлы по имени с каждой введённой буквой.</p>
+            <p>Забыли, где лежит заказ? Глобальный поиск использует индекс Everything в Windows или plocate в Linux. Оба компонента устанавливаются отдельно.</p>
+          </div>
+          <a class="shot search demo-film" href="assets/images/filter.gif" aria-label="Увеличить демонстрацию поиска">
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="assets/images/screen-filter.webp">
+              <img src="assets/images/filter-start.webp" alt="В поле «Локально» по буквам набирают «Море». Из двенадцати макетов остаются «Волна», «Грот», «Дельфины» и «Круиз»." width="858" height="600" loading="lazy">
+            </picture>
+          </a>
+        </div>
+      </section>
+      <section class="band" id="multipage">
+        <div class="wrap pair section">
+          <div class="copy">
+            <p class="label">Многостраничные PDF и AI</p>
+            <h2>Листайте макет прямо в каталоге</h2>
+            <p>У двух буклетов одинаковая обложка? Сравните внутренние страницы, не открывая редактор. Рядом с именем файла видно, сколько в нём страниц.</p>
+            <p>Листайте стрелками или введите номер страницы. В файлах AI можно листать монтажные области, если Illustrator сохранил их как отдельные страницы PDF.</p>
+          </div>
+          <div class="page-demo" role="group" aria-label="Пример постраничного просмотра">
+            <div class="documents" role="group" aria-label="Макеты">
+              <button type="button" aria-pressed="true" aria-controls="riviera" aria-label="Ривьера, PDF, 4 страницы">
+                <img src="assets/images/riviera-1.webp" width="354" height="354" alt="" loading="lazy">
+                <span>Ривьера <b>4</b></span><strong>PDF</strong>
+              </button>
+              <button type="button" aria-pressed="false" aria-controls="travel" aria-label="Рейсы, AI, 3 страницы">
+                <img src="assets/images/travel-1.webp" width="354" height="354" alt="" loading="lazy">
+                <span>Рейсы <b>3</b></span><strong>AI</strong>
+              </button>
+            </div>
+            <div class="page-view">
+              <div class="page-controls">
+                <button type="button" aria-label="Предыдущая страница" title="Предыдущая страница" disabled></button>
+                <label><input aria-label="Номер страницы" title="Номер страницы" inputmode="numeric" value="1" maxlength="1" autocomplete="off"> / <span>4</span></label>
+                <button type="button" aria-label="Следующая страница" title="Следующая страница"></button>
+              </div>
+              <div class="page-art" aria-live="polite">
+                <div id="riviera">
+                  <img src="assets/images/riviera-1.webp" width="354" height="354" alt="Ривьера, 1: девушка в жёлтом платке" loading="lazy">
+                  <img src="assets/images/riviera-2.webp" width="354" height="354" alt="Ривьера, 2: Санторини" loading="lazy" hidden>
+                  <img src="assets/images/riviera-3.webp" width="354" height="354" alt="Ривьера, 3: ныряльщица" loading="lazy" hidden>
+                  <img src="assets/images/riviera-4.webp" width="354" height="354" alt="Ривьера, 4: огни на пристани" loading="lazy" hidden>
+                </div>
+                <div id="travel" hidden>
+                  <img src="assets/images/travel-1.webp" width="354" height="354" alt="Рейсы, 1: стюардесса" loading="lazy">
+                  <img src="assets/images/travel-2.webp" width="354" height="354" alt="Рейсы, 2: экспресс" loading="lazy" hidden>
+                  <img src="assets/images/travel-3.webp" width="354" height="354" alt="Рейсы, 3: автобус" loading="lazy" hidden>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="band dark">
+        <div class="wrap pair section operations">
+          <div>
+            <h2 id="operations-title">Работа с файлами</h2>
+            <div class="choices" role="tablist" aria-labelledby="operations-title" aria-orientation="vertical">
+              <button type="button" role="tab" id="tab-move" aria-controls="move" aria-selected="true">Перемещение</button>
+              <button type="button" role="tab" id="tab-copy" aria-controls="copy" aria-selected="false" tabindex="-1">Копирование</button>
+              <button type="button" role="tab" id="tab-rename" aria-controls="rename" aria-selected="false" tabindex="-1">Переименование</button>
+              <button type="button" role="tab" id="tab-batch" aria-controls="batch" aria-selected="false" tabindex="-1">Пакетное переименование</button>
+              <button type="button" role="tab" id="tab-delete" aria-controls="delete" aria-selected="false" tabindex="-1">Удаление</button>
+            </div>
+          </div>
+          <div class="scenes">
+            <div role="tabpanel" id="move" aria-labelledby="tab-move" tabindex="0">
+              <div class="scene" aria-hidden="true">
+                <span class="folder"><b>Макеты</b></span>
+                <i class="route"></i>
+                <img class="traveler" src="assets/images/regatta.webp" alt="" loading="lazy">
+                <span class="folder"><b>Печать</b></span>
+              </div>
+              <p>Перетащите файл в папку, удерживая Shift. В исходной папке его больше не будет.</p>
+            </div>
+            <div role="tabpanel" id="copy" aria-labelledby="tab-copy" tabindex="0" hidden>
+              <div class="scene" aria-hidden="true">
+                <span class="folder"><b>Макеты</b></span>
+                <img class="original" src="assets/images/regatta.webp" alt="" loading="lazy">
+                <i class="route"></i>
+                <img class="traveler" src="assets/images/regatta.webp" alt="" loading="lazy">
+                <span class="folder"><b>Печать</b></span>
+              </div>
+              <p>Перетащите файл в папку без Shift. Оригинал останется на месте.</p>
+            </div>
+            <div role="tabpanel" id="rename" aria-labelledby="tab-rename" tabindex="0" hidden>
+              <div class="scene" aria-hidden="true">
+                <div class="proof"><img src="assets/images/lemons.webp" alt="" loading="lazy"><div class="names"><s>IMG_0421</s><b>Лимоны</b></div></div>
+              </div>
+              <p>Измените имя файла и, если нужно, его расширение.</p>
+            </div>
+            <div role="tabpanel" id="batch" aria-labelledby="tab-batch" tabindex="0" hidden>
+              <div class="scene" aria-hidden="true">
+                <div class="proof"><img src="assets/images/beach.webp" alt="" loading="lazy"><div class="names"><s>DSC_0124</s><b>Лето_01</b></div></div>
+                <div class="proof"><img src="assets/images/lighthouse.webp" alt="" loading="lazy"><div class="names"><s>DSC_0128</s><b>Лето_02</b></div></div>
+                <div class="proof"><img src="assets/images/disco.webp" alt="" loading="lazy"><div class="names"><s>DSC_0132</s><b>Лето_03</b></div></div>
+              </div>
+              <p>Задайте общее имя и нумерацию для целой серии макетов.</p>
+            </div>
+            <div role="tabpanel" id="delete" aria-labelledby="tab-delete" tabindex="0" hidden>
+              <div class="scene" aria-hidden="true">
+                <img class="discard" src="assets/images/plane.webp" alt="" loading="lazy"><span class="bin"><i></i></span>
+              </div>
+              <p>Перетащите макет в Корзину Vo-Ve. До очистки корзины его можно восстановить.</p>
+            </div>
+          </div>
+          <noscript><p>Vo-Ve поддерживает перемещение, копирование, одиночное и пакетное переименование и удаление в корзину.</p></noscript>
+        </div>
+      </section>
+      <section class="band sky">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Нативные приложения</p>
+            <h2>Из Vo&#8209;Ve прямо в редактор</h2>
+            <p>Нашли нужный макет? Дважды щёлкните по миниатюре. Vo-Ve откроет оригинал в приложении по умолчанию для этого формата в Windows или Linux.</p>
+            <p>Нужен другой редактор? Добавьте его в меню «Открыть с помощью». Vo-Ve сохранит его в списке, не меняя системные настройки.</p>
+          </div>
+          <div class="editor-display">
+            <div class="print-stack" aria-hidden="true">
+              <img src="assets/images/balloon.webp" width="200" height="200" alt="" loading="lazy">
+              <img src="assets/images/flamingo.webp" width="200" height="200" alt="" loading="lazy">
+              <img src="assets/images/yellow-sail.webp" width="200" height="200" alt="" loading="lazy">
+              <img src="assets/images/coastal-drive.webp" width="200" height="200" alt="" loading="lazy">
+            </div>
+            <div class="back-prints">
+              <figure><img src="assets/images/daisies.webp" width="200" height="200" alt="" loading="lazy"><figcaption>Affinity</figcaption></figure>
+              <figure><img src="assets/images/arch.webp" width="200" height="200" alt="" loading="lazy"><figcaption>PDF</figcaption></figure>
+            </div>
+            <ul class="editors" aria-label="Примеры открытия файлов в установленных редакторах">
+              <li>
+                <img src="assets/images/jazz.webp" width="200" height="200" alt="" loading="lazy">
+                <span>Джаз <b class="psd">PSD</b></span>
+                <i aria-hidden="true"></i><strong>Photoshop</strong>
+              </li>
+              <li>
+                <img src="assets/images/regatta-race.webp" width="200" height="200" alt="" loading="lazy">
+                <span>Регата <b class="ai">AI</b></span>
+                <i aria-hidden="true"></i><strong>Illustrator</strong>
+              </li>
+              <li>
+                <img src="assets/images/scooter.webp" width="200" height="200" alt="" loading="lazy">
+                <span>Скутер <b class="cdr">CDR</b></span>
+                <i aria-hidden="true"></i><strong>CorelDRAW</strong>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+      <section class="band dark" id="clean-interface">
+        <div class="wrap pair section">
+          <div class="copy">
+            <p class="label">Чистый интерфейс</p>
+            <h2>Больше места для макетов</h2>
+            <p>Навигация, поиск, сортировка и масштаб уместились в одну строку. Пока вы рассматриваете макет справа, соседние варианты остаются перед глазами слева.</p>
+            <p>Без тегов, рейтингов и коллекций. Vo-Ve показывает файлы в ваших папках, а ретушь и правки оставляет любимому редактору.</p>
+          </div>
+          <a class="shot workspace" href="assets/images/screen-cream.webp" aria-label="Увеличить снимок интерфейса в теме «Ваниль»">
+            <img src="assets/images/screen-cream.webp" width="1380" height="685" loading="lazy" alt="Vo-Ve в теме «Ваниль». Под одной строкой инструментов слева видны двенадцать макетов, справа открыто превью плаката «Диско».">
+          </a>
+        </div>
+      </section>
+    </div>
+    <section class="wrap section formats" id="formats">
+      <p class="label">Форматы</p>
+      <h2>Что можно увидеть в Vo-Ve</h2>
+      <div class="specs">
+        <details>
+          <summary>Печать и вёрстка <small><b class="pdf">PDF</b>, <b class="ai">AI</b>, <b class="cdr">CDR</b>, <b class="indd">INDD</b>, <b class="idml">IDML</b></small></summary>
+          <p>У PDF есть постраничный просмотр.</p>
+          <p>PDF-совместимые AI открываются тем же способом.</p>
+          <p>Для классических AI, PS и EPS нужен Ghostscript.</p>
+          <p>Из CDR программа извлекает лучшее встроенное превью.</p>
+          <p>Для INDD, INDT и IDML показывает первое сохранённое изображение.</p>
+          <p>Если превью отсутствует, Vo-Ve не восстанавливает вёрстку.</p>
+        </details>
+        <details>
+          <summary>Фото и растр <small><b class="jpg">JPG</b>, <b class="png">PNG</b>, <b class="tiff">TIFF</b>, <b class="heic">HEIC</b>, <b class="avif">AVIF</b>, <b class="raw">RAW</b></small></summary>
+          <p>Также поддерживаются BMP, GIF, ICO, WebP, HEIF и JPEG XL.</p>
+          <p>Vo-Ve учитывает встроенные ICC-профили.</p>
+          <p>Для RAW программа берёт встроенный JPEG, включая файлы CR2, CR3, NEF, ARW и DNG.</p>
+        </details>
+        <details>
+          <summary>Слои и иллюстрации <small><b class="psd">PSD</b>, <b class="psb">PSB</b>, <b class="af">AF</b>, <b class="xcf">XCF</b>, <b class="kra">KRA</b>, <b class="ora">ORA</b></small></summary>
+          <p>Для Photoshop, Krita и OpenRaster используется сведённое изображение.</p>
+          <p>Для файлов Affinity (AF, AFDESIGN, AFPHOTO, AFPUB и AFTEMPLATE) нужен сохранённый PNG-просмотр.</p>
+          <p>XCF версий 0–19 читается встроенным декодером без установки GIMP.</p>
+        </details>
+        <details>
+          <summary>Векторы и чертежи <small><b class="svg">SVG</b>, <b class="svgz">SVGZ</b>, <b class="plt">PLT</b>, <b class="hpgl">HPGL</b>, <b class="dxf">DXF</b></small></summary>
+          <p>SVG и SVGZ отрисовываются отдельно от интерфейса.</p>
+          <p>Для плоттерных файлов поддерживается часть команд HPGL.</p>
+          <p>В ASCII DXF программа ищет сохранённую миниатюру.</p>
+        </details>
+      </div>
+    </section>
+    <section id="download" class="sky">
+      <div class="wrap section landing">
+        <div>
+          <p class="label">Для скачивания: 1.0.13 Beta</p>
+          <h2>Скачать Vo-Ve</h2>
+          <p>Бесплатно, с открытым исходным кодом. GPL-3.0-or-later.</p>
+          <div class="packages">
+            <a class="primary" href="https://github.com/dercar2/VO-VE/releases/download/v1.0.13/VO-VE-1.0.13-windows-x64-setup.exe"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Windows x64 <small>EXE · 19 МБ</small></a>
+            <a class="primary secondary" href="https://github.com/dercar2/VO-VE/releases/download/v1.0.13/vo-ve_1.0.13_amd64.deb"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Linux amd64 <small>DEB · 9,1 МБ</small></a>
+          </div>
+          <div class="links"><a href="https://github.com/dercar2/VO-VE/releases">Все релизы</a><a href="https://github.com/dercar2/VO-VE/releases/download/v1.0.13/SHA256SUMS.txt">Контрольные суммы</a></div>
+        </div>
+        <img src="assets/images/waves.webp" loading="lazy" width="356" height="356" alt="">
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <strong>Vo-Ve</strong>
+      <div class="links"><a href="https://github.com/dercar2/VO-VE/tree/v1.0.13/Source">Исходный код</a><a href="https://github.com/dercar2/VO-VE/issues">Сообщить о проблеме</a><a href="https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip">Лицензии</a></div>
+      <small>Идея и дизайн · dercar<br>Программирование · Rubilaks</small>
+    </div>
+  </footer>
+  <dialog aria-label="Снимок Vo-Ve">
+    <form method="dialog"><button aria-label="Закрыть"><svg class="icon" aria-hidden="true"><use href="#cross"/></svg></button></form>
+    <div class="zoom"><div><img alt=""></div></div>
+  </dialog>
+</body>
+</html>

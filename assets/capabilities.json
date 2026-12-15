@@ -1,0 +1,134 @@
+{
+  "schema_version": 2,
+  "product": "VO-VE",
+  "product_version": "1.1.0",
+  "download_version": "1.0.13",
+  "release_channel": "Beta",
+  "source_commit": "cf4acfef6b234454e7a46a7dd26c90a094e444f5",
+  "generated_on": "2026-12-16",
+  "public_release_available": false,
+  "platform_packages": [
+    {
+      "platform": "Windows",
+      "architecture": "x64",
+      "status": "published_verified",
+      "installer": "VO-VE-1.0.13-windows-x64-setup.exe",
+      "public": true
+    },
+    {
+      "platform": "Linux",
+      "tested_distribution": "Debian 13",
+      "architecture": "amd64",
+      "status": "published_verified",
+      "package": "vo-ve_1.0.13_amd64.deb",
+      "public": true
+    }
+  ],
+  "format_capabilities": [
+    {
+      "formats": ["JPG", "JPEG", "JFIF", "PNG", "BMP", "GIF", "ICO", "TIFF"],
+      "method": "bounded raster decoding in an isolated worker",
+      "limits": "first still image where the container can be animated; embedded ICC is preferred"
+    },
+    {
+      "formats": ["WebP"],
+      "method": "decode-only through libwebp",
+      "limits": "no encoder or auxiliary WebP tools"
+    },
+    {
+      "formats": ["HEIF", "HEIC", "AVIF"],
+      "method": "main image through libheif with orientation, alpha and color profile",
+      "limits": "SDR preview; unsupported HDR transfer functions are rejected honestly"
+    },
+    {
+      "formats": ["JPEG XL"],
+      "method": "first composited SDR image through libjxl",
+      "limits": "embedded ICC is preserved; animation is not played"
+    },
+    {
+      "formats": ["PDF"],
+      "method": "MuPDF thumbnails and large preview",
+      "limits": "page count and paging are supported; document content is never edited"
+    },
+    {
+      "formats": ["PDF-compatible AI"],
+      "method": "PDF contour through MuPDF",
+      "limits": "requires a valid PDF-compatible representation"
+    },
+    {
+      "formats": ["PS", "EPS", "classic AI"],
+      "method": "rendering through separately installed Ghostscript",
+      "limits": "unavailable when Ghostscript is absent"
+    },
+    {
+      "formats": ["CDR"],
+      "method": "best embedded preview without CorelDRAW",
+      "limits": "not a complete vector reconstruction"
+    },
+    {
+      "formats": ["PSD", "PSB"],
+      "method": "embedded composite for RGB, CMYK, Lab and Gray documents",
+      "limits": "layers are not reconstructed; supported composite depths are documented in the project README"
+    },
+    {
+      "formats": ["CR2", "CR3", "DNG", "NEF", "NRW", "ORF", "PEF", "RAF", "RW2", "SRW", "ARW"],
+      "method": "embedded JPEG through PIEX",
+      "limits": "no sensor demosaicing"
+    },
+    {
+      "formats": ["SVG", "SVGZ"],
+      "method": "isolated rendering through resvg",
+      "limits": "bounded input and output"
+    },
+    {
+      "formats": ["INDD", "INDT"],
+      "method": "first stored document preview",
+      "limits": "no InDesign layout, font or external-link reconstruction"
+    },
+    {
+      "formats": ["IDML"],
+      "method": "first stored JPEG from XMP metadata.xml",
+      "limits": "not a full layout render"
+    },
+    {
+      "formats": ["afphoto", "afdesign", "afpub", "af", "aftemplate"],
+      "method": "stored Affinity PNG preview when present",
+      "limits": "documents without a valid stored preview are rejected"
+    },
+    {
+      "formats": ["KRA", "ORA"],
+      "method": "stored merged image",
+      "limits": "layers are not reconstructed"
+    },
+    {
+      "formats": ["XCF 0-19"],
+      "method": "embedded compact KImageFormats reader for NONE, RLE and zlib tiles",
+      "limits": "XCF 20 and newer are not claimed; GIMP is neither required nor launched"
+    },
+    {
+      "formats": ["PLT", "HPGL"],
+      "method": "verified command subset through GNU hp2xx and the SVG worker",
+      "limits": "unsupported commands fail explicitly"
+    },
+    {
+      "formats": ["DXF"],
+      "method": "stored THUMBNAILIMAGE in ASCII DXF",
+      "limits": "no complete CAD rendering"
+    }
+  ],
+  "global_search": [
+    {
+      "platform": "Windows",
+      "provider": "Everything",
+      "installation": "separate and optional"
+    },
+    {
+      "platform": "Linux",
+      "provider": "plocate",
+      "installation": "separate and optional"
+    }
+  ],
+  "not_claimed": ["XCF 20+", "CPT", "AKVIS"],
+  "general_boundary": "A file extension alone is not proof of a supported structure. VO-VE validates the signature and container before showing a preview.",
+  "source_of_truth": "https://github.com/dercar2/VO-VE/blob/v1.0.13/README.ru.md#поддерживаемые-форматы"
+}
