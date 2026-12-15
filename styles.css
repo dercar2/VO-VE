@@ -125,7 +125,8 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 .ports.play figure{animation:rise .65s backwards}
 .ports.play figure:nth-child(2){animation-delay:.45s}
 .ports.play figure:last-child{animation-delay:.9s}
-.horizon{display:grid;place-items:center;min-height:104px;text-align:center;background:#bddedb url(assets/images/riviera-wide.webp) center 71.5%/cover no-repeat;font-size:1.65rem;font-weight:700;color:var(--ink);padding-bottom:22px}
+.horizon{display:grid;place-items:center;min-height:104px;background:#bddedb url(assets/images/riviera-wide.webp) center 71.5%/cover no-repeat;padding-bottom:22px}
+.horizon img{width:min(82%,310px)}
 .sizes{display:flex;gap:12%;margin:1.8rem 0 1rem;border-top:1px solid var(--rule);padding-top:1rem}
 .sizes div{display:flex;flex-direction:column-reverse}
 .sizes dt{font-size:.92rem}
@@ -135,7 +136,7 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 @media(prefers-reduced-motion:no-preference){
   html:not(.no-js) .workspace::before,html:not(.no-js) .workspace::after{
     content:"";position:absolute;inset:1px;pointer-events:none;border-radius:4px;
-    background:url(assets/images/screen-cream.webp) center/100% 100% no-repeat;
+    background:url(assets/images/screen-holiday.webp) center/100% 100% no-repeat;
     transform:var(--offset);
   }
   .workspace::before{clip-path:inset(0 0 95.62%);--offset:translateY(-13%)}
@@ -419,7 +420,8 @@ body:has(dialog[open]){overflow:hidden}
   .lead{font-size:1rem}
   .hero .actions{gap:10px;margin-top:24px}
   .actions .primary{font-size:1rem;min-height:50px}
-  .horizon{min-height:82px;padding-bottom:24px;font-size:1.2rem}
+  .horizon{min-height:82px;padding-bottom:24px}
+  .horizon img{max-width:248px}
   .ports,.proofs{font-size:.86rem}
   .ports img{border-width:3px}
   .ports figcaption{position:relative;left:50%;width:max-content;transform:translateX(-50%)}
