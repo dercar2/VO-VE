@@ -50,9 +50,9 @@
         <div class="intro-content">
           <h1 id="title"><img src="assets/images/full-logo.svg" width="1035" height="195" alt="Vo-Ve. View only, view everything"></h1>
           <div class="intro-details">
-            <p class="lead">Лёгкий просмотрщик графики и макетов для дизайнеров, типографий и издательств.</p>
+            <p class="lead">Лёгкий просмотрщик графики и макетов для дизайнеров, типографий и издательств.<br>Просматривайте CDR, AI, PSD, PDF и другие форматы прямо в папках, без запуска редакторов.</p>
             <div class="actions">
-              <a class="primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Скачать Vo-Ve</a>
+              <a class="primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Скачать Vo-Ve бесплатно</a>
               <span>Windows и Linux <br>Vo-Ve 1.1.0</span>
             </div>
           </div>
@@ -86,8 +86,23 @@
 
     </section>
     <div id="features">
-      <section class="band sky">
+      <section class="band sky" id="without-editors">
         <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Просмотр без установки редакторов</p>
+            <h2>Что внутри файла?</h2>
+            <p>Клиент прислал три макета в CDR, PSD и INDD. Чтобы выбрать нужный, не обязательно устанавливать CorelDRAW, Photoshop и InDesign.</p>
+            <p>Для CDR и INDD Vo-Ve берёт превью, сохранённое в документе, а для PSD показывает сведённое изображение. Если их в файле нет, собрать макет заново просмотрщик не сможет.</p>
+          </div>
+          <div class="proofs" aria-hidden="true">
+            <figure><img src="assets/images/dive.webp" width="340" height="340" alt="" loading="lazy"><figcaption>CDR</figcaption></figure>
+            <figure><img src="assets/images/tango.webp" width="340" height="340" alt="" loading="lazy"><figcaption>PSD</figcaption></figure>
+            <figure><img src="assets/images/camera.webp" width="340" height="340" alt="" loading="lazy"><figcaption>INDD</figcaption></figure>
+          </div>
+        </div>
+      </section>
+      <section class="band">
+        <div class="wrap pair section">
           <div class="copy">
             <p class="label">Превью папок</p>
             <h2>Помните маяк, но не имя файла?</h2>
@@ -98,6 +113,22 @@
             <picture>
               <source media="(prefers-reduced-motion: reduce)" srcset="assets/images/screen-folders.webp">
               <img src="assets/images/folders-start.webp" alt="По мозаикам открываем «Лето», «Побережье» и «Мыс». Слева выделен «Маяк» среди 16 макетов, справа виден крупный плакат." width="732" height="416" loading="lazy">
+            </picture>
+          </a>
+        </div>
+      </section>
+      <section class="band sky">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Поиск по имени</p>
+            <h2>Из двенадцати осталось четыре</h2>
+            <p>Наберите «Море», и из двенадцати макетов останутся видны четыре. Vo-Ve отбирает файлы по имени с каждой введённой буквой.</p>
+            <p>Забыли, где лежит заказ? Глобальный поиск использует индекс Everything в Windows или plocate в Linux. Оба компонента устанавливаются отдельно.</p>
+          </div>
+          <a class="shot search demo-film" href="assets/images/filter.gif" aria-label="Увеличить демонстрацию поиска">
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="assets/images/screen-filter.webp">
+              <img src="assets/images/filter-start.webp" alt="В поле «Локально» по буквам набирают «Море». Из двенадцати макетов остаются «Волна», «Грот», «Дельфины» и «Круиз»." width="858" height="600" loading="lazy">
             </picture>
           </a>
         </div>
@@ -139,61 +170,8 @@
           </div>
         </div>
       </section>
-      <section class="band">
-        <div class="wrap pair section">
-          <div class="copy">
-            <p class="label">Каталоги</p>
-            <h2>Все подпапки одним взглядом</h2>
-            <p>Режим «Глаз» показывает файлы из всех вложенных папок вместе. Так удобно сравнивать варианты одного заказа, разложенные по датам.</p>
-            <p>Оригиналы остаются на своих местах, будь то диск компьютера, сервер или NAS.</p>
-            <button type="button" class="eye" aria-controls="catalogs" aria-pressed="false" title="Показать файлы из подпапок">
-              <svg viewBox="-11 -11 22 22" aria-hidden="true">
-                <circle r="10.71" fill="#5ba9b3"/>
-                <circle r="9.29" fill="#f1e4bb"/>
-                <circle cx=".94" cy="-.26" r="6.035" fill="currentColor"/>
-                <circle cx=".94" cy="-.26" r="3.45" fill="#5ba9b3"/>
-                <circle cx="3.1" cy="-2.68" r="2.15" fill="#f1e4bb"/>
-              </svg>
-              <span>Режим «Глаз»</span>
-            </button>
-          </div>
-          <div class="prints" id="catalogs" aria-hidden="true">
-            <div class="album">
-              <img src="assets/images/liner.webp" alt="" loading="lazy">
-              <img src="assets/images/beach.webp" alt="" loading="lazy">
-              <span class="folder"><b>Июнь</b></span>
-            </div>
-            <div class="album">
-              <img src="assets/images/swallow.webp" alt="" loading="lazy">
-              <img src="assets/images/lighthouse.webp" alt="" loading="lazy">
-              <span class="folder"><b>Июль</b></span>
-            </div>
-            <div class="album">
-              <img src="assets/images/palms.webp" alt="" loading="lazy">
-              <img src="assets/images/disco.webp" alt="" loading="lazy">
-              <span class="folder"><b>Август</b></span>
-            </div>
-          </div>
-        </div>
-      </section>
-      <section class="band sky">
-        <div class="wrap pair reverse section">
-          <div class="copy">
-            <p class="label">Поиск по имени</p>
-            <h2>Из двенадцати осталось четыре</h2>
-            <p>Наберите «Море», и из двенадцати макетов останутся видны четыре. Vo-Ve отбирает файлы по имени с каждой введённой буквой.</p>
-            <p>Забыли, где лежит заказ? Глобальный поиск использует индекс Everything в Windows или plocate в Linux. Оба компонента устанавливаются отдельно.</p>
-          </div>
-          <a class="shot search demo-film" href="assets/images/filter.gif" aria-label="Увеличить демонстрацию поиска">
-            <picture>
-              <source media="(prefers-reduced-motion: reduce)" srcset="assets/images/screen-filter.webp">
-              <img src="assets/images/filter-start.webp" alt="В поле «Локально» по буквам набирают «Море». Из двенадцати макетов остаются «Волна», «Грот», «Дельфины» и «Круиз»." width="858" height="600" loading="lazy">
-            </picture>
-          </a>
-        </div>
-      </section>
       <section class="band" id="multipage">
-        <div class="wrap pair section">
+        <div class="wrap pair reverse section">
           <div class="copy">
             <p class="label">Многостраничные PDF и AI</p>
             <h2>Листайте макет прямо в каталоге</h2>
@@ -231,6 +209,59 @@
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </section>
+      <p class="horizon" lang="en">View only. View everything.</p>
+      <section class="band">
+        <div class="wrap pair section">
+          <div class="copy">
+            <p class="label">Каталоги</p>
+            <h2>Все подпапки одним взглядом</h2>
+            <p>Режим «Глаз» показывает файлы из всех вложенных папок вместе. Так удобно сравнивать варианты одного заказа, разложенные по датам.</p>
+            <p>Оригиналы остаются на своих местах, будь то диск компьютера, сервер или NAS.</p>
+            <button type="button" class="eye" aria-controls="catalogs" aria-pressed="false" title="Показать файлы из подпапок">
+              <svg viewBox="-11 -11 22 22" aria-hidden="true">
+                <circle r="10.71" fill="#5ba9b3"/>
+                <circle r="9.29" fill="#f1e4bb"/>
+                <circle cx=".94" cy="-.26" r="6.035" fill="currentColor"/>
+                <circle cx=".94" cy="-.26" r="3.45" fill="#5ba9b3"/>
+                <circle cx="3.1" cy="-2.68" r="2.15" fill="#f1e4bb"/>
+              </svg>
+              <span>Режим «Глаз»</span>
+            </button>
+          </div>
+          <div class="prints" id="catalogs" aria-hidden="true">
+            <div class="album">
+              <img src="assets/images/liner.webp" alt="" loading="lazy">
+              <img src="assets/images/beach.webp" alt="" loading="lazy">
+              <span class="folder"><b>Июнь</b></span>
+            </div>
+            <div class="album">
+              <img src="assets/images/swallow.webp" alt="" loading="lazy">
+              <img src="assets/images/lighthouse.webp" alt="" loading="lazy">
+              <span class="folder"><b>Июль</b></span>
+            </div>
+            <div class="album">
+              <img src="assets/images/palms.webp" alt="" loading="lazy">
+              <img src="assets/images/disco.webp" alt="" loading="lazy">
+              <span class="folder"><b>Август</b></span>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="band sky" id="network">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Работа с сетевыми ресурсами</p>
+            <h2>Макеты прямо с сервера</h2>
+            <p>Откройте общую папку на файловом сервере или NAS по SMB. Не нужно копировать весь заказ на компьютер, чтобы выбрать один макет.</p>
+            <p>При повторном просмотре Vo-Ve берёт готовые миниатюры из кэша. Если файл не изменился, не придётся тратить время на построение его превью заново.</p>
+          </div>
+          <div class="ports" aria-hidden="true">
+            <figure><img src="assets/images/quay.webp" width="240" height="240" alt="" loading="lazy"><figcaption>Компьютер</figcaption></figure>
+            <figure><img src="assets/images/harbour.webp" width="240" height="240" alt="" loading="lazy"><figcaption>Сервер</figcaption></figure>
+            <figure><img src="assets/images/fort.webp" width="240" height="240" alt="" loading="lazy"><figcaption>NAS</figcaption></figure>
           </div>
         </div>
       </section>
@@ -329,21 +360,29 @@
           </div>
         </div>
       </section>
-      <section class="band dark" id="clean-interface">
+      <section class="band" id="clean-interface">
         <div class="wrap pair section">
           <div class="copy">
-            <p class="label">Чистый интерфейс</p>
+            <p class="label">Лёгкая программа, чистый интерфейс</p>
             <h2>Больше места для макетов</h2>
             <p>Навигация, поиск, сортировка и масштаб уместились в одну строку. Пока вы рассматриваете макет справа, соседние варианты остаются перед глазами слева.</p>
             <p>Без тегов, рейтингов и коллекций. Vo-Ve показывает файлы в ваших папках, а ретушь и правки оставляет любимому редактору.</p>
           </div>
-          <a class="shot workspace" href="assets/images/screen-cream.webp" aria-label="Увеличить снимок интерфейса в теме «Ваниль»">
-            <img src="assets/images/screen-cream.webp" width="1380" height="685" loading="lazy" alt="Vo-Ve в теме «Ваниль». Под одной строкой инструментов слева видны двенадцать макетов, справа открыто превью плаката «Диско».">
-          </a>
+          <div class="footprint">
+            <a class="shot workspace" href="assets/images/screen-cream.webp" aria-label="Увеличить снимок интерфейса в теме «Ваниль»">
+              <img src="assets/images/screen-cream.webp" width="1380" height="685" loading="lazy" alt="Vo-Ve в теме «Ваниль». Под одной строкой инструментов слева видны двенадцать макетов, справа открыто превью плаката «Диско».">
+            </a>
+            <dl class="sizes">
+              <div><dt>Windows · EXE</dt><dd>19 МБ</dd></div>
+              <div><dt>Linux · DEB</dt><dd>9,2 МБ</dd></div>
+            </dl>
+            <p>В Windows около 66 МБ на диске без кэша и 51 МБ оперативной памяти в простое. Замер для версии 1.1.0 на одном компьютере.</p>
+          </div>
         </div>
       </section>
     </div>
-    <section class="wrap section formats" id="formats">
+    <section class="dark formats" id="formats">
+      <div class="wrap section">
       <p class="label">Форматы</p>
       <h2>Что можно увидеть в Vo-Ve</h2>
       <div class="specs">
@@ -374,6 +413,7 @@
           <p>Для плоттерных файлов поддерживается часть команд HPGL.</p>
           <p>В ASCII DXF программа ищет сохранённую миниатюру.</p>
         </details>
+      </div>
       </div>
     </section>
     <section id="download" class="sky">

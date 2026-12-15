@@ -222,7 +222,7 @@ viewer.addEventListener('close', () => {
 document.documentElement.classList.remove('no-js');
 
 const scenes = operations.querySelector('.scenes');
-const demos = document.querySelectorAll('.demo-film, .demo .boat-frame, .mosaic-demo, .page-demo, .scenes, .editor-display, .workspace');
+const demos = document.querySelectorAll('.demo-film, .demo .boat-frame, .mosaic-demo, .page-demo, .scenes, .editor-display, .workspace, .ports, .proofs');
 const posters = new Map([...document.querySelectorAll('.demo-film')].map(link => [link, link.querySelector('img').src]));
 const introductions = new Set(document.querySelectorAll('.pair .copy, .operations > :first-child, .specs, .landing'));
 

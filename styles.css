@@ -44,9 +44,7 @@ nav a:hover,.git:hover,.links a:hover{text-decoration:underline;text-decoration-
 .label{font-weight:700;text-transform:uppercase;font-size:.94rem;display:flex;align-items:center;gap:12px}
 .intro-content{width:min(58%,640px)}
 h1{margin-bottom:32px}
-/* Align the copy with the mark, leaving "View only" in the margin. */
-.intro-details{margin-left:17%}
-.lead{max-width:390px;font-size:1.16rem;line-height:1.5;text-wrap:balance;color:var(--ink)}
+.lead{font-size:1.16rem;line-height:1.5;text-wrap:pretty;color:var(--ink)}
 .actions{gap:24px;margin-top:32px}
 .actions>span{text-align:left;font-size:.92rem;line-height:1.5;font-weight:700}
 .primary{min-height:58px;background:var(--gold);padding:12px 24px;color:#052f3a;gap:12px;font-size:1.07rem;font-weight:700;text-decoration:none;border:1.5px solid var(--ink);border-radius:5px;justify-content:center;transition:background .2s,transform .2s}
@@ -64,7 +62,7 @@ h1{margin-bottom:32px}
 @keyframes sail{0%{transform:translate(17%,2px) rotate(2deg)}50%{transform:translate(0,-4px) rotate(-2deg)}100%{transform:translate(-17%,2px) rotate(1deg)}}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .label{color:var(--blue);margin-bottom:15px}
-.label:before{content:"";width:20px;height:15px;display:block;background:var(--orange);clip-path:polygon(0 0,100% 0,72% 50%,100% 100%,0 100%)}
+.label:before{content:"";flex:none;width:20px;height:15px;display:block;background:var(--orange);clip-path:polygon(0 0,100% 0,72% 50%,100% 100%,0 100%)}
 h2{font-size:3rem;line-height:1.13;text-wrap:balance}
 .demo{padding-top:4.5rem}
 .heading{justify-content:space-between;align-items:end;gap:24px;margin-bottom:32px}
@@ -107,6 +105,32 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 .reverse{grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr)}
 .reverse .copy{order:1}
 .dark .label{color:#93dce1}
+.proofs,.ports{position:relative;width:min(100%,600px);margin:auto;aspect-ratio:1.64}
+.proofs figure,.ports figure{position:absolute;margin:0;text-align:center;font-weight:700}
+.proofs figure{width:37%;background:var(--paper);padding:1.5% 1.5% 1%;border:1px solid var(--ink);box-shadow:0 4px 0 #04394938;transform:rotate(var(--tilt))}
+.proofs figure:first-child{top:21%;left:3%;--tilt:-10deg;--offset:translateX(64%);color:#006b40}
+.proofs figure:nth-child(2){left:31.5%;top:6%;--tilt:1deg;--offset:translateY(12%);z-index:1;color:#00669d}
+.proofs figure:last-child{right:3%;top:19%;--tilt:10deg;--offset:translateX(-64%);color:#af2f58}
+.proofs figcaption{padding-top:4%}
+.proofs.play figure{animation:deal .96s .1s cubic-bezier(.22,.7,.25,1) backwards}
+@keyframes deal{from{transform:var(--offset) rotate(-3deg)}}
+.ports figure{width:27%;top:44%}
+.ports figure:nth-child(2){left:36.5%;top:0}
+.ports figure:last-child{right:0}
+.ports img{width:100%;border-radius:50%;border:5px solid var(--paper);outline:1px solid var(--ink)}
+.ports figcaption{margin-top:8px}
+.ports:before,.ports:after{content:"";position:absolute;top:44%;width:26%;border-top:2px dashed var(--blue)}
+.ports:before{left:18%;transform:rotate(-38deg)}
+.ports:after{right:18%;transform:rotate(38deg)}
+.ports.play figure{animation:rise .65s backwards}
+.ports.play figure:nth-child(2){animation-delay:.45s}
+.ports.play figure:last-child{animation-delay:.9s}
+.horizon{display:grid;place-items:center;min-height:104px;text-align:center;background:#bddedb url(assets/images/riviera-wide.webp) center 71.5%/cover no-repeat;font-size:1.65rem;font-weight:700;color:var(--ink);padding-bottom:22px}
+.sizes{display:flex;gap:12%;margin:1.8rem 0 1rem;border-top:1px solid var(--rule);padding-top:1rem}
+.sizes div{display:flex;flex-direction:column-reverse}
+.sizes dt{font-size:.92rem}
+.sizes dd{margin:0;color:var(--blue);font-size:2rem;font-weight:700}
+.footprint p{font-size:.94rem;line-height:1.55}
 /* Split the Vanilla screenshot at the toolbar (30px) and the viewer (896px). */
 @media(prefers-reduced-motion:no-preference){
   html:not(.no-js) .workspace::before,html:not(.no-js) .workspace::after{
@@ -271,6 +295,7 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 .editors li:nth-child(2) i{animation-delay:.55s}
 .editors li:nth-child(3) i{animation-delay:.85s}
 @keyframes open-route{from{clip-path:inset(-12px 100% -12px 0)}to{clip-path:inset(-12px -4px -12px 0)}}
+.formats{background:#002c35;--rule:#93dce16b;--blue:#93dce1}
 .specs{margin-top:42px}
 .editors .ai{color:#EE6500}
 .editors .cdr{color:#009735}
@@ -330,7 +355,9 @@ body:has(dialog[open]){overflow:hidden}
   .wrap{width:90%}
   h2{font-size:2.55rem}
   nav{gap:1.5rem}
-  .intro{padding-top:95px}
+  .intro{padding-top:60px}
+  h1{margin-bottom:24px}
+  .actions{margin-top:24px}
   .landing img{width:21%}
 }
 @media(min-width:1001px) and (max-width:1100px){
@@ -348,7 +375,7 @@ body:has(dialog[open]){overflow:hidden}
   .reverse .copy{order:0}
   .prints,.scenes{width:min(86%,550px);align-self:center}
   .landing img{display:none}
-  .intro{padding-top:85px}
+  .intro{padding-top:66px}
   .actions{gap:12px}
   .lead{font-size:1.08rem}
   .intro-content{width:68%}
@@ -370,7 +397,7 @@ body:has(dialog[open]){overflow:hidden}
   .actions{flex-direction:column;align-items:flex-start}
   .actions br{display:none}
   .actions span{word-spacing:2px}
-  .intro{padding-top:78px}
+  .intro{padding-top:35px}
   .brand img{width:42px}
   .actions{margin-top:20px}
   summary{grid-template-columns:1fr;padding-right:40px;gap:6px}
@@ -383,7 +410,7 @@ body:has(dialog[open]){overflow:hidden}
   .editors img{border-width:3px}
   :root{--space:3.5rem}
   .hero{height:auto;min-height:530px;background:#abd5cf}
-  .gulls{width:min(41%,180px);top:auto;bottom:25%;right:43%}
+  .gulls{width:min(41%,180px);top:auto;bottom:142px;right:43%}
   .yacht{right:11%;width:min(28.8%,148px);bottom:9%}
   .intro{padding:36px 0 235px}
   .intro-content{width:min(100%,480px)}
@@ -392,6 +419,12 @@ body:has(dialog[open]){overflow:hidden}
   .lead{font-size:1rem}
   .hero .actions{gap:10px;margin-top:24px}
   .actions .primary{font-size:1rem;min-height:50px}
+  .horizon{min-height:82px;padding-bottom:24px;font-size:1.2rem}
+  .ports,.proofs{font-size:.86rem}
+  .ports img{border-width:3px}
+  .ports figcaption{position:relative;left:50%;width:max-content;transform:translateX(-50%)}
+  .sizes dd{font-size:1.55rem}
+  .sizes dt{font-size:.83rem}
   .bar{gap:10px}
   .git,nav a{font-size:.9rem}
   .demo{padding-top:44px}
