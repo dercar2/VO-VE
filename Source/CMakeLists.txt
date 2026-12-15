@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(VO_VE VERSION 1.0.12 LANGUAGES C CXX)
+project(VO_VE VERSION 1.0.13 LANGUAGES C CXX)
 
 option(VOVE_BUILD_TESTS "Build headless core tests" ON)
 option(VOVE_BUILD_BENCHMARKS "Build headless benchmarks" ON)
@@ -180,6 +180,7 @@ set_target_properties(vove-miniz-inflate PROPERTIES
 
 add_library(vove-core STATIC
     src/core/directory_model.cpp
+    src/core/sha256.cpp
 )
 add_library(vove::core ALIAS vove-core)
 target_link_libraries(vove-core PRIVATE vove-utf8proc)
@@ -245,6 +246,7 @@ add_library(vove-raster-base STATIC
     src/handlers/raster/signature_probe.cpp
 )
 add_library(vove::raster_base ALIAS vove-raster-base)
+target_link_libraries(vove-raster-base PUBLIC vove::core)
 
 add_library(vove-piex STATIC
     third_party/piex/src/binary_parse/cached_paged_byte_array.cc
@@ -503,7 +505,6 @@ add_library(vove-fileops STATIC
     src/fileops/file_transfer_transaction.cpp
     src/fileops/permanent_delete_coordinator.cpp
     src/fileops/permanent_delete_transaction.cpp
-    src/fileops/sha256.cpp
     src/fileops/trash_catalog.cpp
     src/fileops/trash_coordinator.cpp
     src/fileops/trash_transaction.cpp
@@ -595,7 +596,7 @@ endforeach()
 target_link_libraries(vove-catalog PUBLIC vove::core)
 target_link_libraries(vove-search PUBLIC vove::core)
 target_link_libraries(vove-qoi-codec PRIVATE vove-qoi)
-target_link_libraries(vove-cache PRIVATE vove::qoi_codec vove-sqlite)
+target_link_libraries(vove-cache PRIVATE vove::core vove::qoi_codec vove-sqlite)
 target_link_libraries(vove-color PRIVATE vove-lcms2)
 target_link_libraries(vove-preview-pipeline PUBLIC vove::cache vove::preview)
 target_link_libraries(vove-worker-thumbnail-renderer PUBLIC

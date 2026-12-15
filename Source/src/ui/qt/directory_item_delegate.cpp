@@ -6,19 +6,158 @@
 #include "vove/core/directory_entry.hpp"
 #include "vove/preview/helper_protocol.hpp"
 
+#include <QAbstractItemView>
 #include <QColor>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QHelpEvent>
 #include <QImage>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QScrollBar>
 #include <QStyle>
 #include <QStyleOptionViewItem>
+#include <QTimer>
+#include <QToolTip>
+#include <QVariantAnimation>
 
 #include <algorithm>
 #include <array>
 
 namespace vove::ui {
+
+// Window child, not a popup: a long caption may cross the grid edge without taking input.
+class CatalogNameTip final : public QWidget {
+  public:
+    CatalogNameTip(QAbstractItemView &view, DirectoryItemDelegate &delegate)
+        : QWidget(view.window()), view_(&view), delegate_(&delegate) {
+        setObjectName(QStringLiteral("catalogNameTip"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setFocusPolicy(Qt::NoFocus);
+        hide();
+        reveal_.setDuration(180);
+        reveal_.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&reveal_, &QVariantAnimation::valueChanged, this, [this](const QVariant &width) {
+            resize(width.toInt(), height());
+        });
+        gap_.setSingleShot(true);
+        gap_.setInterval(150);
+        connect(&gap_, &QTimer::timeout, this, &CatalogNameTip::reset);
+        connect(view.verticalScrollBar(), &QScrollBar::valueChanged, this, &CatalogNameTip::reset);
+        connect(view.horizontalScrollBar(), &QScrollBar::valueChanged, this, &CatalogNameTip::reset);
+        connect(view.model(), &QAbstractItemModel::modelAboutToBeReset, this, &CatalogNameTip::reset);
+        connect(view.model(), &QAbstractItemModel::layoutAboutToBeChanged, this, &CatalogNameTip::reset);
+        connect(view.model(), &QAbstractItemModel::rowsAboutToBeRemoved, this, &CatalogNameTip::reset);
+        connect(&view, &QObject::destroyed, this, &QObject::deleteLater);
+        view.viewport()->installEventFilter(this);
+        view.window()->installEventFilter(this);
+    }
+
+    void present(const QModelIndex &index) {
+        if (!view_ || !delegate_ || (isVisible() && current_ == index)) return;
+        const auto text = index.data(Qt::DisplayRole).toString();
+        if (text.isEmpty() || index.data(Qt::ToolTipRole).toString() != text) {
+            reset();
+            return;
+        }
+        const bool animate = !isVisible() && (!gap_.isActive() || current_ == index);
+        gap_.stop();
+        reveal_.stop();
+        current_ = index;
+        QStyleOptionViewItem option;
+        option.initFrom(view_);
+        option.rect = view_->visualRect(index);
+        const auto caption = delegate_->name_rect(option, index);
+        const auto anchor = view_->viewport()->mapTo(parentWidget(), caption.topLeft());
+        setFont(option.font);
+        setPalette(option.palette);
+        setAccessibleName(text);
+        const auto origin = anchor - QPoint(5, 1);
+        const int room = std::max(1, parentWidget()->width() - origin.x() - 12);
+        const auto metrics = fontMetrics();
+        const int line = std::min(room, metrics.horizontalAdvance(text) + 2);
+        const int linesHeight = metrics.boundingRect(QRect(0, 0, line, 0), flags, text).height();
+        textRect_ = QRect(5, 2, line, std::max(metrics.height(), linesHeight));
+        const int full = line + 10;
+        const int high = textRect_.height() + 4;
+        const int start = animate ? std::min(caption.width() + 10, full * 2 / 3) : full;
+        move(origin.x(), std::clamp(origin.y(), 0, std::max(0, parentWidget()->height() - high)));
+        resize(start, high);
+        show();
+        raise();
+        update();
+        if (animate) {
+            reveal_.setStartValue(start);
+            reveal_.setEndValue(full);
+            reveal_.start();
+        }
+    }
+
+  private:
+    void reset() {
+        gap_.stop();
+        reveal_.stop();
+        current_ = QPersistentModelIndex{};
+        hide();
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if ((!isVisible() && !gap_.isActive()) || !view_) return false;
+        const auto type = event->type();
+        if (watched == view_->viewport() && type == QEvent::MouseMove) {
+            const auto *mouse = static_cast<QMouseEvent *>(event);
+            const auto index = view_->indexAt(mouse->pos());
+            if (mouse->buttons() != Qt::NoButton) {
+                reset();
+            } else if (index.isValid()) {
+                present(index);
+            } else if (isVisible()) {
+                // Crossing the spacing between adjacent tiles is still one hover.
+                hide();
+                reveal_.stop();
+                gap_.start();
+            }
+        } else if (type == QEvent::Leave || type == QEvent::Hide || type == QEvent::Resize ||
+                   type == QEvent::WindowDeactivate || type == QEvent::MouseButtonPress ||
+                   type == QEvent::KeyPress || type == QEvent::Wheel || type == QEvent::DragEnter) {
+            reset();
+        }
+        return false;
+    }
+
+    void paintEvent(QPaintEvent *) override {
+        QPainter painter(this);
+        painter.fillRect(rect(), palette().base());
+        painter.setPen(palette().text().color());
+        painter.drawText(textRect_, flags, accessibleName());
+        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+        painter.fillRect(0, 0, 2, height(), QColor(255, 127, 0));
+    }
+
+    static constexpr int flags = Qt::AlignLeading | Qt::AlignVCenter | Qt::TextWrapAnywhere;
+    QPointer<QAbstractItemView> view_;
+    QPointer<DirectoryItemDelegate> delegate_;
+    QPersistentModelIndex current_;
+    QTimer gap_;
+    QVariantAnimation reveal_{this};
+    QRect textRect_;
+};
+
+bool DirectoryItemDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,
+                                      const QStyleOptionViewItem &option, const QModelIndex &index) {
+    if (event->type() != QEvent::ToolTip || !index.isValid() ||
+        index.data(Qt::ToolTipRole) != index.data(Qt::DisplayRole)) {
+        return QStyledItemDelegate::helpEvent(event, view, option, index);
+    }
+    if (!nameTip_) {
+        view->setMouseTracking(true);
+        nameTip_ = new CatalogNameTip(*view, *this);
+    }
+    QToolTip::hideText();
+    nameTip_->present(index);
+    return true;
+}
 
 DirectoryItemDelegate::DirectoryItemDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
 
@@ -85,74 +224,36 @@ QRect DirectoryItemDelegate::page_badge_rect(const QStyleOptionViewItem &option,
 
 QRect DirectoryItemDelegate::name_rect(const QStyleOptionViewItem &option,
                                        const QModelIndex &index) const {
+    return caption_rect(option, page_badge_rect(option, index));
+}
+
+QRect DirectoryItemDelegate::caption_rect(const QStyleOptionViewItem &option,
+                                          const QRect &badge) const {
     const auto thumbnail = thumbnail_rect(option);
     const QRect bounds(thumbnail.left(), thumbnail.bottom() + 9, extent_,
                        QFontMetrics(option.font).height() + 2);
     auto name = bounds;
-    const auto badge = page_badge_rect(option, index);
     if (!badge.isEmpty()) {
         name.setWidth(std::max(0, extent_ - badge.width() - 8));
     }
     return QStyle::visualRect(option.direction, bounds, name);
 }
 
-QRect DirectoryItemDelegate::preview_content_rect(const QStyleOptionViewItem &option,
-                                                  const QModelIndex &index) const {
-    const auto thumbnail = thumbnail_rect(option);
-    const auto image = index.data(DirectoryListModel::ThumbnailRole).value<QImage>();
-    if (image.isNull()) {
-        return thumbnail;
-    }
-    auto image_size = image.size();
-    image_size.scale(thumbnail.size(), Qt::KeepAspectRatio);
-    return {QPoint(thumbnail.center().x() - image_size.width() / 2,
-                   thumbnail.center().y() - image_size.height() / 2),
-            image_size};
-}
-
 QRegion DirectoryItemDelegate::item_hit_region(const QStyleOptionViewItem &option,
                                                const QModelIndex &index) const {
-    QRegion hit(thumbnail_rect(option));
-    hit += name_rect(option, index);
+    const auto thumbnail = thumbnail_rect(option);
     const auto badge = page_badge_rect(option, index);
-    if (!badge.isEmpty()) {
-        hit += badge;
-    }
-    const auto status_badge = status_badge_rect(option, index);
-    if (!status_badge.isEmpty()) {
-        hit += status_badge;
-    }
+    const auto name = caption_rect(option, badge);
+    QRegion hit(thumbnail);
+    hit += name;
+    hit += badge;
     const auto directory = index.data(DirectoryListModel::EntryKindRole).toInt() ==
                            static_cast<int>(core::EntryKind::directory);
     if (!directory && !QFileInfo(index.data(Qt::DisplayRole).toString()).suffix().isEmpty()) {
-        const auto name = name_rect(option, index);
-        const auto thumbnail = thumbnail_rect(option);
         hit += QRect(thumbnail.left(), name.bottom() + 1, extent_,
                      QFontMetrics(option.font).height() + 2);
     }
     return hit;
-}
-
-QRect DirectoryItemDelegate::status_badge_rect(const QStyleOptionViewItem &option,
-                                               const QModelIndex &index) const {
-    const auto image = index.data(DirectoryListModel::ThumbnailRole).value<QImage>();
-    const auto raw_status = index.data(DirectoryListModel::PreviewStatusRole).toInt();
-    const auto status = static_cast<preview::helper_protocol::ResponseStatus>(raw_status);
-    if (image.isNull() ||
-        (status != preview::helper_protocol::ResponseStatus::success_offline_cached &&
-         raw_status != DirectoryListModel::VerificationPendingStatus)) {
-        return {};
-    }
-    const auto text =
-        raw_status == DirectoryListModel::VerificationPendingStatus
-            ? QCoreApplication::translate("DirectoryItemDelegate", "Checking...")
-            : QCoreApplication::translate("DirectoryItemDelegate", "Cached - offline");
-    auto font = option.font;
-    font.setBold(true);
-    font.setPointSize(std::max(7, font.pointSize() - 1));
-    const auto width = std::min(extent_ - 14, QFontMetrics(font).horizontalAdvance(text) + 14);
-    const auto thumbnail = thumbnail_rect(option);
-    return {thumbnail.right() - width - 7, thumbnail.bottom() - 27, width, 20};
 }
 
 void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
@@ -172,16 +273,17 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
     }
 
     const auto image = index.data(DirectoryListModel::ThumbnailRole).value<QImage>();
+    const auto raw_preview_status = index.data(DirectoryListModel::PreviewStatusRole).toInt();
+    const auto status = static_cast<preview::helper_protocol::ResponseStatus>(raw_preview_status);
     if (!image.isNull()) {
-        const auto image_rect = preview_content_rect(option, index);
+        const auto size = image.size().scaled(thumbnail.size(), Qt::KeepAspectRatio);
+        const QRect image_rect(thumbnail.center() - QPoint(size.width() / 2, size.height() / 2), size);
         // Folder mosaics already contain a white canvas for each individual artwork.
         if (!directory) {
             painter->fillRect(image_rect, Qt::white);
         }
         painter->drawImage(image_rect, image);
     } else {
-        const auto status = static_cast<preview::helper_protocol::ResponseStatus>(
-            index.data(DirectoryListModel::PreviewStatusRole).toInt());
         if (!directory &&
             (status == preview::helper_protocol::ResponseStatus::ghostscript_required ||
              status == preview::helper_protocol::ResponseStatus::embedded_preview_unavailable)) {
@@ -210,11 +312,8 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
         }
     }
 
-    const auto raw_preview_status = index.data(DirectoryListModel::PreviewStatusRole).toInt();
-    const auto preview_status =
-        static_cast<preview::helper_protocol::ResponseStatus>(raw_preview_status);
     if (!image.isNull() &&
-        (preview_status == preview::helper_protocol::ResponseStatus::success_offline_cached ||
+        (status == preview::helper_protocol::ResponseStatus::success_offline_cached ||
          raw_preview_status == DirectoryListModel::VerificationPendingStatus)) {
         const auto text =
             raw_preview_status == DirectoryListModel::VerificationPendingStatus
@@ -223,7 +322,8 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
         auto offline_font = option.font;
         offline_font.setBold(true);
         offline_font.setPointSize(std::max(7, offline_font.pointSize() - 1));
-        const auto offline_badge = status_badge_rect(option, index);
+        const auto width = std::min(extent_ - 14, QFontMetrics(offline_font).horizontalAdvance(text) + 14);
+        const QRect offline_badge(thumbnail.right() - width - 7, thumbnail.bottom() - 27, width, 20);
         painter->setPen(Qt::NoPen);
         painter->setBrush(QColor(QStringLiteral("#48545E")));
         painter->drawRoundedRect(offline_badge, 3, 3);
@@ -242,11 +342,11 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
     const QFontMetrics metrics(option.font);
     auto extension_font = option.font;
     extension_font.setBold(true);
-    const auto name_rect = this->name_rect(option, index);
+    const auto page_badge = page_badge_rect(option, index);
+    const auto name_rect = caption_rect(option, page_badge);
     QRect extension_rect(thumbnail.left(), name_rect.bottom() + 1, extent_, metrics.height() + 2);
-    const auto page_count = index.data(DirectoryListModel::PageCountRole).toULongLong();
-    if (!directory && page_count > 1) {
-        const auto text = QString::number(page_count);
+    if (!page_badge.isEmpty()) {
+        const auto text = index.data(DirectoryListModel::PageCountRole).toString();
         auto count_font = option.font;
         if (count_font.pointSizeF() > 0) {
             count_font.setPointSizeF(count_font.pointSizeF() * 0.9);
@@ -254,7 +354,6 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
             count_font.setPixelSize(std::max(1, qRound(count_font.pixelSize() * 0.9)));
         }
         auto glyphs = QFontMetricsF(count_font).tightBoundingRect(text);
-        const auto page_badge = page_badge_rect(option, index);
         const auto badge_width = page_badge.width();
         const auto badge_height = page_badge.height();
 

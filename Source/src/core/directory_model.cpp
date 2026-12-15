@@ -111,6 +111,7 @@ CatalogGroup catalog_group(const DirectoryEntry &entry) noexcept {
 DirectoryModel::Generation DirectoryModel::begin_generation() {
     ++generation_;
     loading_ = true;
+    first_batch_sorted_ = false;
     entries_.clear();
     visible_indices_.clear();
     visible_directories_ = 0;
@@ -143,6 +144,7 @@ bool DirectoryModel::append_batch(const Generation generation,
         return false;
     }
 
+    const auto previous_size = visible_indices_.size();
     auto last_group = visible_indices_.empty() ? CatalogGroup::directory
                                                : catalog_group(entries_[visible_indices_.back()]);
     bool regroup{};
@@ -159,8 +161,15 @@ bool DirectoryModel::append_batch(const Generation generation,
             last_group = group;
         }
     }
-    if (regroup) {
-        partition_visible_groups();
+    // Order the first screen before Qt publishes it. Later batches stay append-only
+    // until the final sort, so a large SMB listing isn't re-sorted on every packet.
+    if (previous_size == 0 && !visible_indices_.empty() &&
+        (sort_field_ != SortField::name || sort_direction_ != SortDirection::ascending)) {
+        sort_visible_indices();
+        first_batch_sorted_ = true;
+    } else if (previous_size != visible_indices_.size()) {
+        first_batch_sorted_ = false;
+        if (regroup) partition_visible_groups();
     }
     return true;
 }
@@ -175,6 +184,7 @@ bool DirectoryModel::replace_generation(const Generation generation,
         return !visible_in_preview_catalog(entry, include_service_entries);
     });
     entries_ = std::move(entries);
+    first_batch_sorted_ = false;
     visible_indices_.clear();
     visible_directories_ = 0;
     visible_indices_.reserve(entries_.size());
@@ -193,7 +203,7 @@ bool DirectoryModel::finish_generation(const Generation generation) {
         return false;
     }
     loading_ = false;
-    sort_visible_indices();
+    if (!first_batch_sorted_) sort_visible_indices();
     return true;
 }
 
@@ -227,19 +237,14 @@ void DirectoryModel::set_sort(const SortField field, const SortDirection directi
     }
     sort_field_ = field;
     sort_direction_ = direction;
+    first_batch_sorted_ = false;
     if (!loading_) {
         sort_visible_indices();
     }
 }
 
 void DirectoryModel::set_sort_direction(const SortDirection direction) {
-    if (sort_direction_ == direction) {
-        return;
-    }
-    sort_direction_ = direction;
-    if (!loading_) {
-        sort_visible_indices();
-    }
+    set_sort(sort_field_, direction);
 }
 
 DirectoryModel::Generation DirectoryModel::generation() const noexcept {
@@ -304,6 +309,7 @@ bool DirectoryModel::matches_filter(const DirectoryEntry &entry) const noexcept 
 }
 
 void DirectoryModel::rebuild_visible_indices() {
+    first_batch_sorted_ = false;
     visible_indices_.clear();
     visible_directories_ = 0;
     visible_indices_.reserve(entries_.size());

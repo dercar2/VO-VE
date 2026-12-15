@@ -45,12 +45,17 @@ struct PreviewEdgeState {
     std::uint16_t edge{};
 };
 
+// Pages are only verified for this particular source revision.
+struct VerifiedPages {
+    PreviewEdgeState source;
+    QSet<std::uint32_t> pages;
+};
+using VerifiedPreviews = QHash<qulonglong, VerifiedPages>;
+
 // Catalog snapshots carry authority, not outstanding requests or live animation streams.
 struct PreviewCatalogState {
-    QHash<qulonglong, PreviewEdgeState> offline_previews;
-    QHash<qulonglong, QSet<std::uint32_t>> offline_pages;
-    QHash<qulonglong, PreviewEdgeState> revalidated_previews;
-    QHash<qulonglong, QSet<std::uint32_t>> revalidated_pages;
+    VerifiedPreviews offline_previews;
+    VerifiedPreviews revalidated_previews;
     PreviewRuntimeState runtime{PreviewRuntimeState::online};
     bool restrict_offline_fallback{};
     bool revalidation_pending{};
@@ -152,9 +157,6 @@ class PreviewController final : public QObject {
     [[nodiscard]] qulonglong selectedEntryId() const noexcept {
         return selectedEntryId_;
     }
-    [[nodiscard]] const QString &selectedName() const noexcept {
-        return selectedName_;
-    }
     [[nodiscard]] std::optional<std::uint64_t> selectedFileSize() const;
     [[nodiscard]] const QString &selectedColorSummary() const noexcept {
         return selectedColorSummary_;
@@ -184,6 +186,9 @@ class PreviewController final : public QObject {
     void publishRuntimeState();
     void monitor_profile_changed();
     void handle_preview_reply(PreviewReply reply);
+    void updateVerifiedPages(const PreviewReply &reply);
+    [[nodiscard]] static bool verifiedPage(const VerifiedPreviews &previews,
+                                           const core::DirectoryEntry &entry, std::uint32_t page) noexcept;
     void handle_folder_mosaic(FolderMosaicReply reply);
     [[nodiscard]] bool request_preview(const QModelIndex &index, std::uint16_t edge,
                                        preview::ThumbnailPriority priority);
@@ -215,7 +220,6 @@ class PreviewController final : public QObject {
     GifAnimationClient gifAnimationClient_;
     FolderMosaicController folderMosaicController_;
     QTimer *previewTimer_{};
-    QString selectedName_;
     QString selectedColorSummary_;
     qulonglong selectedCatalogEntryId_{};
     qulonglong selectedEntryId_{};
@@ -234,10 +238,8 @@ class PreviewController final : public QObject {
     std::uint64_t viewportGeneration_{1};
     QHash<qulonglong, PreviewEdgeState> pendingPreviewEdges_;
     QHash<qulonglong, PreviewEdgeState> completedPreviewEdges_;
-    QHash<qulonglong, PreviewEdgeState> offlineEligiblePreviews_;
-    QHash<qulonglong, QSet<std::uint32_t>> offlineEligiblePages_;
-    QHash<qulonglong, PreviewEdgeState> strictRevalidatedPreviews_;
-    QHash<qulonglong, QSet<std::uint32_t>> strictRevalidatedPages_;
+    VerifiedPreviews offlineEligiblePreviews_;
+    VerifiedPreviews strictRevalidatedPreviews_;
     QHash<QString, QString> documentPasswords_;
     bool monitorProfileBound_{};
     bool previewRevalidationPending_{};

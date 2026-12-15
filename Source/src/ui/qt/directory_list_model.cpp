@@ -52,7 +52,7 @@ QVariant DirectoryListModel::data(const QModelIndex &index, const int role) cons
         if (tooltip != tooltipPaths_.cend()) {
             return *tooltip;
         }
-        return QString::fromUtf8(entry->path_utf8);
+        return QString::fromUtf8(entry->name_utf8);
     }
     case EntryIdRole:
         return QVariant::fromValue<qulonglong>(entry->id);
@@ -288,6 +288,8 @@ DirectoryListModel::Snapshot DirectoryListModel::take_snapshot() {
                       .tooltip_paths = std::move(tooltipPaths_),
                       .valid = true};
     model_ = {};
+    // Search and recursive views inherit the toolbar ordering, not the old local filter.
+    model_.set_sort(snapshot.model.sort_field(), snapshot.model.sort_direction());
     generation_ = 0;
     rowsById_.clear();
     endResetModel();

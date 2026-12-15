@@ -3,6 +3,7 @@
 #include "about_dialog.hpp"
 #include "catalog_controller.hpp"
 #include "catalog_tool_button.hpp"
+#include "places_header_button.hpp"
 #include "components_panel.hpp"
 #include "directory_item_delegate.hpp"
 #include "drag_views.hpp"
@@ -76,7 +77,8 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
     delegate_ = std::make_unique<DirectoryItemDelegate>();
     w.listView->setModel(&catalog_->model());
     w.listView->setItemDelegate(delegate_.get());
-    status_ = std::make_unique<StatusPresenter>(*w.status, *w.fileDetails, new OperationNotice(this));
+    status_ = std::make_unique<StatusPresenter>(*w.status, *w.fileDetails, *w.previewSize,
+                                                new OperationNotice(this));
     preview_ = std::make_unique<PreviewController>(nullptr, std::move(preview_helper_override));
     preview_->attachViews({this, &catalog_->model(), w.listView, w.previewCanvas, w.previewName,
         w.previewModified, w.previewFormat, w.previewSupport, w.pageNavigation,
@@ -89,8 +91,7 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
             }
         },
         .status_changed = [this] {
-            if (status_ && preview_) status_->setSelectedFile(preview_->selectedName(),
-                                                             preview_->selectedFileSize(),
+            if (status_ && preview_) status_->setSelectedFile(preview_->selectedFileSize(),
                                                              preview_->selectedColorSummary());
         },
     });
@@ -309,8 +310,9 @@ void MainWindow::connect_commands() {
         const auto current = view->currentIndex();
         const auto *entry = view->selectionModel()->isSelected(current)
                                 ? catalog_->model().entry_at(current) : nullptr;
-        const auto suggested = entry && entry->kind == core::EntryKind::file
-            ? QFileInfo(QString::fromUtf8(entry->name_utf8)).completeBaseName() : QString{};
+        auto suggested = entry ? QString::fromUtf8(entry->name_utf8) : QString{};
+        if (entry && entry->kind == core::EntryKind::file)
+            suggested = QFileInfo(suggested).completeBaseName();
         commands_->prompt_create_directory(suggested);
     });
     connect(w.renameAction, &QAction::triggered, this, [this] { commands_->prompt_rename_selected(); });

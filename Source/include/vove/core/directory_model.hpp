@@ -74,6 +74,7 @@ class DirectoryModel {
 
     Generation generation_{};
     bool loading_{false};
+    bool first_batch_sorted_{false};
     SortField sort_field_{SortField::name};
     SortDirection sort_direction_{SortDirection::ascending};
     std::string filter_key_utf8_;

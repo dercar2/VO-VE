@@ -1397,6 +1397,9 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
     endif()
     add_test(NAME vove-settings-ui-tests COMMAND vove-qt-shell-tests)
+    add_test(NAME vove-sort-ui-tests COMMAND vove-qt-shell-tests)
+    set_tests_properties(vove-sort-ui-tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_SORT_UI_ONLY=1" TIMEOUT 45)
     add_test(NAME vove-file-in-use-ui-tests COMMAND vove-qt-shell-tests)
     add_test(NAME vove-single-rename-ui-tests COMMAND vove-qt-shell-tests)
     set_tests_properties(vove-single-rename-ui-tests PROPERTIES
@@ -1418,7 +1421,7 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     set_tests_properties(vove-trash-error-ui-tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_TRASH_ERROR_ONLY=1" TIMEOUT 60)
     if(WIN32)
-        set_tests_properties(vove-trash-error-ui-tests vove-f8-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(vove-trash-error-ui-tests vove-f8-ui-tests vove-sort-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
     endif()
     set_tests_properties(vove-file-in-use-ui-tests PROPERTIES
@@ -1540,6 +1543,12 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     target_link_libraries(vove-preview-pane-tests PRIVATE vove::preview_pipeline vove::qoi_codec)
     add_dependencies(vove-preview-pane-tests vove-preview-runtime-files vove-hanging-preview-helper
         vove-catalog-helper vove-fileop-helper vove-translations)
+    add_custom_command(TARGET vove-preview-pane-tests POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:vove-catalog-helper>
+            $<TARGET_FILE:vove-fileop-helper>
+            $<TARGET_FILE_DIR:vove-preview-pane-tests>
+        VERBATIM)
     vove_copy_cxx_runtime(vove-preview-pane-tests)
     vove_enable_warnings(vove-preview-pane-tests)
     add_test(NAME vove-preview-pane-tests COMMAND vove-preview-pane-tests)

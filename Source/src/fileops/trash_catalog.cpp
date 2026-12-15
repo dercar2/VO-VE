@@ -14,6 +14,7 @@
 #include <charconv>
 #include <limits>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -104,16 +105,42 @@ std::optional<std::wstring> catalog_vault_sid(const std::filesystem::path &vault
     return leaf.substr(prefix.size());
 }
 
+struct PinnedVault {
+    detail::TrashDirectoryLease lease;
+    std::string storage_key;
+};
+
+using RejectedVaults = std::set<std::pair<std::filesystem::path, std::string>>;
+
 detail::TrashDirectoryLease pin_catalog_smb_vault(const std::filesystem::path &vault,
-                                                  const std::string &key, std::string &reason) {
+                                                  const std::string &key, std::string &reason,
+                                                  bool *detached = nullptr) {
     const auto sid = catalog_vault_sid(vault);
-    if (!sid || key.empty() || !detail::verified_share_vault(vault, *sid, key)) return {};
+    const auto parent = vault.parent_path();
+    if (!sid || key.empty() || vault != detail::share_vault(parent, *sid) ||
+        !detail::trash_smb_key_matches(key, vault)) return {};
+    // Opening the directory establishes an SMB session before querying its user.
+    bool missing{};
+    auto lease = detail::pin_smb_trash_directory(vault, *sid, reason, &missing);
+    if (!lease.valid() && !(missing && detached)) return {};
     PSID candidate{};
     if (!ConvertStringSidToSidW(sid->c_str(), &candidate)) return {};
-    const bool authorized = detail::smb_trash_connection_user(vault.parent_path(), candidate, reason);
+    const bool authorized = detail::smb_trash_connection_user(parent, candidate, reason);
     LocalFree(candidate);
     if (!authorized) return {};
-    return detail::pin_smb_trash_directory(vault, *sid, reason);
+    if (lease.valid()) {
+        if (!detail::verified_share_vault(vault, *sid, key)) return {};
+        return lease;
+    }
+    // Another client can remove the last container and the vault itself. Only a
+    // missing leaf below a pinned, live parent is evidence for hiding a stale
+    // central record. Never discard either journal generation or infer a purge.
+    if (missing && detached) {
+        const auto pins = detail::pin_smb_parents(parent, key);
+        if (pins && !pins->empty() && GetFileAttributesW(vault.c_str()) == INVALID_FILE_ATTRIBUTES &&
+            GetLastError() == ERROR_FILE_NOT_FOUND) *detached = true;
+    }
+    return {};
 }
 #endif
 
@@ -261,8 +288,8 @@ bool trusted_transaction_storage(
 #ifdef _WIN32
     ,
     const std::wstring &sid,
-    std::unordered_map<std::filesystem::path, vove::fileops::detail::TrashDirectoryLease> &trusted_roots,
-    std::unordered_set<std::filesystem::path> &untrusted_roots
+    std::unordered_map<std::filesystem::path, PinnedVault> &trusted_roots,
+    RejectedVaults &untrusted_roots, bool *detached
 #endif
 ) {
 #ifdef _WIN32
@@ -277,21 +304,20 @@ bool trusted_transaction_storage(
     }
     const auto key = vault.lexically_normal();
     const auto &smb_key = transaction.items.front().storage_identity_utf8;
-    if (!smb_key.empty() && platform::storage_identity(vault) != smb_key) return false;
-    if (trusted_roots.contains(key)) {
-        return true;
+    if (const auto found = trusted_roots.find(key); found != trusted_roots.end()) {
+        return found->second.storage_key == smb_key;
     }
-    if (untrusted_roots.contains(key)) {
+    if (untrusted_roots.contains({key, smb_key})) {
         return false;
     }
     std::string detail;
     auto lease = smb_key.empty() ? vove::fileops::detail::pin_owned_trash_directory(vault, sid, detail)
-                                 : pin_catalog_smb_vault(vault, smb_key, detail);
+                                 : pin_catalog_smb_vault(vault, smb_key, detail, detached);
     if (lease.valid()) {
-        trusted_roots.emplace(key, std::move(lease));
+        trusted_roots.emplace(key, PinnedVault{std::move(lease), smb_key});
         return true;
     }
-    untrusted_roots.insert(key);
+    if (!detached || !*detached) untrusted_roots.emplace(key, smb_key);
     return false;
 #else
     return trusted_posix_trash_storage(transaction);
@@ -351,8 +377,8 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
         result.error = std::make_error_code(std::errc::permission_denied);
         return result;
     }
-    std::unordered_map<std::filesystem::path, vove::fileops::detail::TrashDirectoryLease> trusted_roots;
-    std::unordered_set<std::filesystem::path> untrusted_roots;
+    std::unordered_map<std::filesystem::path, PinnedVault> trusted_roots;
+    RejectedVaults untrusted_roots;
 #endif
     const std::filesystem::directory_iterator end;
     if (central_exists) {
@@ -408,14 +434,15 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
             continue;
         }
         std::string security_detail;
+        const auto storage_key = local_root ? std::string{} : platform::storage_identity(root);
         auto root_lease = local_root
             ? detail::pin_owned_trash_directory(root, current_sid, security_detail)
-            : pin_catalog_smb_vault(root, platform::storage_identity(root), security_detail);
+            : pin_catalog_smb_vault(root, storage_key, security_detail);
         if (!root_lease.valid()) {
             ++result.unreadable_recovery_roots;
             continue;
         }
-        trusted_roots.insert_or_assign(root.lexically_normal(), std::move(root_lease));
+        trusted_roots.insert_or_assign(root.lexically_normal(), PinnedVault{std::move(root_lease), storage_key});
 #if defined(VOVE_TRASH_CATALOG_TEST_HOOKS)
         if (const auto hook = after_root_pin_hook.load(std::memory_order_acquire);
             hook != nullptr) {
@@ -481,17 +508,18 @@ TrashCatalogResult read_trash_catalog(const std::filesystem::path &manifest_dire
                 }
                 filtered_candidate_seen = true;
             }
+            const auto is_central =
+                manifest_operation_id(path) == operation_id &&
+                path.parent_path().lexically_normal() == manifest_directory.lexically_normal();
             if (!trusted_transaction_storage(transaction
 #ifdef _WIN32
                                              ,
-                                             current_sid, trusted_roots, untrusted_roots
+                                             current_sid, trusted_roots, untrusted_roots,
+                                             is_central ? &detached : nullptr
 #endif
                                              )) {
                 continue;
             }
-            const auto is_central =
-                manifest_operation_id(path) == operation_id &&
-                path.parent_path().lexically_normal() == manifest_directory.lexically_normal();
             const auto is_rescue = rescue_manifest_matches(path, transaction, operation_id);
             if (!is_central && !is_rescue) {
                 continue;

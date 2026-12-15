@@ -301,8 +301,9 @@ void SelectionController::apply_clipboard_actions(const SelectionActionSummary &
 }
 
 std::unique_ptr<QMenu> SelectionController::create_context_menu(const QPoint &position) {
-    if (!view_ || !view_->selectionModel() || availability().trash_view) return {};
+    if (!view_ || !view_->selectionModel()) return {};
     const auto state = availability();
+    if (state.trash_view) return {};
     auto menu = std::make_unique<QMenu>(view_);
     const auto clicked = view_->indexAt(position);
     const auto add = [&](QAction *action) { if (action) menu->addAction(action); };

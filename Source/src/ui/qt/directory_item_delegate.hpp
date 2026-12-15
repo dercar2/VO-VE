@@ -2,6 +2,7 @@
 
 #include <QColor>
 #include <QImage>
+#include <QPointer>
 #include <QRegion>
 #include <QSize>
 #include <QStyledItemDelegate>
@@ -9,6 +10,7 @@
 namespace vove::ui {
 
 enum class AppTheme : int;
+class CatalogNameTip;
 
 class DirectoryItemDelegate final : public QStyledItemDelegate {
   public:
@@ -23,6 +25,8 @@ class DirectoryItemDelegate final : public QStyledItemDelegate {
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override;
+    bool helpEvent(QHelpEvent *event, QAbstractItemView *view, const QStyleOptionViewItem &option,
+                   const QModelIndex &index) override;
     [[nodiscard]] QSize sizeHint(const QStyleOptionViewItem &option,
                                  const QModelIndex &index) const override;
     [[nodiscard]] QRegion item_hit_region(const QStyleOptionViewItem &option,
@@ -32,12 +36,10 @@ class DirectoryItemDelegate final : public QStyledItemDelegate {
 
   private:
     [[nodiscard]] QRect thumbnail_rect(const QStyleOptionViewItem &option) const;
-    [[nodiscard]] QRect preview_content_rect(const QStyleOptionViewItem &option,
-                                             const QModelIndex &index) const;
+    [[nodiscard]] QRect caption_rect(const QStyleOptionViewItem &option, const QRect &badge) const;
     [[nodiscard]] QRect page_badge_rect(const QStyleOptionViewItem &option,
                                         const QModelIndex &index) const;
-    [[nodiscard]] QRect status_badge_rect(const QStyleOptionViewItem &option,
-                                          const QModelIndex &index) const;
+    QPointer<CatalogNameTip> nameTip_;
     int extent_{160};
     QColor folderFrameColor_{QStringLiteral("#F1E4BB")};
     QColor folderTextColor_{QStringLiteral("#5EA5B6")};

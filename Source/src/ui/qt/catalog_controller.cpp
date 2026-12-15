@@ -352,7 +352,9 @@ void CatalogController::poll() {
     if (recursive_active()) commands_->update_actions();
     sync_preview_context();
     preview_->catalogProgress(update_, previous, automatic, next.model_changed);
+    // Publishing the status already refreshes clipboard actions (including journal checks).
     if (!automatic || update_.state != catalog::CatalogSessionState::loading) notify();
+    else selection_->update_clipboard_actions();
     bool terminal = false;
     switch (update_.state) {
     case catalog::CatalogSessionState::ready:
@@ -369,7 +371,6 @@ void CatalogController::poll() {
     case catalog::CatalogSessionState::waiting_retry: pollTimer_.setInterval(100); break;
     default: pollTimer_.setInterval(16); break;
     }
-    selection_->update_clipboard_actions();
     if (terminal && !automatic) finish_manual_refresh();
     if (terminal) commands_->rename_catalog_settled(update_.state == catalog::CatalogSessionState::ready);
 }

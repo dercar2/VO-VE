@@ -854,8 +854,18 @@ void WindowShell::build_ui() {
     preview_layout->addWidget(widgets_.passwordButton, 0, Qt::AlignHCenter);
     preview_layout->addWidget(preview_caption);
     preview_layout->addWidget(widgets_.previewSupport);
+    auto *metadata = new QHBoxLayout;
+    metadata->setSpacing(12);
+    widgets_.previewSize = new QLabel(widgets_.previewPanel);
+    widgets_.previewSize->setObjectName(QStringLiteral("previewSize"));
+    widgets_.previewSize->setTextFormat(Qt::PlainText);
+    widgets_.previewSize->setAlignment(Qt::AlignLeading | Qt::AlignVCenter);
+    widgets_.previewSize->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    widgets_.previewSize->hide();
     widgets_.previewModified = new PreviewModifiedLabel(widgets_.previewPanel);
-    preview_layout->addWidget(widgets_.previewModified);
+    metadata->addWidget(widgets_.previewSize);
+    metadata->addWidget(widgets_.previewModified, 1);
+    preview_layout->addLayout(metadata);
 
     right_layout->addWidget(right_top, 1);
     auto *navigation_separator = new QFrame(right_column);
@@ -934,6 +944,7 @@ void WindowShell::retranslate() {
     widgets_.previewFormat->setFont(preview_name_font);
     auto status_font = base_font;
     status_font.setPointSizeF(base_font.pointSizeF() * 0.9);
+    widgets_.previewSize->setFont(status_font);
     widgets_.previewModified->setFont(status_font);
     widgets_.previewCanvas->set_indicator_font(widgets_.previewModified->font());
     widgets_.previewModified->refresh();
@@ -1044,6 +1055,8 @@ void WindowShell::apply_artwork_icons() {
     widgets_.nextPageButton->set_theme(theme_);
     widgets_.recursiveViewButton->set_theme(theme_);
     widgets_.refreshButton->set_theme(theme_);
+    widgets_.addFavoriteButton->set_theme(theme_);
+    widgets_.copyAddressButton->set_theme(theme_);
     widgets_.logoButton->setIcon(authored_logo(theme_));
     apply_thumbnail_scale_theme({widgets_.sizeSlider->parentWidget(), widgets_.smallerThumbnailsButton, widgets_.sizeSlider,
                                  widgets_.largerThumbnailsButton},

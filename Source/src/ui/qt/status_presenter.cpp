@@ -47,9 +47,9 @@ QString format_drag_status(const DragStatusMessage &message) {
 
 } // namespace
 
-StatusPresenter::StatusPresenter(QLabel &status, QLabel &file_details, OperationNotice *notice,
-                                 QObject *parent)
-    : QObject(parent), status_(&status), fileDetails_(&file_details), notice_(notice),
+StatusPresenter::StatusPresenter(QLabel &status, QLabel &file_details, QLabel &preview_size,
+                                 OperationNotice *notice, QObject *parent)
+    : QObject(parent), status_(&status), fileDetails_(&file_details), previewSize_(&preview_size), notice_(notice),
       operationStatusPulseTimer_(this) {
     operationStatusPulseTimer_.setInterval(80);
     operationStatusPulseTimer_.setTimerType(Qt::CoarseTimer);
@@ -70,9 +70,7 @@ void StatusPresenter::setSelectionSummary(QString summary) {
     render();
 }
 
-void StatusPresenter::setSelectedFile(QString name, const std::optional<std::uint64_t> size,
-                                      QString color_summary) {
-    selectedName_ = std::move(name);
+void StatusPresenter::setSelectedFile(const std::optional<std::uint64_t> size, QString color_summary) {
     selectedSize_ = size;
     selectedColorSummary_ = std::move(color_summary);
     render();
@@ -94,20 +92,8 @@ void StatusPresenter::setDragStatus(std::optional<DragStatusMessage> message) {
     render();
 }
 
-void StatusPresenter::showDragStatus(const DragStatusMessage &message) {
-    setDragStatus(message);
-}
-
-void StatusPresenter::clearDragStatus() {
-    setDragStatus(std::nullopt);
-}
-
 bool StatusPresenter::dragStatusActive() const noexcept {
     return !dragStatus_.isEmpty();
-}
-
-const QString &StatusPresenter::operationMessage() const noexcept {
-    return operationStatus_;
 }
 
 void StatusPresenter::setThemeColors(QColor muted, QColor operation_accent) {
@@ -144,8 +130,6 @@ void StatusPresenter::notifyFileInUse() {
 QString StatusPresenter::withSelectionAndOperation(QString text) const {
     if (!selectionSummary_.isEmpty()) {
         text = selectionSummary_;
-    } else if (!selectedName_.isEmpty()) {
-        text += QStringLiteral(" · %1").arg(selectedName_);
     }
     if (!operationStatus_.isEmpty()) {
         text += QStringLiteral(" · %1").arg(operationStatus_);
@@ -154,16 +138,19 @@ QString StatusPresenter::withSelectionAndOperation(QString text) const {
 }
 
 void StatusPresenter::renderFileDetails() {
-    if (!fileDetails_) return;
-    QString text;
-    if (selectionSummary_.isEmpty() && selectedSize_) {
+    const bool single_file = selectionSummary_.isEmpty() && selectedSize_.has_value();
+    if (previewSize_ && single_file) {
         const auto size = *selectedSize_;
         const QLocale locale;
-        text = size <= static_cast<std::uint64_t>(std::numeric_limits<qint64>::max())
-                   ? locale.formattedDataSize(static_cast<qint64>(size))
-                   : QStringLiteral("%1 B").arg(locale.toString(static_cast<qulonglong>(size)));
-        if (!selectedColorSummary_.isEmpty()) text += QStringLiteral(" · ") + selectedColorSummary_;
+        previewSize_->setText(size <= static_cast<std::uint64_t>(std::numeric_limits<qint64>::max())
+                                  ? locale.formattedDataSize(static_cast<qint64>(size))
+                                  : QStringLiteral("%1 B").arg(locale.toString(static_cast<qulonglong>(size))));
+    } else if (previewSize_) {
+        previewSize_->clear();
     }
+    if (previewSize_) previewSize_->setVisible(single_file);
+    if (!fileDetails_) return;
+    const auto text = single_file ? selectedColorSummary_ : QString{};
     if (fileDetails_->text() != text) {
         fileDetails_->setText(text);
         fileDetails_->setToolTip(text.isEmpty() ? QString{} :

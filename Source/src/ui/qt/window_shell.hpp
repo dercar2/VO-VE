@@ -33,6 +33,7 @@ class FavoritesView;
 class NavigationButton;
 class PageButton;
 class PageIndicator;
+class PlacesHeaderButton;
 class PreviewModifiedLabel;
 class PreviewNameLabel;
 class SearchField;
@@ -53,10 +54,10 @@ struct ViewerWidgets {
     QSplitter *mainSplitter{};
     QSplitter *placesSplitter{};
     AddressField *pathEdit{};
-    QToolButton *copyAddressButton{};
+    PlacesHeaderButton *copyAddressButton{};
     QAction *chooseFolderAction{};
     QWidget *favoritesHeader{};
-    QToolButton *addFavoriteButton{};
+    PlacesHeaderButton *addFavoriteButton{};
     QWidget *trashFavoriteDock{};
     QWidget *directoryHeader{};
     SearchField *filterEdit{};
@@ -74,6 +75,7 @@ struct ViewerWidgets {
     QToolButton *passwordButton{};
     PageIndicator *pageIndicator{};
     PreviewNameLabel *previewName{};
+    QLabel *previewSize{};
     PreviewModifiedLabel *previewModified{};
     QLabel *previewFormat{};
     QLabel *previewSupport{};

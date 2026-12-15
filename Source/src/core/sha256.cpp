@@ -1,10 +1,10 @@
-#include "sha256.hpp"
+#include "vove/core/sha256.hpp"
 
 #include <algorithm>
 #include <array>
 #include <bit>
 
-namespace vove::fileops::detail {
+namespace vove::core {
 namespace {
 
 constexpr std::array<std::uint32_t, 64> roundConstants{
@@ -136,4 +136,15 @@ Sha256Digest sha256(const std::span<const std::byte> bytes) noexcept {
     return state.digest();
 }
 
-} // namespace vove::fileops::detail
+std::string sha256_hex(const Sha256Digest &digest) {
+    constexpr char digits[] = "0123456789abcdef";
+    std::string result;
+    result.reserve(digest.size() * 2);
+    for (const auto byte : digest) {
+        result.push_back(digits[byte >> 4U]);
+        result.push_back(digits[byte & 0x0fU]);
+    }
+    return result;
+}
+
+} // namespace vove::core

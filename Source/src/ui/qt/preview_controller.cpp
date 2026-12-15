@@ -366,7 +366,6 @@ void PreviewController::prepareCatalogNavigation() {
     restrictOfflineFallback_ = restrictOfflineFallback_ || was_protected;
     if (was_protected) {
         strictRevalidatedPreviews_.clear();
-        strictRevalidatedPages_.clear();
     }
     leaveProtectedState();
 }
@@ -444,9 +443,7 @@ PreviewRuntimeState PreviewController::runtimeState() const noexcept {
 
 PreviewCatalogState PreviewController::takeCatalogState() {
     return {.offline_previews = std::exchange(offlineEligiblePreviews_, {}),
-            .offline_pages = std::exchange(offlineEligiblePages_, {}),
             .revalidated_previews = std::exchange(strictRevalidatedPreviews_, {}),
-            .revalidated_pages = std::exchange(strictRevalidatedPages_, {}),
             .runtime = previewRuntimeState_,
             .restrict_offline_fallback = restrictOfflineFallback_,
             .revalidation_pending = previewRevalidationPending_};
@@ -454,9 +451,7 @@ PreviewCatalogState PreviewController::takeCatalogState() {
 
 void PreviewController::restoreCatalogState(PreviewCatalogState state) {
     offlineEligiblePreviews_ = std::move(state.offline_previews);
-    offlineEligiblePages_ = std::move(state.offline_pages);
     strictRevalidatedPreviews_ = std::move(state.revalidated_previews);
-    strictRevalidatedPages_ = std::move(state.revalidated_pages);
     previewRuntimeState_ = state.runtime;
     restrictOfflineFallback_ = state.restrict_offline_fallback;
     previewRevalidationPending_ = state.revalidation_pending;
@@ -465,7 +460,6 @@ void PreviewController::restoreCatalogState(PreviewCatalogState state) {
     folderMosaicController_.set_offline(protected_preview);
     folderMosaicController_.set_allow_offline_fallback(!protected_preview &&
                                                        !restrictOfflineFallback_);
-    selectedName_.clear();
     selectedColorSummary_.clear();
     selectedCatalogEntryId_ = 0;
     selectedEntryId_ = 0;
@@ -645,7 +639,6 @@ void PreviewController::startGeneration(const bool clear_previews) {
     completedPreviewEdges_.clear();
     if (clear_previews) {
         offlineEligiblePreviews_.clear();
-        offlineEligiblePages_.clear();
         views_.model->clear_previews();
     }
 }
@@ -682,7 +675,6 @@ void PreviewController::enterOfflineState(const bool refresh_catalog) {
     previewRuntimeState_ = PreviewRuntimeState::offline;
     restrictOfflineFallback_ = true;
     strictRevalidatedPreviews_.clear();
-    strictRevalidatedPages_.clear();
     publishRuntimeState();
     folderMosaicController_.set_offline(true);
     folderMosaicController_.set_allow_offline_fallback(false);
@@ -711,9 +703,7 @@ void PreviewController::enterBlockedState() {
     previewRevalidationPending_ = false;
     restrictOfflineFallback_ = true;
     strictRevalidatedPreviews_.clear();
-    strictRevalidatedPages_.clear();
     offlineEligiblePreviews_.clear();
-    offlineEligiblePages_.clear();
     views_.model->clear_previews();
     selectedPreview_.reset();
     views_.canvas->clear();
@@ -729,12 +719,40 @@ void PreviewController::leaveProtectedState() {
     folderMosaicController_.set_allow_offline_fallback(!restrictOfflineFallback_);
 }
 
+bool PreviewController::verifiedPage(const VerifiedPreviews &previews, const core::DirectoryEntry &entry,
+                                     const std::uint32_t page) noexcept {
+    const auto found = previews.constFind(entry.id);
+    return found != previews.cend() && found->source.edge != 0 &&
+           same_source(found->source, entry) && found->pages.contains(page);
+}
+
 bool PreviewController::offlineCacheAllowed(const core::DirectoryEntry &entry,
                                             const std::uint32_t page_index) const noexcept {
-    const auto found = offlineEligiblePreviews_.constFind(static_cast<qulonglong>(entry.id));
-    const auto pages = offlineEligiblePages_.constFind(static_cast<qulonglong>(entry.id));
-    return found != offlineEligiblePreviews_.cend() && same_source(*found, entry) &&
-           pages != offlineEligiblePages_.cend() && pages->contains(page_index);
+    return verifiedPage(offlineEligiblePreviews_, entry, page_index);
+}
+
+void PreviewController::updateVerifiedPages(const PreviewReply &reply) {
+    using Status = preview::helper_protocol::ResponseStatus;
+    if (reply.status == Status::source_changed || reply.status == Status::not_found ||
+        reply.status == Status::permission_denied || reply.status == Status::authentication_failed) {
+        offlineEligiblePreviews_.remove(reply.entry_id);
+        strictRevalidatedPreviews_.remove(reply.entry_id);
+        return;
+    }
+    if ((reply.status != Status::success_cached && reply.status != Status::success_decoded) ||
+        reply.image.isNull()) return;
+
+    for (auto *previews : {&offlineEligiblePreviews_, &strictRevalidatedPreviews_}) {
+        auto &verified = (*previews)[reply.entry_id];
+        auto &source = verified.source;
+        if (source.source_size != reply.source_size || source.modified_unix_ns != reply.modified_unix_ns ||
+            source.source_revision != reply.source_revision) {
+            verified.pages.clear();
+            source = {reply.source_size, reply.modified_unix_ns, reply.source_revision, 0};
+        }
+        source.edge = std::max(source.edge, reply.presentation_edge);
+        verified.pages.insert(reply.page_index);
+    }
 }
 
 void PreviewController::viewportChanged() {
@@ -792,7 +810,7 @@ bool PreviewController::request_preview(const QModelIndex &index, const std::uin
         id, viewportGeneration_, QString::fromUtf8(entry->path_utf8), entry->size_bytes,
         entry->modified_unix_ns, QString::fromUtf8(entry->source_revision_utf8), edge, priority, {},
         0, documentPasswords_.value(QString::fromUtf8(entry->path_utf8)), known_offline,
-        !restrictOfflineFallback_ || current_preview_edge(strictRevalidatedPreviews_, *entry) != 0);
+        !restrictOfflineFallback_ || verifiedPage(strictRevalidatedPreviews_, *entry, 0));
     if (request_id != 0) {
         pendingPreviewEdges_.insert(
             id, {.source_size = entry->size_bytes,
@@ -947,38 +965,13 @@ void PreviewController::handle_preview_reply(PreviewReply reply) {
         previewTimer_->start();
         return;
     }
+    updateVerifiedPages(reply);
     views_.model->set_preview(
         reply.entry_id, reply.source_size, reply.modified_unix_ns, reply.source_revision,
         std::move(reply.image), static_cast<int>(reply.status), reply.presentation_edge,
         reply.page_count, std::move(reply.source_color_model),
         std::move(reply.source_color_profile), std::move(reply.source_profile_fingerprint),
         static_cast<int>(reply.provenance), reply.startup_diagnostic);
-
-    if (reply.status == Status::success_cached || reply.status == Status::success_decoded) {
-        strictRevalidatedPreviews_.insert(
-            reply.entry_id,
-            {.source_size = reply.source_size,
-             .modified_unix_ns = reply.modified_unix_ns,
-             .source_revision = reply.source_revision,
-             .edge = std::max(current_preview_edge(strictRevalidatedPreviews_, *entry),
-                              reply.presentation_edge)});
-        strictRevalidatedPages_[reply.entry_id].insert(0);
-        offlineEligiblePreviews_.insert(
-            reply.entry_id,
-            {.source_size = reply.source_size,
-             .modified_unix_ns = reply.modified_unix_ns,
-             .source_revision = reply.source_revision,
-             .edge = std::max(current_preview_edge(offlineEligiblePreviews_, *entry),
-                              reply.presentation_edge)});
-        offlineEligiblePages_[reply.entry_id].insert(0);
-    } else if (reply.status == Status::source_changed || reply.status == Status::not_found ||
-               reply.status == Status::permission_denied ||
-               reply.status == Status::authentication_failed) {
-        offlineEligiblePreviews_.remove(reply.entry_id);
-        offlineEligiblePages_.remove(reply.entry_id);
-        strictRevalidatedPreviews_.remove(reply.entry_id);
-        strictRevalidatedPages_.remove(reply.entry_id);
-    }
 
     if (reply.status == Status::disconnected || reply.status == Status::timed_out ||
         reply.status == Status::source_unavailable ||
@@ -1054,7 +1047,6 @@ void PreviewController::selectedEntryChanged(const QModelIndex &index) {
     if (entry == nullptr) {
         selectedEntryId_ = 0;
         update_page_navigation(0, 0);
-        selectedName_.clear();
         selectedColorSummary_.clear();
         views_.canvas->setText(QCoreApplication::translate("MainWindow", "Select a file"));
         views_.name->clear();
@@ -1075,7 +1067,6 @@ void PreviewController::selectedEntryChanged(const QModelIndex &index) {
                                 file_info.suffix().size() <= 16
                             ? file_info.suffix().toUpper()
                             : QString{};
-    selectedName_ = file_name;
     views_.name->set_full_text(suffix.isEmpty() ? file_name : base_name);
     views_.name->setToolTip(QString::fromUtf8(entry->path_utf8));
     if (entry->kind == core::EntryKind::directory) {
@@ -1419,9 +1410,7 @@ void PreviewController::ensureSelectedPreview(const bool extended_limits) {
         [this](PreviewReply reply) { handle_selected_page_reply(std::move(reply)); },
         selectedPageIndex_, documentPasswords_.value(QString::fromUtf8(entry->path_utf8)),
         known_offline,
-        !restrictOfflineFallback_ ||
-            (current_preview_edge(strictRevalidatedPreviews_, *entry) != 0 &&
-             strictRevalidatedPages_.value(selectedEntryId_).contains(selectedPageIndex_)),
+        !restrictOfflineFallback_ || verifiedPage(strictRevalidatedPreviews_, *entry, selectedPageIndex_),
         true, extended_limits);
     selectedPreviewExtended_ = extended_limits && selectedPreviewRequest_ != 0;
     views_.cancel_attempt->setEnabled(selectedPreviewExtended_);
@@ -1487,37 +1476,11 @@ void PreviewController::handle_selected_page_reply(PreviewReply reply) {
         enterBlockedState();
         return;
     }
-    if ((reply.status == Status::success_cached || reply.status == Status::success_offline_cached ||
-         reply.status == Status::success_decoded) &&
+    updateVerifiedPages(reply);
+    if ((reply.status == Status::success_cached || offline_reply || reply.status == Status::success_decoded) &&
         !reply.image.isNull()) {
         views_.password->hide();
-        if (reply.status != Status::success_offline_cached) {
-            strictRevalidatedPreviews_.insert(
-                reply.entry_id,
-                {.source_size = reply.source_size,
-                 .modified_unix_ns = reply.modified_unix_ns,
-                 .source_revision = reply.source_revision,
-                 .edge = std::max(current_preview_edge(strictRevalidatedPreviews_, *entry),
-                                  reply.presentation_edge)});
-            strictRevalidatedPages_[reply.entry_id].insert(reply.page_index);
-            offlineEligiblePreviews_.insert(
-                reply.entry_id,
-                {.source_size = reply.source_size,
-                 .modified_unix_ns = reply.modified_unix_ns,
-                 .source_revision = reply.source_revision,
-                 .edge = std::max(current_preview_edge(offlineEligiblePreviews_, *entry),
-                                  reply.presentation_edge)});
-            offlineEligiblePages_[reply.entry_id].insert(reply.page_index);
-        }
     } else {
-        if (reply.status == Status::source_changed || reply.status == Status::not_found ||
-            reply.status == Status::permission_denied ||
-            reply.status == Status::authentication_failed) {
-            offlineEligiblePreviews_.remove(reply.entry_id);
-            offlineEligiblePages_.remove(reply.entry_id);
-            strictRevalidatedPreviews_.remove(reply.entry_id);
-            strictRevalidatedPages_.remove(reply.entry_id);
-        }
         views_.canvas->setPixmap({});
         views_.canvas->setText(selected_preview_status_text(reply.status));
         update_document_password_action(reply.status);

@@ -9,6 +9,7 @@
 #include <QIconEngine>
 #include <QPainter>
 #include <QPainterPath>
+#include <QScreen>
 #include <QStyledItemDelegate>
 #include <QToolButton>
 
@@ -102,6 +103,20 @@ class SortField final : public QComboBox {
         // Use item-view styling consistently, including platforms with menu-like combo popups.
         setItemDelegate(new QStyledItemDelegate(this));
         view()->setMouseTracking(true);
+    }
+
+    void showPopup() override {
+        QComboBox::showPopup();
+        auto *popup = view()->window();
+        if (!popup->isVisible() || popup == window()) return;
+        const auto available = screen()->availableGeometry();
+        const auto origin = mapToGlobal(QPoint{});
+        const int below = origin.y() + height() + 2;
+        const int above = origin.y() - popup->height() - 2;
+        const int x = origin.x() + (isRightToLeft() ? width() - popup->width() : 0);
+        const int y = below + popup->height() <= available.y() + available.height() ? below : above;
+        popup->move(std::clamp(x, available.x(), std::max(available.x(), available.right() + 1 - popup->width())),
+                    std::max(available.y(), y));
     }
 
   protected:
@@ -317,7 +332,7 @@ void apply_sort_controls_theme(const SortControls &controls, const AppTheme them
     palette.setColor(QPalette::Text, QColor(colors.sort));
     controls.widget->setPalette(palette);
     controls.field->setStyleSheet(QStringLiteral("QComboBox { background: transparent; border: 0; "
-                                                 "padding: 0; min-height: 0; color: %1; }")
+                                                 "padding: 0; min-height: 0; color: %1; combobox-popup: 0; }")
                                       .arg(QColor(colors.sort).name()));
     palette.setColor(QPalette::ButtonText, QColor(colors.arrow));
     controls.field->setPalette(palette);
@@ -325,6 +340,7 @@ void apply_sort_controls_theme(const SortControls &controls, const AppTheme them
         QStringLiteral("QAbstractItemView { background: %1; color: %2; "
                        "selection-background-color: %3; selection-color: %2; "
                        "border: 1px solid %4; outline: 0; }"
+                       "QAbstractItemView::item { padding: 3px 7px; }"
                        "QAbstractItemView::item:selected { "
                        "background: %3; color: %2; }")
             .arg(background.name(), QColor(colors.sort).name(), hover.name(),
