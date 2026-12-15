@@ -1,4 +1,12 @@
 const menu = document.querySelector('#menu');
+const english = document.documentElement.lang === 'en';
+const languageLink = document.querySelector('.language');
+const otherPage = location.protocol === 'file:' ? languageLink.href : new URL('.', languageLink.href).href;
+function syncLanguageLink() {
+  languageLink.href = otherPage + location.hash;
+}
+syncLanguageLink();
+window.addEventListener('hashchange', syncLanguageLink);
 const nav = document.querySelector('#sections');
 function toggleMenu(open) {
   menu.setAttribute('aria-expanded', String(open));
@@ -22,11 +30,11 @@ for (const button of themes) {
   button.addEventListener('click', async () => {
     pendingTheme = button;
     const image = new Image();
-    image.src = 'assets/images/screen-' + button.dataset.theme + '.webp';
+    image.src = new URL('screen-' + button.dataset.theme + '.webp', screenImage.src).href;
     try {
       await image.decode();
     } catch {
-      if (pendingTheme === button) document.querySelector('#theme-name').textContent = 'Ошибка загрузки';
+      if (pendingTheme === button) document.querySelector('#theme-name').textContent = english ? 'Image unavailable' : 'Ошибка загрузки';
       return;
     }
     if (pendingTheme !== button) return;
@@ -34,7 +42,9 @@ for (const button of themes) {
     document.querySelector('#theme-name').textContent = button.title;
     screenImage.src = image.src;
     screenImage.closest('a').href = image.src;
-    screenImage.alt = 'Vo-Ve в теме «' + button.title + '». Слева двенадцать плакатов, в том числе «Катер» в GIF, справа крупно «Диско» в PSD';
+    screenImage.alt = english
+      ? 'Vo-Ve in the ' + button.title + ' theme. Twelve posters on the left, including the Motorboat GIF, and a large preview of the Disco PSD on the right.'
+      : 'Vo-Ve в теме «' + button.title + '». Слева двенадцать плакатов, в том числе «Катер» в GIF, справа крупно «Диско» в PSD';
     if (!reduced.matches) screenImage.closest('a').animate([{opacity:.55},{opacity:1}], {duration:240});
   });
 }
@@ -44,7 +54,9 @@ const catalogs = document.querySelector('#catalogs');
 eye.addEventListener('click', () => {
   const expanded = catalogs.classList.toggle('spread');
   eye.setAttribute('aria-pressed', String(expanded));
-  eye.title = expanded ? 'Вернуть папки' : 'Показать файлы из подпапок';
+  eye.title = english
+    ? (expanded ? 'Show folders' : 'Show files from subfolders')
+    : (expanded ? 'Вернуть папки' : 'Показать файлы из подпапок');
 });
 
 // Play through once on entry, then leave the controls to the visitor.

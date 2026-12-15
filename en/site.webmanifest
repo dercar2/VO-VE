@@ -1,0 +1,17 @@
+{
+  "name": "Vo-Ve",
+  "short_name": "Vo-Ve",
+  "description": "View Only - View Everything",
+  "lang": "en",
+  "start_url": "./",
+  "display": "browser",
+  "background_color": "#fff4d6",
+  "theme_color": "#fff4d6",
+  "icons": [
+    {
+      "src": "../assets/images/application-icon.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

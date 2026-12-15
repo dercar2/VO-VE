@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fff4d6">
+  <title>Vo-Ve | Artwork and image viewer for designers and print shops</title>
+  <meta name="description" content="Preview artwork, photos and PDFs in local folders or on a NAS. Vo-Ve is a free, open-source viewer for Windows and Linux.">
+  <meta property="og:title" content="Vo-Ve · View Only, View Everything">
+  <meta property="og:description" content="Preview artwork and page layouts without opening a design app.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://vo-ve.ru/en/">
+  <meta property="og:image" content="https://vo-ve.ru/en/images/screen-blue.webp">
+  <meta property="og:image:alt" content="A collection of seaside posters in Vo-Ve">
+  <link rel="canonical" href="https://vo-ve.ru/en/">
+  <link rel="alternate" hreflang="ru" href="https://vo-ve.ru/">
+  <link rel="alternate" hreflang="en" href="https://vo-ve.ru/en/">
+  <link rel="alternate" hreflang="x-default" href="https://vo-ve.ru/">
+  <link rel="preload" href="../assets/fonts/line-seed-jp-bold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="../assets/images/application-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="stylesheet" href="../styles.css">
+  <script defer src="../script.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="download-icon" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+  </svg>
+  <a class="skip" href="#main">Skip to content</a>
+  <header id="top">
+    <div class="wrap bar">
+      <a class="brand" href="#top" aria-label="Vo-Ve, back to top"><img src="../assets/images/general-logo.svg" width="48" height="48" alt=""></a>
+      <button id="menu" aria-controls="sections" aria-expanded="false" aria-label="Menu"><span></span></button>
+      <nav id="sections" aria-label="Site navigation">
+        <a href="#interface">Interface</a>
+        <a href="#features">Features</a>
+        <a href="#formats">Formats</a>
+        <a href="#download">Download</a>
+      </nav>
+      <a class="language" href="../index.html" hreflang="ru" lang="ru" title="Русский" aria-label="Русский">RU</a>
+      <a class="git" href="https://github.com/dercar2/VO-VE">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.66 22.61c.58.1.79-.25.79-.56v-2.16c-3.23.7-3.91-1.37-3.91-1.37-.52-1.34-1.29-1.7-1.29-1.7-1.06-.72.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.72 1.26 3.38.96.1-.75.41-1.26.74-1.55-2.58-.3-5.3-1.29-5.3-5.75 0-1.27.46-2.3 1.2-3.12-.12-.29-.52-1.48.12-3.08 0 0 .99-.32 3.19 1.19a11.3 11.3 0 0 1 5.81 0c2.21-1.51 3.2-1.19 3.2-1.19.64 1.6.24 2.79.12 3.08.75.82 1.2 1.85 1.2 3.12 0 4.47-2.72 5.45-5.31 5.74.42.36.79 1.06.79 2.14v3.2c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>GitHub</a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <picture aria-hidden="true">
+        <source media="(max-width: 700px)" srcset="../assets/images/riviera-mobile.webp">
+        <img src="../assets/images/riviera-wide.webp" width="1536" height="1024" fetchpriority="high" alt="">
+      </picture>
+      <div class="wrap intro">
+        <div class="intro-content">
+          <h1 id="title"><img src="../assets/images/full-logo.svg" width="1035" height="195" alt="Vo-Ve. View only, view everything"></h1>
+          <div class="intro-details">
+            <p class="lead">A lightweight artwork viewer for designers, print shops and publishers.<br>Preview CDR, AI, PSD, PDF and other files right in your folders, without opening an editor.</p>
+            <div class="actions">
+              <a class="primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Download Vo-Ve for free</a>
+              <span>Windows and Linux <br>Vo-Ve 1.1.0</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <svg class="gulls" viewBox="0 0 300 142" aria-hidden="true">
+        <defs>
+          <path id="gull" d="M0 1C19 -2 39 5 50 24C61 5 81 -2 100 1C78 4 58 16 54 38L46 38C42 16 22 4 0 1Z"/>
+        </defs>
+        <g transform="translate(14 91) rotate(-8) scale(.43)"><use href="#gull"/></g>
+        <g transform="translate(78 39) rotate(7) scale(.78)"><use href="#gull"/></g>
+        <g transform="translate(174 103) rotate(-12) scale(.53)"><use href="#gull"/></g>
+        <g transform="translate(225 20) rotate(-4) scale(.32)"><use href="#gull"/></g>
+      </svg>
+      <img class="yacht" src="../assets/images/yacht.webp" width="560" height="560" alt="">
+    </section>
+    <section class="wrap demo section" id="interface">
+      <div class="heading">
+        <div><p class="label">Interface</p><h2>Every format at a glance.</h2></div>
+        <div class="themes" role="group" aria-label="Vo-Ve theme">
+          <span id="theme-name" aria-live="polite">Breeze</span>
+          <button data-theme="snow" aria-label="North" title="North" aria-pressed="false"></button>
+          <button data-theme="cream" aria-label="Vanilla" title="Vanilla" aria-pressed="false"></button>
+          <button data-theme="blue" aria-label="Breeze" title="Breeze" aria-pressed="true"></button>
+          <button data-theme="twilight" aria-label="Twilight" title="Twilight" aria-pressed="false"></button>
+        </div>
+      </div>
+      <a class="shot boat-frame" href="images/screen-blue.webp" aria-label="Enlarge the interface screenshot">
+        <img id="screen" src="images/screen-blue.webp" alt="Vo-Ve in the Breeze theme. Twelve posters on the left, including the Motorboat GIF, and a large preview of the Disco PSD on the right." width="1380" height="685">
+      </a>
+
+    </section>
+    <div id="features">
+      <section class="band sky" id="without-editors">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">No design apps required</p>
+            <h2>What’s in the file?</h2>
+            <p>A client sends three designs: a CDR, a PSD and an INDD. You can pick the one you need without installing CorelDRAW, Photoshop or InDesign.</p>
+            <p>Vo-Ve reads the embedded preview in CDR and INDD files and the composite image in a PSD. If the file doesn’t include one, Vo-Ve can’t reconstruct the artwork.</p>
+          </div>
+          <div class="proofs" aria-hidden="true">
+            <figure><img src="../assets/images/dive.webp" width="340" height="340" alt="" loading="lazy"><figcaption>CDR</figcaption></figure>
+            <figure><img src="../assets/images/tango.webp" width="340" height="340" alt="" loading="lazy"><figcaption>PSD</figcaption></figure>
+            <figure><img src="../assets/images/camera.webp" width="340" height="340" alt="" loading="lazy"><figcaption>INDD</figcaption></figure>
+          </div>
+        </div>
+      </section>
+      <section class="band">
+        <div class="wrap pair section">
+          <div class="copy">
+            <p class="label">Folder thumbnails</p>
+            <h2>Remember the lighthouse but not the filename?</h2>
+            <p>Each folder icon shows a mosaic of the artwork inside. Look for that familiar red and white tower to find your way through the folders.</p>
+            <p>Follow Summer, Waterfront and Cape to find the lighthouse among sixteen posters. See it up close with the rest of the collection still in view.</p>
+          </div>
+          <a class="shot demo-film" href="images/folders.gif" aria-label="Enlarge the folder preview demo">
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="images/screen-folders.webp">
+              <img src="images/folders-start.webp" alt="Folder mosaics lead through Summer, Waterfront and Cape. Lighthouse is selected among sixteen posters on the left and shown in detail on the right." width="732" height="416" loading="lazy">
+            </picture>
+          </a>
+        </div>
+      </section>
+      <section class="band sky">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Search by name</p>
+            <h2>From twelve designs to four</h2>
+            <p>Type “Blue” to narrow twelve designs down to four. Vo-Ve filters filenames with every keystroke.</p>
+            <p>Forgot where you saved a job? Global search uses the Everything index on Windows or plocate on Linux. Both tools are available separately.</p>
+          </div>
+          <a class="shot search demo-film" href="images/filter.gif" aria-label="Enlarge the search demo">
+            <picture>
+              <source media="(prefers-reduced-motion: reduce)" srcset="images/screen-filter.webp">
+              <img src="images/filter-start.webp" alt="Typing “Blue” in the name filter narrows twelve designs down to Wave, Grotto, Dolphins and Cruise." width="858" height="600" loading="lazy">
+            </picture>
+          </a>
+        </div>
+      </section>
+      <section class="band dark" id="folder-preview">
+        <div class="wrap pair section">
+          <div class="copy">
+            <p class="label">Preview pane</p>
+            <h2>Look inside a folder without opening it</h2>
+            <p>Click a folder once to see a larger version of its mosaic in the preview pane on the right. It shows up to four designs.</p>
+            <p>Select the next folder to compare collections without losing sight of the directory.</p>
+          </div>
+          <div class="mosaic-demo" role="group" aria-label="Selected folder preview">
+            <div class="mosaic-list">
+              <button type="button" aria-pressed="true" aria-controls="sails">
+                <img src="../assets/images/mosaic-sails.webp" alt="" width="772" height="772" loading="lazy">Sails
+              </button>
+              <button type="button" aria-pressed="false" aria-controls="flight">
+                <img src="../assets/images/mosaic-flight.webp" alt="" width="772" height="772" loading="lazy">Aviation
+              </button>
+              <button type="button" aria-pressed="false" aria-controls="party">
+                <img src="../assets/images/mosaic-party.webp" alt="" width="772" height="772" loading="lazy">Parties
+              </button>
+            </div>
+            <div class="mosaic-pane">
+              <figure id="sails">
+                <img src="../assets/images/mosaic-sails.webp" alt="A yellow sail, a captain, a clipper and a regatta" width="772" height="772" loading="lazy">
+                <figcaption>Sails</figcaption>
+              </figure>
+              <figure id="flight" hidden>
+                <img src="../assets/images/mosaic-flight.webp" alt="An airliner, a biplane, a hot air balloon and a pilot" width="772" height="772" loading="lazy">
+                <figcaption>Aviation</figcaption>
+              </figure>
+              <figure id="party" hidden>
+                <img src="../assets/images/mosaic-party.webp" alt="Jazz, a cocktail, tango and fireworks" width="772" height="772" loading="lazy">
+                <figcaption>Parties</figcaption>
+              </figure>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="band" id="multipage">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Multipage PDF and AI files</p>
+            <h2>Flip through pages as you browse</h2>
+            <p>Two brochures with the same cover? Compare the inside pages without opening an editor. The page count appears next to the filename.</p>
+            <p>Use the arrows or enter a page number. You can also browse AI artboards if Illustrator saved them as separate PDF pages.</p>
+          </div>
+          <div class="page-demo" role="group" aria-label="Page navigation demo">
+            <div class="documents" role="group" aria-label="Designs">
+              <button type="button" aria-pressed="true" aria-controls="riviera" aria-label="Riviera, PDF, 4 pages">
+                <img src="../assets/images/riviera-1.webp" width="354" height="354" alt="" loading="lazy">
+                <span>Riviera <b>4</b></span><strong>PDF</strong>
+              </button>
+              <button type="button" aria-pressed="false" aria-controls="travel" aria-label="Travel, AI, 3 pages">
+                <img src="../assets/images/travel-1.webp" width="354" height="354" alt="" loading="lazy">
+                <span>Travel <b>3</b></span><strong>AI</strong>
+              </button>
+            </div>
+            <div class="page-view">
+              <div class="page-controls">
+                <button type="button" aria-label="Previous page" title="Previous page" disabled></button>
+                <label><input aria-label="Page number" title="Page number" inputmode="numeric" value="1" maxlength="1" autocomplete="off"> / <span>4</span></label>
+                <button type="button" aria-label="Next page" title="Next page"></button>
+              </div>
+              <div class="page-art" aria-live="polite">
+                <div id="riviera">
+                  <img src="../assets/images/riviera-1.webp" width="354" height="354" alt="Riviera, page 1: a woman in a yellow headscarf" loading="lazy">
+                  <img src="../assets/images/riviera-2.webp" width="354" height="354" alt="Riviera, page 2: Santorini" loading="lazy" hidden>
+                  <img src="../assets/images/riviera-3.webp" width="354" height="354" alt="Riviera, page 3: a diver" loading="lazy" hidden>
+                  <img src="../assets/images/riviera-4.webp" width="354" height="354" alt="Riviera, page 4: lights on the pier" loading="lazy" hidden>
+                </div>
+                <div id="travel" hidden>
+                  <img src="../assets/images/travel-1.webp" width="354" height="354" alt="Travel, page 1: a flight attendant" loading="lazy">
+                  <img src="../assets/images/travel-2.webp" width="354" height="354" alt="Travel, page 2: an express train" loading="lazy" hidden>
+                  <img src="../assets/images/travel-3.webp" width="354" height="354" alt="Travel, page 3: a bus" loading="lazy" hidden>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="horizon"><img src="../assets/images/full-logo.svg" width="1035" height="195" alt=""></div>
+      <section class="band">
+        <div class="wrap pair section">
+          <div class="copy">
+            <p class="label">Folders</p>
+            <h2>All subfolders in one view</h2>
+            <p>Click the eye to see files from every subfolder together. Compare versions of the same job even when you’ve filed them by date.</p>
+            <p>The originals stay where they are, whether on your computer, a server or a NAS.</p>
+            <button type="button" class="eye" aria-controls="catalogs" aria-pressed="false" title="Show files from subfolders">
+              <svg viewBox="-11 -11 22 22" aria-hidden="true">
+                <circle r="10.71" fill="#5ba9b3"/>
+                <circle r="9.29" fill="#f1e4bb"/>
+                <circle cx=".94" cy="-.26" r="6.035" fill="currentColor"/>
+                <circle cx=".94" cy="-.26" r="3.45" fill="#5ba9b3"/>
+                <circle cx="3.1" cy="-2.68" r="2.15" fill="#f1e4bb"/>
+              </svg>
+              <span>Eye mode</span>
+            </button>
+          </div>
+          <div class="prints" id="catalogs" aria-hidden="true">
+            <div class="album">
+              <img src="../assets/images/liner.webp" alt="" loading="lazy">
+              <img src="../assets/images/beach.webp" alt="" loading="lazy">
+              <span class="folder"><b>June</b></span>
+            </div>
+            <div class="album">
+              <img src="../assets/images/swallow.webp" alt="" loading="lazy">
+              <img src="../assets/images/lighthouse.webp" alt="" loading="lazy">
+              <span class="folder"><b>July</b></span>
+            </div>
+            <div class="album">
+              <img src="../assets/images/palms.webp" alt="" loading="lazy">
+              <img src="../assets/images/disco.webp" alt="" loading="lazy">
+              <span class="folder"><b>August</b></span>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="band sky" id="network">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Network shares</p>
+            <h2>Browse artwork on your server</h2>
+            <p>Open a shared folder on a file server or NAS over SMB. Pick out a single design without copying the entire job to your computer.</p>
+            <p>When you return, Vo-Ve reuses cached thumbnails. If a file hasn’t changed, there’s no need to generate its preview again.</p>
+          </div>
+          <div class="ports" aria-hidden="true">
+            <figure><img src="../assets/images/quay.webp" width="240" height="240" alt="" loading="lazy"><figcaption>Computer</figcaption></figure>
+            <figure><img src="../assets/images/harbour.webp" width="240" height="240" alt="" loading="lazy"><figcaption>Server</figcaption></figure>
+            <figure><img src="../assets/images/fort.webp" width="240" height="240" alt="" loading="lazy"><figcaption>NAS</figcaption></figure>
+          </div>
+        </div>
+      </section>
+      <section class="band dark">
+        <div class="wrap pair section operations">
+          <div>
+            <h2 id="operations-title">Manage files</h2>
+            <div class="choices" role="tablist" aria-labelledby="operations-title" aria-orientation="vertical">
+              <button type="button" role="tab" id="tab-move" aria-controls="move" aria-selected="true">Move</button>
+              <button type="button" role="tab" id="tab-copy" aria-controls="copy" aria-selected="false" tabindex="-1">Copy</button>
+              <button type="button" role="tab" id="tab-rename" aria-controls="rename" aria-selected="false" tabindex="-1">Rename</button>
+              <button type="button" role="tab" id="tab-batch" aria-controls="batch" aria-selected="false" tabindex="-1">Batch rename</button>
+              <button type="button" role="tab" id="tab-delete" aria-controls="delete" aria-selected="false" tabindex="-1">Delete</button>
+            </div>
+          </div>
+          <div class="scenes">
+            <div role="tabpanel" id="move" aria-labelledby="tab-move" tabindex="0">
+              <div class="scene" aria-hidden="true">
+                <span class="folder"><b>Designs</b></span>
+                <i class="route"></i>
+                <img class="traveler" src="../assets/images/regatta.webp" alt="" loading="lazy">
+                <span class="folder"><b>Print</b></span>
+              </div>
+              <p>Hold Shift while dragging a file to another folder. The file moves out of the original folder.</p>
+            </div>
+            <div role="tabpanel" id="copy" aria-labelledby="tab-copy" tabindex="0" hidden>
+              <div class="scene" aria-hidden="true">
+                <span class="folder"><b>Designs</b></span>
+                <img class="original" src="../assets/images/regatta.webp" alt="" loading="lazy">
+                <i class="route"></i>
+                <img class="traveler" src="../assets/images/regatta.webp" alt="" loading="lazy">
+                <span class="folder"><b>Print</b></span>
+              </div>
+              <p>Drag a file to another folder without holding Shift. The original stays in place.</p>
+            </div>
+            <div role="tabpanel" id="rename" aria-labelledby="tab-rename" tabindex="0" hidden>
+              <div class="scene" aria-hidden="true">
+                <div class="proof"><img src="../assets/images/lemons.webp" alt="" loading="lazy"><div class="names"><s>IMG_0421</s><b>Lemons</b></div></div>
+              </div>
+              <p>Change the filename and, if needed, its extension.</p>
+            </div>
+            <div role="tabpanel" id="batch" aria-labelledby="tab-batch" tabindex="0" hidden>
+              <div class="scene" aria-hidden="true">
+                <div class="proof"><img src="../assets/images/beach.webp" alt="" loading="lazy"><div class="names"><s>DSC_0124</s><b>Trip_01</b></div></div>
+                <div class="proof"><img src="../assets/images/lighthouse.webp" alt="" loading="lazy"><div class="names"><s>DSC_0128</s><b>Trip_02</b></div></div>
+                <div class="proof"><img src="../assets/images/disco.webp" alt="" loading="lazy"><div class="names"><s>DSC_0132</s><b>Trip_03</b></div></div>
+              </div>
+              <p>Give a whole series of designs a common name and sequential numbers.</p>
+            </div>
+            <div role="tabpanel" id="delete" aria-labelledby="tab-delete" tabindex="0" hidden>
+              <div class="scene" aria-hidden="true">
+                <img class="discard" src="../assets/images/plane.webp" alt="" loading="lazy"><span class="bin"><i></i></span>
+              </div>
+              <p>Drag a design to the Vo-Ve Trash. You can restore it until you empty the Trash.</p>
+            </div>
+          </div>
+          <noscript><p>Vo-Ve lets you move, copy and rename files individually or in batches, and move files to the Trash.</p></noscript>
+        </div>
+      </section>
+      <section class="band sky">
+        <div class="wrap pair reverse section">
+          <div class="copy">
+            <p class="label">Open in other apps</p>
+            <h2>From Vo&#8209;Ve to your editor</h2>
+            <p>Found the right design? Double-click its thumbnail. Vo-Ve opens the original in the default Windows or Linux app for that file type.</p>
+            <p>Prefer another editor? Add it to the Open With menu. Vo-Ve remembers your choice without changing your system defaults.</p>
+          </div>
+          <div class="editor-display">
+            <div class="print-stack" aria-hidden="true">
+              <img src="../assets/images/balloon.webp" width="200" height="200" alt="" loading="lazy">
+              <img src="../assets/images/flamingo.webp" width="200" height="200" alt="" loading="lazy">
+              <img src="../assets/images/yellow-sail.webp" width="200" height="200" alt="" loading="lazy">
+              <img src="../assets/images/coastal-drive.webp" width="200" height="200" alt="" loading="lazy">
+            </div>
+            <div class="back-prints">
+              <figure><img src="../assets/images/daisies.webp" width="200" height="200" alt="" loading="lazy"><figcaption>Affinity</figcaption></figure>
+              <figure><img src="../assets/images/arch.webp" width="200" height="200" alt="" loading="lazy"><figcaption>PDF</figcaption></figure>
+            </div>
+            <ul class="editors" aria-label="Examples of files opening in installed editors">
+              <li>
+                <img src="../assets/images/jazz.webp" width="200" height="200" alt="" loading="lazy">
+                <span>Jazz <b class="psd">PSD</b></span>
+                <i aria-hidden="true"></i><strong>Photoshop</strong>
+              </li>
+              <li>
+                <img src="../assets/images/regatta-race.webp" width="200" height="200" alt="" loading="lazy">
+                <span>Regatta <b class="ai">AI</b></span>
+                <i aria-hidden="true"></i><strong>Illustrator</strong>
+              </li>
+              <li>
+                <img src="../assets/images/scooter.webp" width="200" height="200" alt="" loading="lazy">
+                <span>Scooter <b class="cdr">CDR</b></span>
+                <i aria-hidden="true"></i><strong>CorelDRAW</strong>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+      <section class="band" id="clean-interface">
+        <div class="wrap pair section">
+          <div class="copy">
+            <p class="label">Lightweight app, clean interface</p>
+            <h2>More room for your work</h2>
+            <p>Navigation, search, sorting and zoom fit on a single toolbar. Inspect a design on the right while keeping the alternatives in view on the left.</p>
+            <p>No tags, ratings or collections. Vo-Ve shows files in your own folders and leaves retouching and editing to your favorite tools.</p>
+          </div>
+          <div class="footprint">
+            <a class="shot workspace" href="images/screen-holiday.webp" aria-label="Enlarge the Holiday folder in the Vanilla theme">
+              <img src="images/screen-holiday.webp" width="1380" height="685" loading="lazy" alt="Twelve summer illustrations in the Holiday folder. Alice is selected on the left, with a large portrait of a woman in a red headscarf on the right.">
+            </a>
+            <dl class="sizes">
+              <div><dt>Windows · EXE</dt><dd>19 MB</dd></div>
+              <div><dt>Linux · DEB</dt><dd>9.2 MB</dd></div>
+            </dl>
+            <p>On Windows, Vo-Ve used about 66 MB of disk space excluding the cache and 51 MB of RAM at idle. Measured on one PC running version 1.1.0.</p>
+          </div>
+        </div>
+      </section>
+    </div>
+    <section class="dark formats" id="formats">
+      <div class="wrap section">
+      <p class="label">Formats</p>
+      <h2>What you can preview in Vo-Ve</h2>
+      <div class="specs">
+        <details>
+          <summary>Print and page layout <small><b class="pdf">PDF</b>, <b class="ai">AI</b>, <b class="cdr">CDR</b>, <b class="indd">INDD</b>, <b class="idml">IDML</b></small></summary>
+          <p>Browse PDFs one page at a time.</p>
+          <p>PDF-compatible AI files work the same way.</p>
+          <p>Classic AI, PS and EPS files require Ghostscript.</p>
+          <p>For CDR files, Vo-Ve extracts the best available embedded preview.</p>
+          <p>For INDD, INDT and IDML files, it shows the first saved preview.</p>
+          <p>If there’s no preview, Vo-Ve can’t reconstruct the layout.</p>
+        </details>
+        <details>
+          <summary>Photos and raster images <small><b class="jpg">JPG</b>, <b class="png">PNG</b>, <b class="webp">WEBP</b>, <b class="tiff">TIFF</b>, <b class="heic">HEIC</b>, <b class="avif">AVIF</b>, <b class="raw">RAW</b></small></summary>
+          <p>Vo-Ve also supports BMP, GIF, ICO, HEIF and JPEG XL.</p>
+          <p>Vo-Ve uses embedded ICC profiles.</p>
+          <p>For RAW files, including CR2, CR3, NEF, ARW and DNG, Vo-Ve displays the embedded JPEG.</p>
+        </details>
+        <details>
+          <summary>Layers and illustration <small><b class="psd">PSD</b>, <b class="psb">PSB</b>, <b class="af">AF</b>, <b class="xcf">XCF</b>, <b class="kra">KRA</b>, <b class="ora">ORA</b></small></summary>
+          <p>Vo-Ve uses the composite image in Photoshop, Krita and OpenRaster files.</p>
+          <p>Affinity files (AF, AFDESIGN, AFPHOTO, AFPUB and AFTEMPLATE) need an embedded PNG preview.</p>
+          <p>The built-in decoder reads XCF versions 0–19 without GIMP.</p>
+        </details>
+        <details>
+          <summary>Vectors and drawings <small><b class="svg">SVG</b>, <b class="svgz">SVGZ</b>, <b class="plt">PLT</b>, <b class="hpgl">HPGL</b>, <b class="dxf">DXF</b></small></summary>
+          <p>Vo-Ve renders SVG and SVGZ files in a separate process.</p>
+          <p>For plotter files, Vo-Ve supports a subset of HPGL commands.</p>
+          <p>For ASCII DXF files, Vo-Ve looks for an embedded thumbnail.</p>
+        </details>
+      </div>
+      </div>
+    </section>
+    <section id="download" class="sky">
+      <div class="wrap section landing">
+        <div>
+          <p class="label">Version 1.1.0</p>
+          <h2>Download Vo-Ve</h2>
+          <p>Free and open source. GPL-3.0-or-later.</p>
+          <div class="packages">
+            <a class="primary" href="https://github.com/dercar2/VO-VE/releases/download/v1.1.0/VO-VE-1.1.0-windows-x64-setup.exe"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Windows x64 <small>EXE · 19 MB</small></a>
+            <a class="primary secondary" href="https://github.com/dercar2/VO-VE/releases/download/v1.1.0/vo-ve_1.1.0_amd64.deb"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Linux amd64 <small>DEB · 9.2 MB</small></a>
+          </div>
+          <div class="links"><a href="https://github.com/dercar2/VO-VE/releases">All releases</a><a href="https://github.com/dercar2/VO-VE/releases/download/v1.1.0/SHA256SUMS.txt">Checksums</a></div>
+        </div>
+        <img src="../assets/images/waves.webp" loading="lazy" width="356" height="356" alt="">
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="wrap">
+      <strong>Vo-Ve</strong>
+      <div class="links"><a href="https://github.com/dercar2/VO-VE/tree/v1.1.0/Source">Source code</a><a href="https://github.com/dercar2/VO-VE/issues">Report an issue</a><a href="https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip">Licenses</a></div>
+      <small>Concept and design · dercar<br>Development · Rubilaks</small>
+    </div>
+  </footer>
+  <dialog aria-label="Vo-Ve screenshot">
+    <form method="dialog"><button aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#cross"/></svg></button></form>
+    <div class="zoom"><div><img alt=""></div></div>
+  </dialog>
+</body>
+</html>
