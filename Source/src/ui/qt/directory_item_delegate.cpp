@@ -27,8 +27,10 @@
 
 namespace vove::ui {
 
+static constexpr int captionAlignment = Qt::AlignLeading | Qt::AlignVCenter;
+
 // Window child, not a popup: a long caption may cross the grid edge without taking input.
-class CatalogNameTip final : public QWidget {
+class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
   public:
     CatalogNameTip(QAbstractItemView &view, DirectoryItemDelegate &delegate)
         : QWidget(view.window()), view_(&view), delegate_(&delegate) {
@@ -67,21 +69,37 @@ class CatalogNameTip final : public QWidget {
         current_ = index;
         QStyleOptionViewItem option;
         option.initFrom(view_);
+        option.font = view_->font();
         option.rect = view_->visualRect(index);
         const auto caption = delegate_->name_rect(option, index);
         const auto anchor = view_->viewport()->mapTo(parentWidget(), caption.topLeft());
+        const bool directory = index.data(DirectoryListModel::EntryKindRole).toInt() ==
+                               static_cast<int>(core::EntryKind::directory);
+        ink_ = delegate_->caption_color(directory);
         setFont(option.font);
         setPalette(option.palette);
         setAccessibleName(text);
-        const auto origin = anchor - QPoint(5, 1);
-        const int room = std::max(1, parentWidget()->width() - origin.x() - 12);
-        const auto metrics = fontMetrics();
-        const int line = std::min(room, metrics.horizontalAdvance(text) + 2);
-        const int linesHeight = metrics.boundingRect(QRect(0, 0, line, 0), flags, text).height();
-        textRect_ = QRect(5, 2, line, std::max(metrics.height(), linesHeight));
-        const int full = line + 10;
-        const int high = textRect_.height() + 4;
-        const int start = animate ? std::min(caption.width() + 10, full * 2 / 3) : full;
+        // Keep the grid's text box (including its vertical centering) inside the frame.
+        constexpr QPoint inset(5, 2);
+        const auto origin = anchor - inset;
+        const int room = std::max(1, parentWidget()->width() - anchor.x() - inset.x() - 2);
+        const QFontMetrics metrics(option.font);
+        const int natural = metrics.horizontalAdvance(text) + 2;
+        textRect_ = QRect(inset, QSize(std::min(room, natural), caption.height()));
+        flags_ = captionAlignment;
+        if (natural > room) {
+            flags_ |= Qt::TextWrapAnywhere;
+            const int wrapped = metrics.boundingRect(textRect_, flags_, text).height();
+            textRect_.setHeight(caption.height() + std::max(0, wrapped - metrics.height()));
+        }
+        const int full = textRect_.width() + 2 * inset.x();
+        const int high = textRect_.height() + 2 * inset.y();
+        int start = full;
+        if (animate) {
+            const auto base = directory ? text : QFileInfo(text).completeBaseName();
+            start = std::min({full, caption.width() + 2 * inset.x(),
+                              inset.x() + metrics.horizontalAdvance(base) + 2});
+        }
         move(origin.x(), std::clamp(origin.y(), 0, std::max(0, parentWidget()->height() - high)));
         resize(start, high);
         show();
@@ -128,14 +146,15 @@ class CatalogNameTip final : public QWidget {
 
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
-        painter.fillRect(rect(), palette().base());
-        painter.setPen(palette().text().color());
-        painter.drawText(textRect_, flags, accessibleName());
-        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+        painter.fillRect(rect(), palette().text());
+        painter.fillRect(rect().adjusted(2, 1, -1, -1), palette().base());
+        painter.setPen(ink_);
+        painter.drawText(textRect_, flags_, accessibleName());
         painter.fillRect(0, 0, 2, height(), QColor(255, 127, 0));
     }
 
-    static constexpr int flags = Qt::AlignLeading | Qt::AlignVCenter | Qt::TextWrapAnywhere;
+    int flags_ = captionAlignment;
+    QColor ink_;
     QPointer<QAbstractItemView> view_;
     QPointer<DirectoryItemDelegate> delegate_;
     QPersistentModelIndex current_;
@@ -380,8 +399,8 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
         painter->restore();
     }
     painter->setFont(option.font);
-    painter->setPen(directory ? folderTextColor_ : fileTextColor_);
-    painter->drawText(name_rect, Qt::AlignLeading | Qt::AlignVCenter,
+    painter->setPen(caption_color(directory));
+    painter->drawText(name_rect, captionAlignment,
                       metrics.elidedText(base_name, Qt::ElideRight, name_rect.width()));
 
     if (!suffix.isEmpty()) {

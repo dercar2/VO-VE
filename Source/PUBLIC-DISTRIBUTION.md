@@ -1,7 +1,7 @@
 # VO-VE 1.0.13 Distribution
 
-Application source commit: 5ee15e56d80fbe94d9ab1f69da304bb56091814d.
-Build label: REFACTOR-20261215.
+Application source commit: cf4acfef6b234454e7a46a7dd26c90a094e444f5.
+Build label: CAPTION-20261215.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

@@ -10,7 +10,6 @@
 namespace vove::ui {
 
 enum class AppTheme : int;
-class CatalogNameTip;
 
 class DirectoryItemDelegate final : public QStyledItemDelegate {
   public:
@@ -35,6 +34,10 @@ class DirectoryItemDelegate final : public QStyledItemDelegate {
                                   const QModelIndex &index) const;
 
   private:
+    class CatalogNameTip;
+    [[nodiscard]] QColor caption_color(bool directory) const {
+        return directory ? folderTextColor_ : fileTextColor_;
+    }
     [[nodiscard]] QRect thumbnail_rect(const QStyleOptionViewItem &option) const;
     [[nodiscard]] QRect caption_rect(const QStyleOptionViewItem &option, const QRect &badge) const;
     [[nodiscard]] QRect page_badge_rect(const QStyleOptionViewItem &option,
