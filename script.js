@@ -251,6 +251,12 @@ function setPlayback(element, play) {
 }
 
 if ('IntersectionObserver' in window) {
+  const backTop = document.querySelector('.back-top');
+  const heroVisibility = new IntersectionObserver(([entry]) => {
+    backTop.classList.toggle('visible', !entry.isIntersecting);
+  });
+  heroVisibility.observe(document.querySelector('.hero'));
+
   const visibility = new IntersectionObserver(entries => {
     for (const entry of entries) {
       // On short screens the illustration may be taller than the viewport.

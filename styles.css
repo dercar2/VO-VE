@@ -348,6 +348,21 @@ footer .wrap{padding-block:40px;gap:20px;justify-content:space-between}
 footer strong{font-size:1.65rem}
 footer .links{margin:0}
 footer small{line-height:1.6}
+.back-top{display:none}
+@media(min-width:1001px){
+  .back-top{
+    --diameter:clamp(42px,4%,54px);
+    display:grid;place-items:center;position:fixed;z-index:3;bottom:28px;
+    width:var(--diameter);aspect-ratio:1;right:min(32px,calc((5% - var(--diameter)) / 2));
+    background:var(--paper);color:var(--ink);border:2px solid;border-radius:50%;
+    box-shadow:inset 0 0 0 3px #5ba9b3,inset 0 0 0 4px var(--ink),0 3px 0 #00293645;
+    transition:background .2s,transform .25s,opacity .25s,visibility .25s;
+  }
+  .back-top::before{content:"";width:42%;aspect-ratio:1.6;background:currentColor;clip-path:polygon(50% 0,100% 100%,0 100%);margin-bottom:5%}
+  .back-top:is(:hover,:focus-visible){background:var(--gold);transform:translateY(-3px)}
+  .back-top:active{transform:translateY(1px)}
+  .back-top:not(.visible){visibility:hidden;opacity:0;transform:translateY(8px)}
+}
 dialog{background:transparent;overflow:visible;border:none;padding:0;max-width:96%;max-height:86dvh}
 dialog::backdrop{background:rgb(0 24 34 / 92%)}
 dialog img{max-height:min(82dvh,100dvh - 112px);width:100%;object-fit:contain}
