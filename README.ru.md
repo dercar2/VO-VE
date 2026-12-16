@@ -14,7 +14,7 @@
 - Сайт: [vo-ve.ru](https://vo-ve.ru)
 - Сообщить о проблеме: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
-![VO-VE in action](Site/assets/images/vove-demo.gif)
+![VO-VE in action](https://raw.githubusercontent.com/dercar2/VO-VE/406bde09c927f0b97768f7e559fffd4404a45731/Site/assets/images/vove-demo.gif)
 
 ## Зачем Нужен VO-VE
 
