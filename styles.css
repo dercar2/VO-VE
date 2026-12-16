@@ -117,17 +117,31 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 .proofs figcaption{padding-top:4%}
 .proofs.play figure{animation:deal .96s .1s cubic-bezier(.22,.7,.25,1) backwards}
 @keyframes deal{from{transform:var(--offset) rotate(-3deg)}}
-.ports figure{width:27%;top:44%}
-.ports figure:nth-child(2){left:36.5%;top:0}
+#network{position:relative;isolation:isolate}
+#network:before{content:"";position:absolute;inset:0;z-index:-1;background:url(assets/images/nautical-chart.webp) center/cover no-repeat;mix-blend-mode:multiply;opacity:.14;mask-image:linear-gradient(to right,#000 42%,#0004 61% 88%,#000)}
+.ports{aspect-ratio:1.2}
+.ports figure{width:21%;top:0}
+.ports figure:nth-of-type(2){left:39.5%;top:65%}
 .ports figure:last-child{right:0}
-.ports img{width:100%;border-radius:50%;border:5px solid var(--paper);outline:1px solid var(--ink)}
+.ports figure img{width:100%;border-radius:50%;border:5px solid var(--paper);outline:1px solid var(--ink)}
 .ports figcaption{margin-top:8px}
-.ports:before,.ports:after{content:"";position:absolute;top:44%;width:26%;border-top:2px dashed var(--blue)}
-.ports:before{left:18%;transform:rotate(-38deg)}
-.ports:after{right:18%;transform:rotate(38deg)}
-.ports.play figure{animation:rise .65s backwards}
-.ports.play figure:nth-child(2){animation-delay:.45s}
-.ports.play figure:last-child{animation-delay:.9s}
+.voyager{position:absolute;left:33%;top:10%;width:34%;transform-origin:50% 90%}
+.voyager span{position:absolute;left:25%;top:27%;width:47%;overflow:hidden;mix-blend-mode:multiply;transform:rotate(-1deg)}
+.voyager span img{width:241%;max-width:none;transform:translateX(-22%)}
+.course{position:absolute;top:28%;left:50%;width:42%;height:0;transform-origin:left center;transform:rotate(var(--angle))}
+.course.local{--angle:198deg;--delay:.25s}
+.course.server{--angle:90deg;--delay:1.35s;--arrival:40%;width:38%}
+.course.nas{--angle:-18deg;--delay:2.45s}
+.course:before{content:"";position:absolute;inset:0 0 auto 29%;border-top:2px dashed var(--blue)}
+.course img{position:absolute;left:50%;width:18%;opacity:0;border:2px solid var(--paper);transform:translate(-50%,-50%) rotate(calc(-1 * var(--angle)));box-shadow:0 2px 3px #04394944}
+.ports.play .course img{animation:fetch-preview 2.2s ease-in-out var(--delay) both}
+.ports.play .voyager{animation:rock 5s ease-in-out infinite alternate}
+@keyframes fetch-preview{
+  0%{left:89%;opacity:0}
+  25%,68%{opacity:1}
+  100%{left:var(--arrival,10%);opacity:0}
+}
+@keyframes rock{from{transform:rotate(-2deg)}to{transform:rotate(2deg)}}
 .horizon{display:grid;place-items:center;min-height:104px;background:#bddedb url(assets/images/riviera-wide.webp) center 71.5%/cover no-repeat;padding-bottom:22px}
 .horizon img{width:min(82%,310px)}
 .sizes{display:flex;gap:12%;margin:1.8rem 0 1rem;border-top:1px solid var(--rule);padding-top:1rem}
@@ -385,6 +399,7 @@ body:has(dialog[open]){overflow:hidden}
   .actions{gap:16px}
 }
 @media(max-width:1000px){
+  #network:before{background-position:left bottom;mask-image:linear-gradient(#0003 38%,#000 65%)}
   :root{--space:4.4rem}
   .hero{height:570px}
   nav{gap:1.1rem}
@@ -442,7 +457,7 @@ body:has(dialog[open]){overflow:hidden}
   .horizon{min-height:82px;padding-bottom:24px}
   .horizon img{max-width:248px}
   .ports,.proofs{font-size:.86rem}
-  .ports img{border-width:3px}
+  .ports figure img{border-width:3px}
   .ports figcaption{position:relative;left:50%;width:max-content;transform:translateX(-50%)}
   .sizes dd{font-size:1.55rem}
   .sizes dt{font-size:.83rem}
