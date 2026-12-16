@@ -6,12 +6,12 @@
 
 **VO-VE** - ультралёгкий и быстрый просмотрщик с чистым и понятным интерфейсом. Концепция стоит на двух принципах: только просмотр и просмотр всего (View Only - View Everything). Нет и не будет редактирования графики, тегов и других мусорных функций.
 
-**[Скачать VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Текущая версия: **[VO-VE 1.1.1](https://github.com/dercar2/VO-VE/releases/tag/v1.1.1)**.
+**[Скачать VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Текущая версия: **[VO-VE 1.1.2](https://github.com/dercar2/VO-VE/releases/tag/v1.1.2)**.
 
-- [Установщик Windows x64](https://github.com/dercar2/VO-VE/releases/download/v1.1.1/VO-VE-1.1.1-windows-x64-setup.exe)
-- [Linux amd64: пакет DEB](https://github.com/dercar2/VO-VE/releases/download/v1.1.1/vo-ve_1.1.1_amd64.deb)
-- [Контрольные суммы SHA-256](https://github.com/dercar2/VO-VE/releases/download/v1.1.1/SHA256SUMS.txt)
-- Сайт: [vo-ve.ru](https://vo-ve.ru) (пока не готов)
+- [Установщик Windows x64](https://github.com/dercar2/VO-VE/releases/download/v1.1.2/VO-VE-1.1.2-windows-x64-setup.exe)
+- [Linux amd64: пакет DEB](https://github.com/dercar2/VO-VE/releases/download/v1.1.2/vo-ve_1.1.2_amd64.deb)
+- [Контрольные суммы SHA-256](https://github.com/dercar2/VO-VE/releases/download/v1.1.2/SHA256SUMS.txt)
+- Сайт: [vo-ve.ru](https://vo-ve.ru)
 - Сообщить о проблеме: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
 ![VO-VE in action](Site/assets/images/vove-demo.gif)
@@ -43,7 +43,7 @@
 | JPEG XL | Первое совмещённое SDR-изображение и ICC-профиль |
 | PDF | Миниатюры, большое превью, число страниц и листание |
 | PDF-совместимый AI | Просмотр через PDF-контур MuPDF |
-| PS, EPS, классический AI | Рендер через отдельно устанавливаемый Ghostscript |
+| PS, EPS, классический AI | Полный рендер через Ghostscript; для некоторых бинарных EPS доступно встроенное TIFF-превью без Ghostscript |
 | CDR | Лучшее встроенное превью без запуска CorelDRAW и без полного векторного рендера |
 | PSD, PSB | Сведённое изображение RGB/CMYK/Lab/Gray; без пересборки слоёв |
 | RAW: CR2, CR3, DNG, NEF, NRW, ORF, PEF, RAF, RW2, SRW, ARW | Встроенный JPEG через PIEX; без демозаики сенсора |
@@ -68,7 +68,7 @@ VO-VE не заменяет Photoshop, CorelDRAW, InDesign, Affinity, GIMP ил�
 <details>
 <summary>Исходники и компоненты</summary>
 
-- [Исходники 1.1.1](https://github.com/dercar2/VO-VE/tree/v1.1.1/Source)
+- [Исходники 1.1.2](https://github.com/dercar2/VO-VE/tree/v1.1.2/Source)
 - [Лицензии и уведомления](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
 - [Исходники зависимостей](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip) (для сборки, не нужны при обычной установке)
 - [BUILDING.md](Source/BUILDING.md)
@@ -90,7 +90,7 @@ VO-VE не заменяет Photoshop, CorelDRAW, InDesign, Affinity, GIMP ил�
 
 Отдельно устанавливаются:
 
-- **Ghostscript** - нужен для PS, EPS и классических AI;
+- **Ghostscript** - нужен для полного рендера PS, EPS и классических AI;
 - **LINE Seed JP** - авторский шрифт интерфейса;
 - **Everything** в Windows - с безграничной благодарностью и уважением используется для мгновенного глобального поиска;
 - **plocate** в Linux - глобальный поиск по индексу;

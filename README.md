@@ -6,12 +6,12 @@
 
 **VO-VE** is an ultra-lightweight, fast viewer with a clean, straightforward interface. The concept rests on two principles: view only and view everything (View Only - View Everything). No graphics editing, tags or other junk features, now or ever.
 
-**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Current version: **[VO-VE 1.1.1](https://github.com/dercar2/VO-VE/releases/tag/v1.1.1)**.
+**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Current version: **[VO-VE 1.1.2](https://github.com/dercar2/VO-VE/releases/tag/v1.1.2)**.
 
-- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.1.1/VO-VE-1.1.1-windows-x64-setup.exe)
-- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.1.1/vo-ve_1.1.1_amd64.deb)
-- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.1.1/SHA256SUMS.txt)
-- Website: [vo-ve.ru](https://vo-ve.ru) (not ready yet)
+- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.1.2/VO-VE-1.1.2-windows-x64-setup.exe)
+- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.1.2/vo-ve_1.1.2_amd64.deb)
+- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.1.2/SHA256SUMS.txt)
+- Website: [vo-ve.ru](https://vo-ve.ru)
 - Report a problem: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
 ![VO-VE in action](Site/assets/images/vove-demo.gif)
@@ -43,7 +43,7 @@ An ordinary file manager shows names and standard low-resolution icons. A graphi
 | JPEG XL | First composited SDR image and ICC profile |
 | PDF | Thumbnails, large preview, page count and page navigation |
 | PDF-compatible AI | Viewing through the MuPDF PDF pipeline |
-| PS, EPS, classic AI | Rendering through a separately installed Ghostscript |
+| PS, EPS, classic AI | Full rendering with Ghostscript; supported binary EPS files can also show an embedded TIFF preview without it |
 | CDR | Best embedded preview without launching CorelDRAW or full vector rendering |
 | PSD, PSB | Flattened RGB/CMYK/Lab/Gray image; no layer recompositing |
 | RAW: CR2, CR3, DNG, NEF, NRW, ORF, PEF, RAF, RW2, SRW, ARW | Embedded JPEG through PIEX; no sensor demosaicing |
@@ -68,7 +68,7 @@ VO-VE does not replace Photoshop, CorelDRAW, InDesign, Affinity, GIMP or CAD. It
 <details>
 <summary>Source code and components</summary>
 
-- [Source code 1.1.1](https://github.com/dercar2/VO-VE/tree/v1.1.1/Source)
+- [Source code 1.1.2](https://github.com/dercar2/VO-VE/tree/v1.1.2/Source)
 - [Licences and notices](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
 - [Dependency sources](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip) (for building, not needed for a normal installation)
 - [BUILDING.md](Source/BUILDING.md)
@@ -90,7 +90,7 @@ VO-VE does not replace Photoshop, CorelDRAW, InDesign, Affinity, GIMP or CAD. It
 
 Installed separately:
 
-- **Ghostscript** - required for PS, EPS and classic AI;
+- **Ghostscript** - required for full rendering of PS, EPS and classic AI;
 - **LINE Seed JP** - the chosen typeface for the interface;
 - **Everything** on Windows - used for instant global search, with boundless gratitude and respect;
 - **plocate** on Linux - global index-based search;
