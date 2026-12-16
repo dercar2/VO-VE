@@ -70,14 +70,30 @@ source_error_status(const handlers::raster::NativeSourceErrorCode code) noexcept
         return ResultStatus::resource_limit;
     case Error::disconnected:
         return ResultStatus::disconnected;
+    case Error::none: // Short native read without a system error.
+    case Error::invalid_handle:
     case Error::io_error:
         return ResultStatus::source_unavailable;
     case Error::source_changed:
         return ResultStatus::source_changed;
-    case Error::none:
-    case Error::invalid_handle:
     case Error::not_regular_file:
         return ResultStatus::malformed_source;
+    }
+    return ResultStatus::internal_error;
+}
+
+[[nodiscard]] ResultStatus archive_error_status(
+    const handlers::archive::ArchivePreviewStatus status) noexcept {
+    using Status = handlers::archive::ArchivePreviewStatus;
+    switch (status) {
+    case Status::success: return ResultStatus::internal_error; // Missing payload.
+    case Status::unsupported_container: return ResultStatus::unsupported;
+    case Status::no_preview: return ResultStatus::embedded_preview_unavailable;
+    case Status::malformed: return ResultStatus::malformed_source;
+    case Status::resource_limit: return ResultStatus::resource_limit;
+    case Status::io_error: return ResultStatus::source_unavailable;
+    case Status::source_changed: return ResultStatus::source_changed;
+    case Status::disconnected: return ResultStatus::disconnected;
     }
     return ResultStatus::internal_error;
 }
@@ -106,6 +122,7 @@ source_error_status(const handlers::raster::NativeSourceErrorCode code) noexcept
 decode_error_status(const handlers::raster::WicRasterDecodeErrorCode code) noexcept {
     using Error = handlers::raster::WicRasterDecodeErrorCode;
     switch (code) {
+    case Error::resource_limit_exceeded:
     case Error::source_limit_exceeded:
     case Error::dimension_limit_exceeded:
     case Error::output_limit_exceeded:
@@ -272,99 +289,9 @@ struct DecodedCandidate {
 }
 
 #ifdef _WIN32
-class UniqueHandle final {
-  public:
-    explicit UniqueHandle(HANDLE handle = INVALID_HANDLE_VALUE) noexcept : handle_(handle) {}
-    ~UniqueHandle() {
-        if (handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr) {
-            static_cast<void>(CloseHandle(handle_));
-        }
-    }
-    UniqueHandle(const UniqueHandle &) = delete;
-    UniqueHandle &operator=(const UniqueHandle &) = delete;
-    UniqueHandle(UniqueHandle &&other) noexcept
-        : handle_(std::exchange(other.handle_, INVALID_HANDLE_VALUE)) {}
-    UniqueHandle &operator=(UniqueHandle &&other) noexcept {
-        if (this != &other) {
-            if (handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr) {
-                static_cast<void>(CloseHandle(handle_));
-            }
-            handle_ = std::exchange(other.handle_, INVALID_HANDLE_VALUE);
-        }
-        return *this;
-    }
-
-    [[nodiscard]] HANDLE get() const noexcept {
-        return handle_;
-    }
-
-  private:
-    HANDLE handle_;
-};
-
-[[nodiscard]] std::optional<std::wstring> private_temporary_directory() {
-    std::array<wchar_t, 32'768> supplied{};
-    const auto supplied_length = GetEnvironmentVariableW(L"VOVE_SANDBOX_TEMP", supplied.data(),
-                                                         static_cast<DWORD>(supplied.size()));
-    if (supplied_length != 0 && supplied_length < supplied.size()) {
-        return std::wstring{supplied.data(), supplied_length};
-    }
-
-    std::array<wchar_t, MAX_PATH + 1> fallback{};
-    const auto length = GetTempPathW(static_cast<DWORD>(fallback.size()), fallback.data());
-    if (length == 0 || length >= fallback.size()) {
-        return std::nullopt;
-    }
-    auto path = std::wstring{fallback.data(), length};
-    while (!path.empty() && (path.back() == L'\\' || path.back() == L'/')) {
-        path.pop_back();
-    }
-    return path;
-}
-
 [[nodiscard]] std::optional<DecodedCandidate>
 decode_candidate(const handlers::cdr::CdrEmbeddedCandidate &candidate, const WorkerJob &job,
                  ResultStatus &status, std::string &diagnostic) {
-    const auto temporary_directory = private_temporary_directory();
-    if (!temporary_directory) {
-        status = ResultStatus::internal_error;
-        diagnostic = "CDR sandbox temporary directory is unavailable";
-        return std::nullopt;
-    }
-    UniqueHandle file;
-    for (std::uint32_t attempt{}; attempt < 4 && file.get() == INVALID_HANDLE_VALUE; ++attempt) {
-        const auto temporary_name =
-            *temporary_directory + L"\\vove-cdr-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
-            std::to_wstring(job.job_id) + L"-" + std::to_wstring(attempt) + L".tmp";
-        file = UniqueHandle(CreateFileW(
-            temporary_name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-            FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_SEQUENTIAL_SCAN,
-            nullptr));
-    }
-    if (file.get() == INVALID_HANDLE_VALUE) {
-        status = ResultStatus::internal_error;
-        diagnostic = "CDR sandbox temporary file could not be opened (" +
-                     std::to_string(GetLastError()) + ')';
-        return std::nullopt;
-    }
-    if (!write_all(file.get(), candidate.encoded_image)) {
-        status = ResultStatus::internal_error;
-        diagnostic = "CDR embedded preview could not be staged";
-        return std::nullopt;
-    }
-    LARGE_INTEGER beginning{};
-    if (SetFilePointerEx(file.get(), beginning, nullptr, FILE_BEGIN) == FALSE) {
-        status = ResultStatus::internal_error;
-        diagnostic = "CDR staged preview could not be rewound";
-        return std::nullopt;
-    }
-    auto source = handlers::raster::make_native_source(
-        file.get(), static_cast<std::uint64_t>(candidate.encoded_image.size()));
-    if (!source.ok() || !source.source.has_value()) {
-        status = source_error_status(source.error.code);
-        diagnostic = "CDR staged preview could not be bounded";
-        return std::nullopt;
-    }
     const handlers::raster::WicRasterDecodeLimits limits{
         .maximum_source_bytes = handlers::cdr::kMaximumCdrPreviewBytes,
         .maximum_source_pixels = handlers::raster::kMaximumWicRasterSourcePixels,
@@ -374,7 +301,7 @@ decode_candidate(const handlers::cdr::CdrEmbeddedCandidate &candidate, const Wor
                                          handlers::raster::kMaximumWicRasterOutputBytes),
         .fallback_cmyk_icc = {},
     };
-    auto decoded = handlers::raster::decode_wic_raster(*source.source, limits);
+    auto decoded = handlers::raster::decode_wic_raster_bytes(candidate.encoded_image, limits);
     if (!decoded.ok()) {
         status = decode_error_status(decoded.error.code);
         diagnostic = decoded.error.detail.empty() ? "CDR embedded image decode failed"
@@ -454,18 +381,30 @@ WorkerResult execute_cdr_job_native(const NativeJobIo io, const WorkerJob &job) 
                        "embedded document source could not be opened");
     }
 
+    const auto &source = *source_result.source;
     std::array<std::byte, 16> signature{};
-    const auto signature_size = static_cast<std::size_t>(
-        std::min<std::uint64_t>(signature.size(), source_result.source->size()));
-    const auto read = source_result.source->read_at(0, std::span(signature).first(signature_size));
-    if (!read.ok() || read.bytes_read != signature_size) {
-        return failure(job, ResultStatus::source_unavailable, "document signature read failed");
+    const auto prefix = std::span(signature).first(static_cast<std::size_t>(
+        std::min<std::uint64_t>(signature.size(), source.size())));
+    // Explicit KRA/ORA jobs check the ZIP signature inside their bounded reader.
+    if (job.source_format_hint != SourceFormatHint::layered_archive) {
+        const auto read = source.read_at(0, prefix);
+        if (!read.ok() || read.bytes_read != prefix.size()) {
+            auto status = source_error_status(read.error.code);
+            if (status == ResultStatus::source_unavailable) {
+                const auto validation = source.validate_unchanged();
+                if (!validation.unchanged || validation.error) {
+                    status = source_error_status(validation.error.code);
+                }
+            }
+            return failure(job, status, "document signature read failed");
+        }
     }
+
     // Keep the existing small worker and raster/ICC path for all saved document previews.
     auto extracted = handlers::cdr::CdrPreviewResult{};
     std::optional<DecodedCandidate> best;
     auto provenance = PreviewProvenance::embedded_preview;
-    bool archive_fallback{};
+    std::optional<handlers::archive::ArchivePreviewReader> archive;
     if (job.source_format_hint == SourceFormatHint::idml) {
         extracted = handlers::indesign::extract_idml_embedded_previews(*source_result.source);
     } else if (job.source_format_hint == SourceFormatHint::dxf) {
@@ -517,53 +456,32 @@ WorkerResult execute_cdr_job_native(const NativeJobIo io, const WorkerJob &job) 
                  .page_one = true});
         }
     } else if (job.source_format_hint == SourceFormatHint::layered_archive) {
-        auto saved = handlers::archive::extract_archive_preview(*source_result.source);
+        auto saved = archive.emplace(source).extract();
         if (!saved.ok()) {
-            using Status = handlers::archive::ArchivePreviewStatus;
-            ResultStatus status = ResultStatus::malformed_source;
-            switch (saved.status) {
-            case Status::success:
-                status = ResultStatus::internal_error;
-                break;
-            case Status::unsupported_container:
-                status = ResultStatus::unsupported;
-                break;
-            case Status::no_preview:
-                status = ResultStatus::embedded_preview_unavailable;
-                break;
-            case Status::malformed:
-                break;
-            case Status::resource_limit:
-                status = ResultStatus::resource_limit;
-                break;
-            case Status::io_error:
-                status = ResultStatus::source_unavailable;
-                break;
-            case Status::source_changed:
-                status = ResultStatus::source_changed;
-                break;
-            }
-            return failure(job, status, std::move(saved.diagnostic));
+            return failure(job, archive_error_status(saved.status), std::move(saved.diagnostic));
         }
-        archive_fallback = saved.is_fallback;
         extracted.status = handlers::cdr::CdrPreviewStatus::success;
         extracted.candidates.push_back({handlers::raster::RasterFormat::Png,
                                         std::move(saved.normalized_name),
                                         std::move(saved.encoded_image), true});
     } else {
-        extracted = [&] {
-            switch (handlers::publishing_container(std::span(signature).first(signature_size))) {
-            case handlers::PublishingContainer::indesign:
-                return handlers::indesign::extract_indesign_embedded_previews(
-                    *source_result.source);
-            case handlers::PublishingContainer::affinity:
-                return handlers::affinity::extract_affinity_embedded_previews(
-                    *source_result.source);
-            case handlers::PublishingContainer::unknown:
-                return handlers::cdr::extract_cdr_embedded_previews(*source_result.source);
+        switch (handlers::publishing_container(prefix)) {
+        case handlers::PublishingContainer::indesign:
+            extracted = handlers::indesign::extract_indesign_embedded_previews(source);
+            break;
+        case handlers::PublishingContainer::affinity: {
+            auto saved = handlers::affinity::extract_affinity_embedded_previews(source);
+            if (!saved.ok()) {
+                return failure(job, archive_error_status(saved.status), std::move(saved.diagnostic));
             }
-            return handlers::cdr::CdrPreviewResult{};
-        }();
+            extracted.status = handlers::cdr::CdrPreviewStatus::success;
+            extracted.candidates.push_back(std::move(saved.candidate));
+            break;
+        }
+        case handlers::PublishingContainer::unknown:
+            extracted = handlers::cdr::extract_cdr_embedded_previews(source);
+            break;
+        }
     }
     if (!best && !extracted.ok()) {
         return failure(job, cdr_error_status(extracted.status),
@@ -579,27 +497,26 @@ WorkerResult execute_cdr_job_native(const NativeJobIo io, const WorkerJob &job) 
             best = std::move(decoded);
         }
     }
-    if (!best && job.source_format_hint == SourceFormatHint::layered_archive && !archive_fallback &&
-        last_status == ResultStatus::resource_limit) {
+    if (!best && last_status == ResultStatus::resource_limit && archive && archive->has_thumbnail()) {
         // Retry the small saved thumbnail only after a valid merged PNG exceeds decode limits.
         extracted.candidates.clear();
-        auto saved = handlers::archive::extract_archive_preview(
-            *source_result.source, {}, handlers::archive::ArchivePreviewSelection::thumbnail_only);
-        if (saved.ok()) {
-            const handlers::cdr::CdrEmbeddedCandidate thumbnail{
-                handlers::raster::RasterFormat::Png, std::move(saved.normalized_name),
-                std::move(saved.encoded_image), true};
-            best = decode_candidate(thumbnail, job, last_status, last_diagnostic);
+        auto saved = archive->take_thumbnail();
+        if (!saved.ok()) {
+            return failure(job, archive_error_status(saved.status), std::move(saved.diagnostic));
         }
+        const handlers::cdr::CdrEmbeddedCandidate thumbnail{
+            handlers::raster::RasterFormat::Png, std::move(saved.normalized_name),
+            std::move(saved.encoded_image), true};
+        best = decode_candidate(thumbnail, job, last_status, last_diagnostic);
+    }
+
+    const auto validation = source.validate_unchanged();
+    if (!validation.unchanged || validation.error) {
+        return failure(job, source_error_status(validation.error.code),
+                       "document changed or became unavailable while extracting its preview");
     }
     if (!best) {
         return failure(job, last_status, std::move(last_diagnostic));
-    }
-
-    const auto validation = source_result.source->validate_unchanged();
-    if (!validation.unchanged) {
-        return failure(job, source_error_status(validation.error.code),
-                       "document changed or became unavailable while extracting its preview");
     }
 
     const auto encoded =

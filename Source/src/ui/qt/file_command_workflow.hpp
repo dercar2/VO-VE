@@ -213,6 +213,7 @@ class FileCommandController::Impl final : public QObject {
     void submit_batch_rename(const fileops::BatchRenamePlan &plan,
         const QList<core::DirectoryEntry> &entries);
     void prompt_delete_selected(bool permanently);
+    bool ready_for_delete();
     void handle_rename_result(const fileops::OperationResult &result,
         PendingRenameOperation operation);
     void handle_create_directory_result(const fileops::OperationResult &result,

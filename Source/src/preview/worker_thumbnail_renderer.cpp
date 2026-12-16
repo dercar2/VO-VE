@@ -344,8 +344,10 @@ ppm_number(const std::optional<std::string_view> token) noexcept {
 #endif
 }
 
+using Signature = std::array<std::byte, 16>;
+
 [[nodiscard]] std::optional<std::string>
-bounded_fingerprint(const platform::ReadOnlySource &source) {
+bounded_fingerprint(const platform::ReadOnlySource &source, Signature *prefix = nullptr) {
     std::vector<std::byte> sampled;
     sampled.reserve(sizeof(std::uint64_t) + 3U * kFingerprintChunkBytes);
     const auto size = source.size_bytes();
@@ -367,6 +369,11 @@ bounded_fingerprint(const platform::ReadOnlySource &source) {
         if (!read_at(source, offset, std::span(sampled).subspan(begin, bytes))) {
             return std::nullopt;
         }
+    }
+    // The first sample follows the encoded file size. Never reuse it across opens.
+    if (prefix) {
+        std::copy_n(sampled.data() + sizeof(size), std::min(prefix->size(), sampled.size() - sizeof(size)),
+                    prefix->begin());
     }
     return cache::hash_bytes(sampled).hex();
 }
@@ -470,14 +477,15 @@ void append_environment_path(std::vector<std::filesystem::path> &directories, co
 
 [[nodiscard]] HandlerKind detect_handler(const platform::ReadOnlySource &source,
                                          const std::filesystem::path &path,
-                                         handlers::raster::RasterFormat *raster_format = nullptr) {
-    if (raster_format != nullptr) {
-        *raster_format = handlers::raster::RasterFormat::Unknown;
-    }
-    std::array<std::byte, 16> signature{};
+                                         handlers::raster::RasterFormat &raster_format,
+                                         std::optional<Signature> prefix) {
+    raster_format = handlers::raster::RasterFormat::Unknown;
+    const bool sampled = prefix.has_value();
+    auto &signature = sampled ? *prefix : prefix.emplace();
     const auto signature_bytes =
         static_cast<std::size_t>(std::min<std::uint64_t>(source.size_bytes(), signature.size()));
-    if (signature_bytes == 0 || !read_at(source, 0, std::span(signature).first(signature_bytes))) {
+    if (signature_bytes == 0 ||
+        (!sampled && !read_at(source, 0, std::span(signature).first(signature_bytes)))) {
         return HandlerKind::raster;
     }
     switch (handlers::publishing_container(std::span(signature).first(signature_bytes))) {
@@ -494,9 +502,7 @@ void append_environment_path(std::vector<std::filesystem::path> &directories, co
     }
     if (signature_bytes >= kPsdSignature.size() &&
         std::equal(kPsdSignature.cbegin(), kPsdSignature.cend(), signature.cbegin())) {
-        if (raster_format != nullptr) {
-            *raster_format = handlers::raster::RasterFormat::Psd;
-        }
+        raster_format = handlers::raster::RasterFormat::Psd;
         return HandlerKind::psd;
     }
     if (signature_bytes >= kXcfSignature.size() &&
@@ -539,11 +545,8 @@ void append_environment_path(std::vector<std::filesystem::path> &directories, co
     if (raw_extension(path)) {
         return HandlerKind::raw;
     }
-    if (raster_format != nullptr) {
-        *raster_format = handlers::raster::probe_raster_signature(
-                             std::span<const std::byte>(signature).first(signature_bytes))
-                             .format;
-    }
+    raster_format = handlers::raster::probe_raster_signature(
+                        std::span<const std::byte>(signature).first(signature_bytes)).format;
     return HandlerKind::raster;
 }
 
@@ -960,9 +963,10 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
     if (!opened.source->source_revision_utf8().empty()) {
         resolved.stable_file_id = opened.source->source_revision_utf8();
     }
+    std::optional<Signature> prefix;
     if (force_bounded_fingerprint ||
         needs_bounded_fingerprint(path, *opened.source, opened.source->source_revision_utf8())) {
-        const auto fingerprint = bounded_fingerprint(*opened.source);
+        const auto fingerprint = bounded_fingerprint(*opened.source, &prefix.emplace());
         if (!fingerprint) {
             return {.status = ThumbnailPipelineStatus::source_unavailable,
                     .source = {},
@@ -972,7 +976,7 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
             opened.source->source_revision_utf8() + std::string{kFingerprintMarker} + *fingerprint;
     }
     handlers::raster::RasterFormat raster_format{};
-    const auto handler = detect_handler(*opened.source, path, &raster_format);
+    const auto handler = detect_handler(*opened.source, path, raster_format, prefix);
     const auto handler_uses_fallback = uses_fallback_profile(handler, raster_format);
     return {
         .status = ThumbnailPipelineStatus::success,
@@ -1169,8 +1173,9 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
         return failure(ThumbnailPipelineStatus::source_changed,
                        "source revision changed before decoding");
     }
+    std::optional<Signature> prefix;
     if (revision.fingerprint) {
-        const auto actual = bounded_fingerprint(*opened.source);
+        const auto actual = bounded_fingerprint(*opened.source, &prefix.emplace());
         if (!actual) {
             return failure(ThumbnailPipelineStatus::source_unavailable,
                            "source fingerprint became unavailable before decoding");
@@ -1182,7 +1187,7 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
     }
 
     handlers::raster::RasterFormat raster_format{};
-    const auto handler = detect_handler(*opened.source, path, &raster_format);
+    const auto handler = detect_handler(*opened.source, path, raster_format, prefix);
     if (request.handler_id != handler_id(handler) ||
         request.handler_version != handler_version(handler)) {
         return failure(ThumbnailPipelineStatus::source_changed,

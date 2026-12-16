@@ -54,6 +54,10 @@ void vove_mupdf_result_drop(struct vove_mupdf_result *result);
 void vove_mupdf_render_pdf(FILE *source, const struct vove_mupdf_request *request,
                            const char *password_utf8, struct vove_mupdf_result *result);
 
+void vove_mupdf_render_tiff_preview(const unsigned char *data, size_t size,
+                                    const struct vove_mupdf_request *request,
+                                    struct vove_mupdf_result *result);
+
 #ifdef __cplusplus
 }
 #endif

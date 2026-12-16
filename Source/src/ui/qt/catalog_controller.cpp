@@ -401,13 +401,11 @@ void CatalogController::apply_sort() {
     if (callbacks_.settings_changed) callbacks_.settings_changed();
 }
 void CatalogController::apply_thumbnail_extent(const int extent) {
-    const bool changed = views_.delegate->thumbnail_extent() != std::clamp(extent, 64, 320);
     views_.delegate->set_thumbnail_extent(extent);
+    preview_->setThumbnailExtent(views_.delegate->thumbnail_extent());
     views_.thumbnail_scale->setToolTip(QCoreApplication::translate("MainWindow", "Thumbnail size: %1").arg(views_.delegate->thumbnail_extent()));
     views_.grid->setGridSize(views_.delegate->sizeHint({}, {}));
     views_.grid->doItemsLayout();
-    preview_->setThumbnailExtent(views_.delegate->thumbnail_extent());
-    if (changed) { preview_->startGeneration(); preview_->schedule(); }
     if (callbacks_.settings_changed) callbacks_.settings_changed();
 }
 

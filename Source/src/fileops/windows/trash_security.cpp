@@ -29,6 +29,7 @@ namespace {
 #if defined(VOVE_TRASH_COORDINATOR_TEST_HOOKS)
 std::atomic<TrashDirectoryCreateHook> directory_create_hook{};
 std::atomic<LegacyTrashOwnerObservationHook> legacy_owner_observation_hook{};
+thread_local DWORD next_capture_open_error{};
 #endif
 
 class ScopedHandle final {
@@ -195,21 +196,37 @@ std::optional<ScopedHandle> open_verified_file(const std::filesystem::path &path
                                                const SourceSnapshot &expected, const DWORD access,
                                                std::string &detail,
                                                const bool allow_revision_advance = false,
-                                               const bool directory = false) {
+                                               const bool directory = false,
+                                               OperationStatus *capture_failure = nullptr) {
+    // Only initial ACL capture distinguishes OS failures from verification conflicts.
+    const auto api_failure = [&](const char *reason, const DWORD error) {
+        if (capture_failure) *capture_failure = status_from_error(error);
+        detail = windows_error_detail(reason, error);
+        return std::nullopt;
+    };
     const DWORD flags = FILE_FLAG_OPEN_REPARSE_POINT |
                         (directory ? FILE_FLAG_BACKUP_SEMANTICS : FILE_ATTRIBUTE_NORMAL);
-    ScopedHandle handle(CreateFileW(path.c_str(), access,
-                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                    OPEN_EXISTING, flags, nullptr));
+    const auto open_target = [&]() -> HANDLE {
+#if defined(VOVE_TRASH_COORDINATOR_TEST_HOOKS)
+        if (capture_failure && next_capture_open_error != ERROR_SUCCESS) {
+            SetLastError(std::exchange(next_capture_open_error, DWORD{}));
+            return INVALID_HANDLE_VALUE;
+        }
+#endif
+        return CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, flags, nullptr);
+    };
+    ScopedHandle handle(open_target());
     if (!handle.valid()) {
-        detail = windows_error_detail("trash security target could not be opened", GetLastError());
-        return std::nullopt;
+        return api_failure("trash security target could not be opened", GetLastError());
     }
     FILE_ATTRIBUTE_TAG_INFO attributes{};
     const auto expected_directory = directory ? FILE_ATTRIBUTE_DIRECTORY : 0U;
     if (GetFileInformationByHandleEx(handle.get(), FileAttributeTagInfo, &attributes,
-                                     sizeof(attributes)) == FALSE ||
-        (attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
+                                     sizeof(attributes)) == FALSE) {
+        return api_failure("trash security target attributes are unavailable", GetLastError());
+    }
+    if ((attributes.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ||
         (attributes.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != expected_directory) {
         detail = directory ? "trash security target is not a physical directory"
                            : "trash security target is not a physical regular file";
@@ -219,9 +236,11 @@ std::optional<ScopedHandle> open_verified_file(const std::filesystem::path &path
     FILE_STANDARD_INFO standard{};
     if (GetFileInformationByHandleEx(handle.get(), FileBasicInfo, &basic, sizeof(basic)) == FALSE ||
         GetFileInformationByHandleEx(handle.get(), FileStandardInfo, &standard, sizeof(standard)) ==
-            FALSE ||
-        standard.EndOfFile.QuadPart < 0) {
-        detail = windows_error_detail("trash security identity is unavailable", GetLastError());
+            FALSE) {
+        return api_failure("trash security identity is unavailable", GetLastError());
+    }
+    if (standard.EndOfFile.QuadPart < 0) {
+        detail = "trash security target has an invalid size";
         return std::nullopt;
     }
     const auto identity =
@@ -237,6 +256,9 @@ std::optional<ScopedHandle> open_verified_file(const std::filesystem::path &path
                                         basic.LastWriteTime) == expected.modified_unix_ns;
     if ((!same_revision && !same_identity) || size_bytes != expected.size_bytes ||
         (!same_modified_time && !same_identity)) {
+        if (capture_failure && actual.empty() && identity.error != ERROR_SUCCESS) {
+            return api_failure("trash security identity is unavailable", identity.error);
+        }
         detail = "trash security target changed after it was verified";
         return std::nullopt;
     }
@@ -591,9 +613,11 @@ TrashSecurityResult capture_trash_security(const std::filesystem::path &path,
                                            const bool allow_foreign_file_owner,
                                            const bool preserve_permissions) {
     std::string detail;
-    auto handle = open_verified_file(path, expected, READ_CONTROL, detail, directory, directory);
+    auto failure = OperationStatus::conflict;
+    auto handle = open_verified_file(path, expected, READ_CONTROL, detail, directory, directory,
+                                     &failure);
     if (!handle) {
-        return security_failure(OperationStatus::conflict, std::move(detail));
+        return security_failure(failure, std::move(detail));
     }
     PSID owner{};
     PACL dacl{};
@@ -916,6 +940,10 @@ bool current_user_sid_text(std::wstring &sid, std::string &detail_utf8) {
 }
 
 #if defined(VOVE_TRASH_COORDINATOR_TEST_HOOKS)
+void fail_next_trash_capture_open_for_test(const DWORD error) noexcept {
+    next_capture_open_error = error;
+}
+
 void set_trash_directory_create_hook(const TrashDirectoryCreateHook hook) noexcept {
     directory_create_hook.store(hook, std::memory_order_release);
 }

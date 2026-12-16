@@ -32,8 +32,7 @@ namespace {
 
 inline constexpr std::size_t kMaximumPostScriptPreviewScanBytes = std::size_t{8} * 1024U * 1024U;
 inline constexpr std::uint64_t kMaximumPostScriptPreviewPixels = 16ULL * 1024ULL * 1024ULL;
-inline constexpr std::array kBinaryEpsSignature{std::byte{0xc5}, std::byte{0xd0}, std::byte{0xd3},
-                                                std::byte{0xc6}};
+inline constexpr std::string_view kBinaryEpsSignature{"\xc5\xd0\xd3\xc6"};
 
 enum class EmbeddedPreviewStatus : std::uint8_t {
     not_postscript,
@@ -201,25 +200,48 @@ read_postscript_prefix(FILE *source, const std::uint64_t source_bytes, bool &io_
     return bytes;
 }
 
-[[nodiscard]] bool has_postscript_signature(FILE *source, bool &io_error) noexcept {
-    io_error = false;
-    if (std::fseek(source, 0, SEEK_SET) != 0) {
-        io_error = true;
-        return false;
+[[nodiscard]] bool read_at(FILE *source, std::uint32_t offset, std::span<unsigned char> data) {
+#ifdef _WIN32
+    if (_fseeki64(source, offset, SEEK_SET) != 0) return false;
+#else
+    if (fseeko(source, offset, SEEK_SET) != 0) return false;
+#endif
+    return std::fread(data.data(), 1, data.size(), source) == data.size();
+}
+
+// DOS EPS: the preview may follow a large PostScript section. Never scan that
+// section for TIFF signatures, or let TIFF offsets reference the outer document.
+[[nodiscard]] ResultStatus read_eps_tiff(FILE *source, std::string_view header,
+                                         std::uint64_t size, std::vector<unsigned char> &preview) {
+    if (header.size() < 30) return ResultStatus::ghostscript_required;
+    const auto byte = [&](std::size_t at) {
+        return static_cast<std::uint32_t>(static_cast<unsigned char>(header[at]));
+    };
+    const auto u32 = [&](std::size_t at) {
+        return byte(at) | (byte(at + 1) << 8) | (byte(at + 2) << 16) | (byte(at + 3) << 24);
+    };
+    const auto ps = u32(4), ps_size = u32(8), tiff = u32(20), tiff_size = u32(24);
+    if (tiff == 0 && tiff_size == 0) return ResultStatus::ghostscript_required;
+    const auto ps_end = std::uint64_t{ps} + ps_size;
+    const auto tiff_end = std::uint64_t{tiff} + tiff_size;
+    if (ps < 30 || ps_size < 4 || ps_end > size || tiff < 30 || tiff_size < 8 ||
+        tiff_end > size || (ps < tiff_end && tiff < ps_end) || u32(12) || u32(16)) {
+        return ResultStatus::malformed_source;
     }
-    std::array<std::byte, 10> signature{};
-    const auto received = std::fread(signature.data(), 1, signature.size(), source);
-    if (std::ferror(source) != 0 || std::fseek(source, 0, SEEK_SET) != 0) {
-        io_error = true;
-        return false;
+    const auto checksum = byte(28) | (byte(29) << 8);
+    if (checksum != 0xffffU) {
+        std::uint32_t calculated{};
+        for (std::size_t i = 0; i < 28; ++i) calculated ^= byte(i);
+        if (checksum != calculated) return ResultStatus::malformed_source;
     }
-    constexpr std::array text_signature{std::byte{0x25}, std::byte{0x21}, std::byte{0x50},
-                                        std::byte{0x53}};
-    return (received >= text_signature.size() &&
-            std::equal(text_signature.cbegin(), text_signature.cend(), signature.cbegin())) ||
-           (received >= kBinaryEpsSignature.size() &&
-            std::equal(kBinaryEpsSignature.cbegin(), kBinaryEpsSignature.cend(),
-                       signature.cbegin()));
+    if (tiff_size > kMaximumPostScriptPreviewScanBytes) return ResultStatus::resource_limit;
+    std::array<unsigned char, 4> signature{};
+    if (!read_at(source, ps, signature)) return ResultStatus::source_unavailable;
+    if (signature != std::array<unsigned char, 4>{'%', '!', 'P', 'S'}) {
+        return ResultStatus::malformed_source;
+    }
+    preview.resize(tiff_size);
+    return read_at(source, tiff, preview) ? ResultStatus::success : ResultStatus::source_unavailable;
 }
 
 [[nodiscard]] std::optional<std::uint64_t> source_size(FILE *source) noexcept {
@@ -258,12 +280,6 @@ struct EmbeddedPreviewRequest {
             io_error ? "PostScript preview could not be read" : std::string{});
     }
     const std::string_view bytes(*source_prefix);
-    const auto binary_eps = bytes.size() >= kBinaryEpsSignature.size() &&
-                            std::equal(kBinaryEpsSignature.cbegin(), kBinaryEpsSignature.cend(),
-                                       reinterpret_cast<const std::byte *>(bytes.data()));
-    if (binary_eps) {
-        return embedded_preview_failure(EmbeddedPreviewStatus::no_preview, {});
-    }
     if (!bytes.starts_with("%!PS")) {
         return {};
     }
@@ -464,13 +480,15 @@ WorkerResult execute_document_job_native(const NativeJobIo io, const WorkerJob &
         return failure(job, ResultStatus::resource_limit, "document exceeds the input limit");
     }
 
-    bool signature_error{};
-    const auto postscript_source = has_postscript_signature(source.get(), signature_error);
-    if (signature_error) {
+    std::array<char, 30> prefix{};
+    const auto received = std::fread(prefix.data(), 1, prefix.size(), source.get());
+    if (received != std::min<std::uint64_t>(*bytes, prefix.size()) ||
+        std::fseek(source.get(), 0, SEEK_SET) != 0) {
         return failure(job, ResultStatus::source_unavailable,
                        "document signature could not be read");
     }
-    if (postscript_source) {
+    const std::string_view header(prefix.data(), received);
+    if (header.starts_with("%!PS")) {
         const auto postscript = extract_postscript_preview(
             source.get(), {.source_bytes = *bytes, .canonical_edge = job.limits.canonical_edge});
         if (postscript.status == EmbeddedPreviewStatus::io_error) {
@@ -519,11 +537,24 @@ WorkerResult execute_document_job_native(const NativeJobIo io, const WorkerJob &
                                      .memory_limit_bytes = job.limits.memory_limit_bytes,
                                      .page_index = job.page_index,
                                      .canonical_edge = job.limits.canonical_edge};
-    vove_mupdf_render_pdf(source.get(), &request, job.password_utf8.c_str(), &rendered);
+    const bool binary_eps = header.starts_with(kBinaryEpsSignature);
+    if (binary_eps) {
+        std::vector<unsigned char> tiff;
+        const auto status = read_eps_tiff(source.get(), header, *bytes, tiff);
+        if (status != ResultStatus::success) {
+            return failure(job, status, status == ResultStatus::ghostscript_required
+                                            ? "Ghostscript" : "EPS preview could not be read");
+        }
+        vove_mupdf_render_tiff_preview(tiff.data(), tiff.size(), &request, &rendered);
+    } else {
+        vove_mupdf_render_pdf(source.get(), &request, job.password_utf8.c_str(), &rendered);
+    }
     const auto rendered_status = map_status(rendered.status);
     if (rendered_status != ResultStatus::success) {
         const auto diagnostic = std::string(rendered.diagnostic);
         vove_mupdf_result_drop(&rendered);
+        if (binary_eps && rendered_status == ResultStatus::unsupported)
+            return failure(job, ResultStatus::ghostscript_required, "Ghostscript");
         return failure(job, rendered_status,
                        diagnostic.empty() ? "document render failed" : diagnostic);
     }
@@ -555,7 +586,10 @@ WorkerResult execute_document_job_native(const NativeJobIo io, const WorkerJob &
                                      .status = ResultStatus::success,
                                      .width = rendered.width,
                                      .height = rendered.height,
-                                     .color_model = map_color_model(rendered.color_model),
+                                     .color_model = binary_eps ? ColorModel::unknown
+                                                               : map_color_model(rendered.color_model),
+                                     .provenance = binary_eps ? PreviewProvenance::embedded_preview
+                                                              : PreviewProvenance::primary_render,
                                      .color_profile_utf8 = std::move(profile),
                                      .source_profile_fingerprint = {},
                                      .page_index = rendered.page_index,

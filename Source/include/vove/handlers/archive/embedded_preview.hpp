@@ -1,9 +1,11 @@
 #pragma once
 
+#include "vove/handlers/archive/preview_status.hpp"
 #include "vove/handlers/archive/zip_reader.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,9 +16,6 @@ inline constexpr std::uint64_t kMaximumArchivePreviewBytes = kMaximumZipEntryByt
 
 enum class ArchivePreviewKind : std::uint8_t { unknown, kra, ora };
 enum class ArchivePreviewSelection : std::uint8_t { best_available, thumbnail_only };
-enum class ArchivePreviewStatus : std::uint8_t {
-    success, unsupported_container, no_preview, malformed, resource_limit, io_error, source_changed,
-};
 
 struct ArchivePreviewLimits {
     std::uint64_t maximum_source_bytes{kMaximumArchiveSourceBytes};
@@ -37,6 +36,36 @@ struct ArchivePreviewResult {
     [[nodiscard]] bool ok() const noexcept {
         return status == ArchivePreviewStatus::success && !encoded_image.empty();
     }
+};
+
+// One job, one live NativeSource. Only the small, validated thumbnail record
+// survives the first extraction, not the directory or the merged image.
+class ArchivePreviewReader final {
+  public:
+    explicit ArchivePreviewReader(const raster::NativeSource &source,
+                                  const ArchivePreviewLimits &limits = {}) noexcept
+        : source_(source), limits_(limits) {}
+    ArchivePreviewReader(raster::NativeSource &&, const ArchivePreviewLimits & = {}) = delete;
+    ArchivePreviewReader(const ArchivePreviewReader &) = delete;
+    ArchivePreviewReader &operator=(const ArchivePreviewReader &) = delete;
+
+    [[nodiscard]] ArchivePreviewResult extract(
+        ArchivePreviewSelection selection = ArchivePreviewSelection::best_available);
+    [[nodiscard]] bool has_thumbnail() const noexcept { return thumbnail_.has_value(); }
+    [[nodiscard]] ArchivePreviewResult take_thumbnail();
+
+  private:
+    struct Thumbnail {
+        ArchivePreviewKind kind;
+        std::uint64_t directory_offset;
+        ZipEntry entry;
+        ZipEntryRange range;
+    };
+
+    [[nodiscard]] ArchivePreviewResult extract_impl(ArchivePreviewSelection selection);
+    const raster::NativeSource &source_;
+    const ArchivePreviewLimits limits_;
+    std::optional<Thumbnail> thumbnail_;
 };
 
 // Identity comes only from archive records, not a path or extension. PNG bytes are

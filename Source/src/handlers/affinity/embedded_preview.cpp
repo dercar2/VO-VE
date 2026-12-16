@@ -16,8 +16,7 @@ namespace vove::handlers::affinity {
 namespace {
 
 using cdr::CdrPreviewLimits;
-using cdr::CdrPreviewResult;
-using Status = cdr::CdrPreviewStatus;
+using Status = AffinityPreviewStatus;
 
 constexpr std::size_t kThumbnailHeaderBytes = 29;
 constexpr std::uint32_t kMaximumDimension = 32'768;
@@ -25,11 +24,8 @@ constexpr std::array kPngSignature{
     std::byte{0x89}, std::byte{0x50}, std::byte{0x4e}, std::byte{0x47},
     std::byte{0x0d}, std::byte{0x0a}, std::byte{0x1a}, std::byte{0x0a}};
 
-[[nodiscard]] CdrPreviewResult failure(const Status status, std::string diagnostic) {
-    return {.status = status,
-            .container = cdr::CdrContainer::unknown,
-            .candidates = {},
-            .diagnostic = std::move(diagnostic)};
+[[nodiscard]] AffinityPreviewResult failure(const Status status, std::string diagnostic) {
+    return {.status = status, .candidate = {}, .diagnostic = std::move(diagnostic)};
 }
 
 [[nodiscard]] std::uint64_t little(const std::span<const std::byte> bytes,
@@ -55,10 +51,11 @@ constexpr std::array kPngSignature{
     return offset <= size && length <= size - offset;
 }
 
-[[nodiscard]] bool read_exact(const raster::NativeSource &source, const std::uint64_t offset,
-                             const std::span<std::byte> bytes) noexcept {
+[[nodiscard]] Status read_exact(const raster::NativeSource &source, const std::uint64_t offset,
+                                const std::span<std::byte> bytes) noexcept {
     const auto read = source.read_at(offset, bytes);
-    return read.ok() && read.bytes_read == bytes.size();
+    return read.ok() && read.bytes_read == bytes.size()
+               ? Status::success : archive::read_failure_status(read.error.code);
 }
 
 [[nodiscard]] bool valid_limits(const CdrPreviewLimits &limits) noexcept {
@@ -192,8 +189,8 @@ constexpr std::array kPngSignature{
     return Status::malformed;
 }
 
-[[nodiscard]] CdrPreviewResult extract(const raster::NativeSource &source,
-                                      const CdrPreviewLimits &limits) {
+[[nodiscard]] AffinityPreviewResult extract(const raster::NativeSource &source,
+                                           const CdrPreviewLimits &limits) {
     std::array<std::byte, 72> header{};
     if (source.size() < 4) {
         return failure(Status::malformed, "Affinity signature is truncated");
@@ -202,8 +199,9 @@ constexpr std::array kPngSignature{
         return failure(Status::resource_limit, "Affinity header exceeds metadata read budget");
     }
     const auto prefix_size = static_cast<std::size_t>(std::min<std::uint64_t>(12, source.size()));
-    if (!read_exact(source, 0, std::span(header).first(prefix_size))) {
-        return failure(Status::io_error, "Affinity header could not be read");
+    auto status = read_exact(source, 0, std::span(header).first(prefix_size));
+    if (status != Status::success) {
+        return failure(status, "Affinity header could not be read");
     }
     if (publishing_container(std::span(header).first(prefix_size)) != PublishingContainer::affinity) {
         return failure(Status::unsupported_container, "Source is not an Affinity archive");
@@ -224,8 +222,9 @@ constexpr std::array kPngSignature{
     if (header_size > limits.maximum_central_directory_bytes) {
         return failure(Status::resource_limit, "Affinity header exceeds metadata read budget");
     }
-    if (!read_exact(source, 12, std::span(header).subspan(12, header_size - 12))) {
-        return failure(Status::io_error, "Affinity information header could not be read");
+    status = read_exact(source, 12, std::span(header).subspan(12, header_size - 12));
+    if (status != Status::success) {
+        return failure(status, "Affinity information header could not be read");
     }
     if (little(header, 12, 4) != 0x666e4923U ||
         (version > 7 && little(header, 64, 4) != 0x746f7250U)) {
@@ -249,8 +248,9 @@ constexpr std::array kPngSignature{
         return failure(Status::resource_limit, "Affinity thumbnail exceeds metadata read budget");
     }
     std::array<std::byte, kThumbnailHeaderBytes> record{};
-    if (!read_exact(source, thumbnail, record)) {
-        return failure(Status::io_error, "Affinity thumbnail record could not be read");
+    status = read_exact(source, thumbnail, record);
+    if (status != Status::success) {
+        return failure(status, "Affinity thumbnail record could not be read");
     }
     if (little(record, 0, 4) != 0xffffffffU || little(record, 4, 4) != 0x626d6854U) {
         return failure(Status::malformed, "Affinity thumbnail record marker is invalid");
@@ -271,47 +271,51 @@ constexpr std::array kPngSignature{
     }
     const auto image_offset = thumbnail + kThumbnailHeaderBytes;
     std::array<std::byte, 33> ihdr{};
-    if (!read_exact(source, image_offset, ihdr)) {
-        return failure(Status::io_error, "Affinity PNG header could not be read");
+    status = read_exact(source, image_offset, ihdr);
+    if (status != Status::success) {
+        return failure(status, "Affinity PNG header could not be read");
     }
-    auto status = validate_ihdr(ihdr, limits);
+    status = validate_ihdr(ihdr, limits);
     if (status != Status::success) {
         return failure(status, "Affinity PNG header is invalid or exceeds dimension budget");
     }
     std::vector<std::byte> png(static_cast<std::size_t>(png_bytes));
     std::copy(ihdr.begin(), ihdr.end(), png.begin());
-    if (!read_exact(source, image_offset + ihdr.size(), std::span(png).subspan(ihdr.size()))) {
-        return failure(Status::io_error, "Affinity PNG payload could not be read");
+    status = read_exact(source, image_offset + ihdr.size(), std::span(png).subspan(ihdr.size()));
+    if (status != Status::success) {
+        return failure(status, "Affinity PNG payload could not be read");
     }
     status = validate_png(png, limits);
     if (status != Status::success) {
         return failure(status, "Affinity PNG framing, checksum or chunk budget is invalid or unsupported");
     }
-    CdrPreviewResult result{.status = Status::success,
-                            .container = cdr::CdrContainer::unknown,
-                            .candidates = {},
-                            .diagnostic = {}};
-    result.candidates.push_back({.format = raster::RasterFormat::Png,
-                                 .normalized_name = "affinity/document-thumbnail.png",
-                                 .encoded_image = std::move(png),
-                                 .page_one = false});
-    return result;
+    return {.status = Status::success,
+            .candidate = {.format = raster::RasterFormat::Png,
+                          .normalized_name = "affinity/document-thumbnail.png",
+                          .encoded_image = std::move(png),
+                          .page_one = false},
+            .diagnostic = {}};
 }
 
 } // namespace
 
-cdr::CdrPreviewResult extract_affinity_embedded_previews(const raster::NativeSource &source,
-                                                      const cdr::CdrPreviewLimits &limits) {
+AffinityPreviewResult extract_affinity_embedded_previews(const raster::NativeSource &source,
+                                                        const cdr::CdrPreviewLimits &limits) {
     if (!valid_limits(limits)) {
         return failure(Status::resource_limit, "Affinity preview limits are invalid");
     }
-    if (!source.validate_unchanged().unchanged) {
-        return failure(Status::io_error, "Affinity source changed or is unavailable");
+    const auto before = archive::validate_preview_source(source);
+    if (before != Status::success) {
+        return failure(before, "Affinity source changed or is unavailable");
     }
     try {
         auto result = extract(source, limits);
-        if (!source.validate_unchanged().unchanged) {
-            return failure(Status::io_error, "Affinity source changed during thumbnail extraction");
+        if (result.status == Status::disconnected || result.status == Status::source_changed) {
+            return result;
+        }
+        const auto after = archive::validate_preview_source(source);
+        if (after != Status::success) {
+            return failure(after, "Affinity source changed or became unavailable during extraction");
         }
         return result;
     } catch (const std::bad_alloc &) {

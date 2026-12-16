@@ -78,32 +78,8 @@ CatalogGroup catalog_group(const DirectoryEntry &entry) noexcept {
     if (entry.kind == EntryKind::directory) {
         return CatalogGroup::directory;
     }
-    const auto dot = entry.name_utf8.find_last_of('.');
-    if (dot == std::string::npos || dot == 0) {
-        return CatalogGroup::other;
-    }
-    const auto suffix = std::string_view(entry.name_utf8).substr(dot + 1);
-    std::array<char, 10> lower{};
-    if (suffix.empty() || suffix.size() > lower.size()) {
-        return CatalogGroup::other;
-    }
-    for (std::size_t index = 0; index < lower.size() && index < suffix.size(); ++index) {
-        const auto value = suffix[index];
-        lower[index] =
-            value >= 'A' && value <= 'Z' ? static_cast<char>(value + ('a' - 'A')) : value;
-    }
-    // A filename hint for stable catalog ordering, not a substitute for decoder signature checks.
-    static constexpr std::array<std::string_view, 49> extensions{
-        "af",   "afdesign", "afphoto", "afpub", "aftemplate", "ai",   "arw",  "avif", "bmp",  "cdr",
-        "cr2",  "cr3",      "dng",     "dxf",   "eps",        "gif",  "heic", "heif", "hpgl", "ico",
-        "idml", "indd",     "indt",    "jfif",  "jpe",        "jpeg", "jpg",  "jxl",  "kra",  "nef",
-        "nrw",  "ora",      "orf",     "pdf",   "pef",        "plt",  "png",  "ps",   "psb",  "psd",
-        "raf",  "rw2",      "srw",     "svg",   "svgz",       "tif",  "tiff", "webp", "xcf"};
-    static_assert(std::ranges::is_sorted(extensions));
-    return std::binary_search(extensions.begin(), extensions.end(),
-                              std::string_view(lower.data(), suffix.size()))
-               ? CatalogGroup::preview
-               : CatalogGroup::other;
+    return preview_hint(entry.name_utf8) == PreviewHint::other ? CatalogGroup::other
+                                                               : CatalogGroup::preview;
 }
 
 } // namespace

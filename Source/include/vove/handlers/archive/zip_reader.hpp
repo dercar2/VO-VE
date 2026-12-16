@@ -45,13 +45,19 @@ struct ZipDirectory {
 
 struct ZipEntryRange {
     std::uint64_t begin{};
+    std::uint64_t data_offset{};
     std::uint64_t end{};
+
+    friend bool operator==(const ZipEntryRange &, const ZipEntryRange &) = default;
 };
 
+// On io_error the optional output preserves the native reason, including a
+// transient disconnect that might not recur during a later snapshot check.
 [[nodiscard]] ZipStatus read_zip_directory(const raster::NativeSource &source,
                                             const ZipDirectoryLimits &limits,
                                             ZipDirectory &directory, std::string &diagnostic,
-                                            ZipNameMode names = ZipNameMode::exact);
+                                            ZipNameMode names = ZipNameMode::exact,
+                                            raster::NativeSourceError *read_error = nullptr);
 [[nodiscard]] ZipStatus validate_zip_entry_encoding(const ZipEntry &entry,
                                                      std::string &diagnostic);
 [[nodiscard]] ZipStatus validate_zip_entry_layout(const raster::NativeSource &source,
@@ -59,7 +65,8 @@ struct ZipEntryRange {
                                                   const ZipEntry &entry,
                                                   std::uint64_t &data_offset,
                                                   ZipEntryRange &range,
-                                                  std::string &diagnostic);
+                                                  std::string &diagnostic,
+                                                  raster::NativeSourceError *read_error = nullptr);
 // payload_failure distinguishes an intact selected layout with bad deflate/CRC.
 // CDR can try its other preview; archive documents deliberately fail closed.
 [[nodiscard]] ZipStatus extract_zip_entry(const raster::NativeSource &source,
@@ -67,6 +74,7 @@ struct ZipEntryRange {
                                           const ZipEntryLimits &limits,
                                           std::vector<std::byte> &output,
                                           std::string &diagnostic, bool &payload_failure,
-                                          ZipEntryRange &range);
+                                          ZipEntryRange &range,
+                                          raster::NativeSourceError *read_error = nullptr);
 
 } // namespace vove::handlers::archive

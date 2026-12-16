@@ -6,6 +6,24 @@
 namespace vove::ui {
 using namespace file_command_detail;
 
+bool FileCommandController::Impl::ready_for_delete() {
+    if (refresh_current_operation_journal_state() != CurrentOperationJournalState::none) {
+        DiagnosticSink::instance().record("delete.blocked", {{"reason", "recovery"}});
+        publish_status();
+        return false;
+    }
+    if (trashConfirmationInProgress_ || mutation_in_flight() || backend_busy() ||
+        pendingRenameOperation_ || pendingExternalDirectoryDrop_ || pendingExternalTransferDrop_ ||
+        pendingDirectoryPreparation_ || !dropProbeSource_.idle()) {
+        DiagnosticSink::instance().record("delete.blocked", {{"reason", "busy"}});
+        operationStatus_ =
+            QCoreApplication::translate("MainWindow", "Another file operation is still running");
+        publish_status();
+        return false;
+    }
+    return true;
+}
+
 bool FileCommandController::Impl::prompt_move_entries_to_trash(
     const QList<core::DirectoryEntry> &entries, const bool permanently) {
     const auto all_deletable_objects =
@@ -36,17 +54,7 @@ bool FileCommandController::Impl::prompt_move_entries_to_trash(
         return false;
     }
 #endif
-    if (trashConfirmationInProgress_ ||
-        refresh_current_operation_journal_state() != CurrentOperationJournalState::none ||
-        renameInFlight_ || deleteInFlight_ || transferInFlight_ || createDirectoryInFlight_ ||
-        fileTransferCoordinator_.busy() || fileOperationService_.busy() ||
-        pendingRenameOperation_ || batchRenameCoordinator_.busy() ||
-        permanentDeleteCoordinator_.busy() || trashCoordinator_.busy() ||
-        directoryTransferService_.busy() || pendingExternalDirectoryDrop_ ||
-        pendingExternalTransferDrop_ || pendingDirectoryPreparation_ || !dropProbeSource_.idle()) {
-        publish_status();
-        return false;
-    }
+    if (!ready_for_delete()) return false;
 
     QList<qsizetype> directory_indices;
     for (qsizetype index{}; index < entries.size(); ++index) {
@@ -57,12 +65,13 @@ bool FileCommandController::Impl::prompt_move_entries_to_trash(
     if (!directory_indices.isEmpty()) {
         prepare_directory_entries(entries, std::move(directory_indices),
             [this, permanently](QList<core::DirectoryEntry> prepared) {
+                // Hand the existing pause to deletion. A modal dialog runs the Qt
+                // event loop and would otherwise restart previews on the same folder.
+                renamePreviewSuspended_ = false;
                 set_rename_in_flight(false);
-                if (permanently) {
-                    static_cast<void>(submit_trash_move(prepared, true));
-                } else {
-                    static_cast<void>(confirm_and_start_trash_move(prepared));
-                }
+                const bool started = permanently ? submit_trash_move(prepared, true)
+                                                 : confirm_and_start_trash_move(prepared);
+                if (!started && !deleteInFlight_) resume_preview_dispatch();
             }, true);
         return true;
     }
@@ -111,14 +120,11 @@ bool FileCommandController::Impl::confirm_and_start_trash_move(const QList<core:
     trashConfirmationInProgress_ = false;
     set_property("trashConfirmationInProgress", false);
     update_rename_action();
-    if (confirmation.clickedButton() != move ||
-        refresh_current_operation_journal_state() != CurrentOperationJournalState::none ||
-        renameInFlight_ || deleteInFlight_ || transferInFlight_ || createDirectoryInFlight_ ||
-        fileTransferCoordinator_.busy() || fileOperationService_.busy() ||
-        pendingRenameOperation_ || batchRenameCoordinator_.busy() ||
-        permanentDeleteCoordinator_.busy() || trashCoordinator_.busy() ||
-        directoryTransferService_.busy() || pendingExternalDirectoryDrop_ ||
-        pendingExternalTransferDrop_ || pendingDirectoryPreparation_ || !dropProbeSource_.idle()) {
+    if (confirmation.clickedButton() != move) {
+        if (contains_directory) {
+            operationStatus_.clear();
+            publish_status();
+        }
         return false;
     }
 
@@ -162,11 +168,13 @@ bool FileCommandController::Impl::confirm_captured_permanent_delete(
 
 bool FileCommandController::Impl::submit_trash_move(const QList<core::DirectoryEntry> &entries,
                                                   const bool permanently) {
-    if (refresh_current_operation_journal_state() != CurrentOperationJournalState::none ||
-        renameInFlight_ || deleteInFlight_ || transferInFlight_ || createDirectoryInFlight_ ||
-        fileTransferCoordinator_.busy() || fileOperationService_.busy() ||
-        pendingRenameOperation_ || batchRenameCoordinator_.busy() ||
-        permanentDeleteCoordinator_.busy() || trashCoordinator_.busy()) {
+    if (!ready_for_delete()) return false;
+    const bool prepared_folder = std::ranges::any_of(entries, [](const auto &entry) {
+        return entry.kind == core::EntryKind::directory;
+    });
+    if (prepared_folder && !readers_idle()) {
+        operationStatus_ = QCoreApplication::translate(
+            "MainWindow", "Preview readers did not finish in time. No changes were made");
         publish_status();
         return false;
     }
@@ -175,9 +183,8 @@ bool FileCommandController::Impl::submit_trash_move(const QList<core::DirectoryE
         : QCoreApplication::translate("MainWindow", "VO-VE Trash: preparing…");
     set_delete_in_flight(true);
     publish_status();
-    ports_.suspend_preview_dispatch();
     begin_preview_generation();
-    ports_.stop_preview_readers();
+    if (!prepared_folder) ports_.stop_preview_readers();
 
     std::vector<fileops::TrashSource> sources;
     sources.reserve(static_cast<std::size_t>(entries.size()));

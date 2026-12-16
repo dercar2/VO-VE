@@ -497,6 +497,10 @@ preview</source>
         <translation>没有执行此回收站操作的权限</translation>
     </message>
     <message>
+        <source>Preview readers did not finish in time. No changes were made</source>
+        <translation>预览读取未及时完成。未进行任何更改</translation>
+    </message>
+    <message>
         <source>The operation timed out</source>
         <translation>操作超时</translation>
     </message>

@@ -45,6 +45,8 @@ constexpr std::uint16_t kModeRgb = 3;
 constexpr std::uint16_t kModeCmyk = 4;
 constexpr std::uint16_t kModeLab = 9;
 constexpr std::uint16_t kMaximumChannels = 56;
+// Keep the original row cap. Even with the input table, offsets fit in the 64 MiB budget.
+constexpr std::size_t kMaximumRleRows = 4U * 1024U * 1024U;
 
 struct Header {
     bool large_document{};
@@ -585,8 +587,7 @@ class RowReader final {
             return std::nullopt;
         }
         if (layout_.compression == kCompressionRle) {
-            if (row_count > (64U * 1024U * 1024U) /
-                                (sizeof(std::uint64_t) + 2U * sizeof(std::uint32_t))) {
+            if (row_count > kMaximumRleRows) {
                 return failure(PsdDecodeErrorCode::resource_limit_exceeded,
                                "PSD RLE row table exceeds its memory limit");
             }
@@ -603,10 +604,11 @@ class RowReader final {
             if (!read_exact(source_, layout_.image_data_offset, table, read_failure)) {
                 return failure(source_error(read_failure.code), "PSD RLE row table is unavailable");
             }
-            row_offsets_.resize(static_cast<std::size_t>(row_count));
-            row_lengths_.resize(static_cast<std::size_t>(row_count));
+            // Adjacent offsets delimit one encoded row, including the last row of the last plane.
+            row_offsets_.resize(static_cast<std::size_t>(row_count) + 1U);
             auto offset = layout_.image_data_offset + table_bytes;
-            for (std::size_t row = 0; row < row_offsets_.size(); ++row) {
+            std::uint32_t longest_row{};
+            for (std::size_t row = 0; row < row_count; ++row) {
                 const auto length = layout_.header.large_document ? be32(table, row * entry_size)
                                                                   : be16(table, row * entry_size);
                 if (length == 0) {
@@ -618,12 +620,14 @@ class RowReader final {
                                    "PSD/PSB encoded row exceeds its memory limit");
                 }
                 row_offsets_[row] = offset;
-                row_lengths_[row] = length;
+                longest_row = std::max(longest_row, length);
                 if (!checked_add(offset, length, offset) || offset > source_.size()) {
                     return failure(PsdDecodeErrorCode::truncated_input,
                                    "PSD RLE row extends beyond the source");
                 }
             }
+            row_offsets_.back() = offset;
+            encoded_row_.resize(longest_row);
             return std::nullopt;
         }
 
@@ -673,9 +677,11 @@ class RowReader final {
         return std::nullopt;
     }
 
+    [[nodiscard]] std::uint32_t source_row_reads() const noexcept { return source_row_reads_; }
+
     [[nodiscard]] std::optional<PsdDecodeResult> read(const std::uint16_t channel,
                                                       const std::uint32_t row,
-                                                      std::vector<std::byte> &output) const {
+                                                      std::vector<std::byte> &output) {
         if (channel >= layout_.header.channels || row >= layout_.header.height) {
             return failure(PsdDecodeErrorCode::malformed_input, "PSD row index is out of range");
         }
@@ -688,6 +694,7 @@ class RowReader final {
             return std::nullopt;
         }
         ReadFailure read_failure;
+        ++source_row_reads_;
         if (layout_.compression == kCompressionRaw) {
             const auto offset = layout_.image_data_offset +
                                 static_cast<std::uint64_t>(index) * layout_.row_bytes;
@@ -696,7 +703,8 @@ class RowReader final {
             }
             return std::nullopt;
         }
-        std::vector<std::byte> encoded(row_lengths_[index]);
+        const auto length = static_cast<std::size_t>(row_offsets_[index + 1U] - row_offsets_[index]);
+        const auto encoded = std::span(encoded_row_).first(length);
         if (!read_exact(source_, row_offsets_[index], encoded, read_failure)) {
             return failure(source_error(read_failure.code), "PSD RLE row is unavailable");
         }
@@ -710,8 +718,9 @@ class RowReader final {
     const NativeSource &source_;
     const Layout &layout_;
     const PsdDecodeLimits &limits_;
+    std::uint32_t source_row_reads_{};
     std::vector<std::uint64_t> row_offsets_;
-    std::vector<std::uint32_t> row_lengths_;
+    std::vector<std::byte> encoded_row_;
     std::vector<std::byte> zip_bytes_;
 };
 
@@ -785,21 +794,26 @@ struct ChannelDecodeRequest {
     std::vector<std::byte> first_row;
     std::vector<std::byte> second_row;
     for (std::uint32_t y = 0; y < request.target_height; ++y) {
-        if (auto error = reader.read(request.channel, ys[y].first, first_row)) {
+        // No upscaling: consecutive pairs can only overlap at the previous bottom row.
+        if (y != 0 && ys[y].first == ys[y - 1U].second) {
+            first_row.swap(second_row);
+        } else if (auto error = reader.read(request.channel, ys[y].first, first_row)) {
             return error;
         }
-        if (ys[y].second == ys[y].first) {
-            second_row = first_row;
-        } else if (auto error = reader.read(request.channel, ys[y].second, second_row)) {
-            return error;
+        const bool same_row = ys[y].second == ys[y].first;
+        if (!same_row) {
+            if (auto error = reader.read(request.channel, ys[y].second, second_row)) {
+                return error;
+            }
         }
+        const auto &bottom_row = same_row ? first_row : second_row;
         for (std::uint32_t x = 0; x < request.target_width; ++x) {
             const auto depth = layout.header.depth;
             auto value = interpolate(
                 {.corners = {row_sample(first_row, {.column = xs[x].first, .depth = depth}),
                              row_sample(first_row, {.column = xs[x].second, .depth = depth}),
-                             row_sample(second_row, {.column = xs[x].first, .depth = depth}),
-                             row_sample(second_row, {.column = xs[x].second, .depth = depth})},
+                             row_sample(bottom_row, {.column = xs[x].first, .depth = depth}),
+                             row_sample(bottom_row, {.column = xs[x].second, .depth = depth})},
                  .horizontal = xs[x].fraction,
                  .vertical = ys[y].fraction});
             if (request.invert) {
@@ -889,8 +903,9 @@ PsdDecodeResult decode_psd_composite(const NativeSource &source, const PsdDecode
         }
         const auto has_alpha =
             layout.merged_transparency && layout.header.channels > layout.base_channels;
-        std::vector<std::byte> alpha(target_pixels, std::byte{255});
+        std::vector<std::byte> alpha;
         if (has_alpha) {
+            alpha.resize(target_pixels);
             if (auto error = decode_channel(reader, layout,
                                             {.channel = layout.base_channels,
                                              .target_width = width,
@@ -953,7 +968,8 @@ PsdDecodeResult decode_psd_composite(const NativeSource &source, const PsdDecode
                                        .used_embedded_icc = !layout.embedded_icc.empty(),
                                        .used_fallback_icc = used_fallback,
                                        .has_alpha = has_alpha}},
-                .error = {}};
+                .error = {},
+                .source_row_reads = reader.source_row_reads()};
     } catch (const std::bad_alloc &) {
         return failure(PsdDecodeErrorCode::resource_limit_exceeded,
                        "PSD decoder allocation limit exceeded");

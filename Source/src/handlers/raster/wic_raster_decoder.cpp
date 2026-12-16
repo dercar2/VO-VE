@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -78,31 +79,64 @@ template <typename Interface> class ComPtr final {
 };
 
 struct SourceStreamState final {
-    explicit SourceStreamState(const NativeSource &native_source) : source(native_source) {}
+    explicit SourceStreamState(const NativeSource &source) : size(source.size()), file_(&source) {}
+    explicit SourceStreamState(const std::span<const std::byte> bytes)
+        : size(bytes.size()), bytes_(bytes) {}
 
-    void record_error(const NativeSourceError value) noexcept {
-        const std::scoped_lock lock(error_mutex);
-        if (!last_error) {
-            last_error = value;
+    [[nodiscard]] HRESULT read_at(const std::uint64_t offset, std::span<std::byte> destination,
+                                  ULONG &count) noexcept {
+        const std::scoped_lock lock(mutex_);
+        if (file_ != nullptr) {
+            const auto result = file_->read_at(offset, destination);
+            if (!result.ok()) {
+                if (!last_error_) {
+                    last_error_ = result.error;
+                }
+                return kSourceReadFailure;
+            }
+            count = static_cast<ULONG>(result.bytes_read);
+        } else {
+            if (bytes_.empty()) {
+                return STG_E_REVERTED;
+            }
+            if (offset > bytes_.size()) {
+                return STG_E_INVALIDFUNCTION;
+            }
+            const auto remaining = bytes_.subspan(static_cast<std::size_t>(offset));
+            const auto length = std::min(destination.size(), remaining.size());
+            if (length != 0) {
+                std::memcpy(destination.data(), remaining.data(), length);
+            }
+            count = static_cast<ULONG>(length);
         }
+        return count == destination.size() ? S_OK : S_FALSE;
+    }
+
+    // Wait for in-flight reads and revoke the borrowed input even if WIC retained a clone.
+    void detach() noexcept {
+        const std::scoped_lock lock(mutex_);
+        file_ = nullptr;
+        bytes_ = {};
     }
 
     [[nodiscard]] NativeSourceError error() const noexcept {
-        const std::scoped_lock lock(error_mutex);
-        return last_error;
+        const std::scoped_lock lock(mutex_);
+        return last_error_;
     }
 
-    const NativeSource &source;
-    mutable std::mutex error_mutex;
-    NativeSourceError last_error;
+    const std::uint64_t size;
+
+  private:
+    const NativeSource *file_{};
+    std::span<const std::byte> bytes_;
+    mutable std::mutex mutex_;
+    NativeSourceError last_error_;
 };
 
-class NativeSourceStream final : public IStream {
+class SourceStream final : public IStream {
   public:
-    explicit NativeSourceStream(const NativeSource &source)
-        : state_(std::make_shared<SourceStreamState>(source)) {}
-
-    NativeSourceStream(std::shared_ptr<SourceStreamState> state, const std::uint64_t position)
+    explicit SourceStream(std::shared_ptr<SourceStreamState> state,
+                          const std::uint64_t position = 0) noexcept
         : state_(std::move(state)), position_(position) {}
 
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID interface_id, void **object) override {
@@ -145,17 +179,14 @@ class NativeSourceStream final : public IStream {
         }
 
         const std::scoped_lock lock(position_mutex_);
-        const auto result = state_->source.read_at(
-            position_, std::span<std::byte>(static_cast<std::byte *>(destination), requested));
-        if (!result.ok()) {
-            state_->record_error(result.error);
-            return kSourceReadFailure;
-        }
-        position_ += static_cast<std::uint64_t>(result.bytes_read);
+        ULONG count{};
+        const auto buffer = std::span<std::byte>(static_cast<std::byte *>(destination), requested);
+        const auto result = state_->read_at(position_, buffer, count);
+        position_ += count;
         if (bytes_read != nullptr) {
-            *bytes_read = static_cast<ULONG>(result.bytes_read);
+            *bytes_read = count;
         }
-        return result.bytes_read == requested ? S_OK : S_FALSE;
+        return result;
     }
 
     HRESULT STDMETHODCALLTYPE Write(const void *, ULONG, ULONG *bytes_written) override {
@@ -177,7 +208,7 @@ class NativeSourceStream final : public IStream {
             base = static_cast<std::int64_t>(position_);
             break;
         case STREAM_SEEK_END:
-            base = static_cast<std::int64_t>(state_->source.size());
+            base = static_cast<std::int64_t>(state_->size);
             break;
         default:
             return STG_E_INVALIDFUNCTION;
@@ -189,7 +220,7 @@ class NativeSourceStream final : public IStream {
             return STG_E_INVALIDFUNCTION;
         }
         const auto candidate = base + delta;
-        if (candidate < 0 || static_cast<std::uint64_t>(candidate) > state_->source.size()) {
+        if (candidate < 0 || static_cast<std::uint64_t>(candidate) > state_->size) {
             return STG_E_INVALIDFUNCTION;
         }
         position_ = static_cast<std::uint64_t>(candidate);
@@ -274,7 +305,7 @@ class NativeSourceStream final : public IStream {
         }
         *status = {};
         status->type = STGTY_STREAM;
-        status->cbSize.QuadPart = state_->source.size();
+        status->cbSize.QuadPart = state_->size;
         status->grfMode = STGM_READ;
         status->clsid = CLSID_NULL;
         return S_OK;
@@ -286,7 +317,7 @@ class NativeSourceStream final : public IStream {
         }
         *clone = nullptr;
         const std::scoped_lock lock(position_mutex_);
-        auto *const created = new (std::nothrow) NativeSourceStream(state_, position_);
+        auto *const created = new (std::nothrow) SourceStream(state_, position_);
         if (created == nullptr) {
             return E_OUTOFMEMORY;
         }
@@ -298,8 +329,12 @@ class NativeSourceStream final : public IStream {
         return state_->error();
     }
 
+    void detach() noexcept {
+        state_->detach();
+    }
+
   private:
-    ~NativeSourceStream() = default;
+    ~SourceStream() = default;
 
     std::atomic<ULONG> references_{1};
     std::shared_ptr<SourceStreamState> state_;
@@ -336,7 +371,8 @@ class ComApartment final {
         detail.resize(kMaximumDetailBytes);
     }
     WicRasterDecodeResult result;
-    result.error = {.code = code,
+    result.error = {.code = system_code == E_OUTOFMEMORY
+                                ? WicRasterDecodeErrorCode::resource_limit_exceeded : code,
                     .system_code = static_cast<std::uint32_t>(system_code),
                     .detail = std::move(detail)};
     return result;
@@ -616,23 +652,31 @@ enum class ExifColorSpace : std::uint8_t {
                                                     IWICImagingFactory *factory) {
     UINT count{};
     const auto count_result = frame->GetColorContexts(0, nullptr, &count);
+    if (count_result == E_OUTOFMEMORY) {
+        return {.status = ProfileContextStatus::invalid,
+                .system_code = count_result,
+                .embedded_icc = {}};
+    }
     bool exif_srgb{};
     bool external_or_unknown{};
     if (SUCCEEDED(count_result) && count != 0 && count <= 8) {
         std::vector<ComPtr<IWICColorContext>> owned_contexts(count);
         std::vector<IWICColorContext *> raw(count, nullptr);
         for (UINT index = 0; index < count; ++index) {
-            if (FAILED(factory->CreateColorContext(owned_contexts[index].put()))) {
+            const auto create_result = factory->CreateColorContext(owned_contexts[index].put());
+            if (FAILED(create_result)) {
                 return {.status = ProfileContextStatus::invalid,
-                        .system_code = E_OUTOFMEMORY,
+                        .system_code = create_result,
                         .embedded_icc = {}};
             }
             raw[index] = owned_contexts[index].get();
         }
         UINT actual{};
-        if (FAILED(frame->GetColorContexts(count, raw.data(), &actual))) {
-            return {
-                .status = ProfileContextStatus::invalid, .system_code = E_FAIL, .embedded_icc = {}};
+        const auto contexts_result = frame->GetColorContexts(count, raw.data(), &actual);
+        if (FAILED(contexts_result) || actual > count) {
+            return {.status = ProfileContextStatus::invalid,
+                    .system_code = FAILED(contexts_result) ? contexts_result : E_FAIL,
+                    .embedded_icc = {}};
         }
         for (UINT index = 0; index < actual; ++index) {
             WICColorContextType type{WICColorContextUninitialized};
@@ -771,47 +815,50 @@ transform_error_code(const vove::color::TransformError error) noexcept {
     return model + ": " + metadata.source_profile;
 }
 
-} // namespace
-
-namespace detail {
-
-IStream *create_wic_source_stream(const NativeSource &source) noexcept {
+template <typename Input> [[nodiscard]] SourceStream *create_stream(const Input &input) noexcept {
     try {
-        return new (std::nothrow) NativeSourceStream(source);
+        return new (std::nothrow) SourceStream(std::make_shared<SourceStreamState>(input));
     } catch (...) {
         return nullptr;
     }
 }
 
-} // namespace detail
-
-WicRasterDecodeResult decode_wic_raster(const NativeSource &source,
-                                        const WicRasterDecodeLimits &limits) {
+[[nodiscard]] WicRasterDecodeResult decode_wic_input(const NativeSource *file,
+                                                     const std::span<const std::byte> bytes,
+                                                     const WicRasterDecodeLimits &limits) try {
     if (!valid_limits(limits)) {
         return failure(WicRasterDecodeErrorCode::invalid_limits);
     }
-    if (source.size() > limits.maximum_source_bytes) {
+    const auto size = file != nullptr ? file->size() : bytes.size();
+    if (size > limits.maximum_source_bytes) {
         return failure(WicRasterDecodeErrorCode::source_limit_exceeded);
     }
-    const auto initial_validation = source.validate_unchanged();
-    if (!initial_validation.unchanged) {
-        return validation_failure(initial_validation.error);
-    }
 
-    const auto prefix_size =
-        static_cast<std::size_t>(std::min<std::uint64_t>(source.size(), kMaxSignatureProbeBytes));
-    std::vector<std::byte> prefix(prefix_size);
-    const auto prefix_read = source.read_at(0, prefix);
-    if (!prefix_read.ok()) {
-        return failure(prefix_read.error.code == NativeSourceErrorCode::disconnected
-                           ? WicRasterDecodeErrorCode::source_disconnected
-                           : WicRasterDecodeErrorCode::source_io_error,
-                       static_cast<HRESULT>(prefix_read.error.system_code));
-    }
-    if (prefix_read.bytes_read != prefix.size()) {
+    SignatureProbeResult probe;
+    if (file != nullptr) {
+        const auto initial_validation = file->validate_unchanged();
+        if (!initial_validation.unchanged) {
+            return validation_failure(initial_validation.error);
+        }
+        const auto prefix_size =
+            static_cast<std::size_t>(std::min<std::uint64_t>(size, kMaxSignatureProbeBytes));
+        std::vector<std::byte> prefix(prefix_size);
+        const auto prefix_read = file->read_at(0, prefix);
+        if (!prefix_read.ok()) {
+            return failure(prefix_read.error.code == NativeSourceErrorCode::disconnected
+                               ? WicRasterDecodeErrorCode::source_disconnected
+                               : WicRasterDecodeErrorCode::source_io_error,
+                           static_cast<HRESULT>(prefix_read.error.system_code));
+        }
+        if (prefix_read.bytes_read != prefix.size()) {
+            return failure(WicRasterDecodeErrorCode::truncated_input);
+        }
+        probe = probe_raster_signature(prefix);
+    } else if (bytes.empty()) {
         return failure(WicRasterDecodeErrorCode::truncated_input);
+    } else {
+        probe = probe_raster_signature(bytes);
     }
-    const auto probe = probe_raster_signature(prefix);
     if (probe.format == RasterFormat::Webp) {
         return failure(WicRasterDecodeErrorCode::unsupported_webp);
     }
@@ -847,12 +894,12 @@ WicRasterDecodeResult decode_wic_raster(const NativeSource &source,
         return wic_failure(result, "create in-process WIC factory");
     }
 
-    ComPtr<IStream> stream;
-    stream.reset(detail::create_wic_source_stream(source));
+    const auto stream = file != nullptr ? detail::ScopedWicStream(*file)
+                                        : detail::ScopedWicStream(bytes);
     if (stream.get() == nullptr) {
-        return failure(WicRasterDecodeErrorCode::decode_failed, E_OUTOFMEMORY);
+        return failure(WicRasterDecodeErrorCode::resource_limit_exceeded, E_OUTOFMEMORY);
     }
-    auto *const native_stream = static_cast<NativeSourceStream *>(stream.get());
+    auto *const native_stream = static_cast<SourceStream *>(stream.get());
 
     ComPtr<IWICBitmapDecoder> decoder;
     result = factory->CreateDecoderFromStream(stream.get(), nullptr, WICDecodeMetadataCacheOnDemand,
@@ -1039,9 +1086,11 @@ WicRasterDecodeResult decode_wic_raster(const NativeSource &source,
             std::swap(raw_pixels[offset], raw_pixels[offset + 2U]);
         }
     }
-    const auto final_validation = source.validate_unchanged();
-    if (!final_validation.unchanged) {
-        return validation_failure(final_validation.error);
+    if (file != nullptr) {
+        const auto final_validation = file->validate_unchanged();
+        if (!final_validation.unchanged) {
+            return validation_failure(final_validation.error);
+        }
     }
 
     std::vector<std::byte> rgba8;
@@ -1105,6 +1154,40 @@ WicRasterDecodeResult decode_wic_raster(const NativeSource &source,
                               .source_profile_fingerprint = profile_sha256(identity_profile),
                               .assumed_srgb = assumed_srgb};
     return decoded;
+} catch (const std::bad_alloc &) {
+    return failure(WicRasterDecodeErrorCode::resource_limit_exceeded, E_OUTOFMEMORY);
+}
+
+} // namespace
+
+namespace detail {
+
+ScopedWicStream::ScopedWicStream(const NativeSource &source) noexcept
+    : stream_(create_stream(source)) {}
+
+ScopedWicStream::ScopedWicStream(const std::span<const std::byte> bytes) noexcept {
+    if (!bytes.empty() && bytes.size() <= kMaximumWicRasterSourceBytes) {
+        stream_ = create_stream(bytes);
+    }
+}
+
+ScopedWicStream::~ScopedWicStream() {
+    if (stream_ != nullptr) {
+        static_cast<SourceStream *>(stream_)->detach();
+        stream_->Release();
+    }
+}
+
+} // namespace detail
+
+WicRasterDecodeResult decode_wic_raster(const NativeSource &source,
+                                        const WicRasterDecodeLimits &limits) {
+    return decode_wic_input(&source, {}, limits);
+}
+
+WicRasterDecodeResult decode_wic_raster_bytes(const std::span<const std::byte> bytes,
+                                              const WicRasterDecodeLimits &limits) {
+    return decode_wic_input(nullptr, bytes, limits);
 }
 
 } // namespace vove::handlers::raster
@@ -1113,18 +1196,17 @@ WicRasterDecodeResult decode_wic_raster(const NativeSource &source,
 
 namespace vove::handlers::raster {
 
-WicRasterDecodeResult decode_wic_raster(const NativeSource &, const WicRasterDecodeLimits &) {
+WicRasterDecodeResult decode_wic_raster_bytes(std::span<const std::byte>,
+                                              const WicRasterDecodeLimits &) {
     WicRasterDecodeResult result;
     result.error.code = WicRasterDecodeErrorCode::decoder_unavailable;
     result.error.detail = "WIC is available only on Windows";
     return result;
 }
 
-namespace detail {
-IStream *create_wic_source_stream(const NativeSource &) noexcept {
-    return nullptr;
+WicRasterDecodeResult decode_wic_raster(const NativeSource &, const WicRasterDecodeLimits &limits) {
+    return decode_wic_raster_bytes({}, limits);
 }
-} // namespace detail
 
 } // namespace vove::handlers::raster
 

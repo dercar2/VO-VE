@@ -187,6 +187,7 @@ class PreviewController final : public QObject {
     void publishRuntimeState();
     void monitor_profile_changed();
     void handle_preview_reply(PreviewReply reply);
+    void publish_thumbnail(PreviewReply &reply);
     void updateVerifiedPages(const PreviewReply &reply);
     [[nodiscard]] static bool verifiedPage(const VerifiedPreviews &previews,
                                            const core::DirectoryEntry &entry, std::uint32_t page) noexcept;
@@ -210,9 +211,6 @@ class PreviewController final : public QObject {
                                           const core::DirectoryEntry &entry) noexcept;
     [[nodiscard]] static bool same_source(const PreviewReply &reply,
                                           const core::DirectoryEntry &entry) noexcept;
-    [[nodiscard]] std::uint16_t
-    current_preview_edge(const QHash<qulonglong, PreviewEdgeState> &states,
-                         const core::DirectoryEntry &entry) const noexcept;
     [[nodiscard]] bool offline_cache_only() const noexcept;
     [[nodiscard]] bool preview_failure_can_disconnect(const core::DirectoryEntry &entry) const;
 
@@ -223,6 +221,7 @@ class PreviewController final : public QObject {
     GifAnimationClient gifAnimationClient_;
     FolderMosaicController folderMosaicController_;
     QTimer *previewTimer_{};
+    QTimer *thumbnailSettleTimer_{};
     QTimer *nestedTimer_{};
     QTimer *folderDetailTimer_{};
     QImage folderPlaceholder_;
@@ -243,8 +242,18 @@ class PreviewController final : public QObject {
     std::uint64_t selectedPreviewGeneration_{1ULL << 62U};
     std::uint64_t previewGeneration_{1};
     std::uint64_t viewportGeneration_{1};
-    QHash<qulonglong, PreviewEdgeState> pendingPreviewEdges_;
-    QHash<qulonglong, PreviewEdgeState> completedPreviewEdges_;
+    struct PendingThumbnail {
+        PreviewEdgeState source;
+        preview::helper_protocol::RequestId request_id{};
+        qint64 refinement_key{};
+    };
+    struct CompletedThumbnail {
+        PreviewEdgeState source;
+        qint64 image_key{};
+        cache::CacheDigest digest{};
+    };
+    QHash<qulonglong, PendingThumbnail> pendingPreviewEdges_;
+    QHash<qulonglong, CompletedThumbnail> completedPreviewEdges_;
     VerifiedPreviews offlineEligiblePreviews_;
     VerifiedPreviews strictRevalidatedPreviews_;
     QHash<QString, QString> documentPasswords_;

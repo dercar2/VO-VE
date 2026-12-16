@@ -497,6 +497,10 @@ preview</source>
         <translation>Нет прав на эту операцию с Корзиной</translation>
     </message>
     <message>
+        <source>Preview readers did not finish in time. No changes were made</source>
+        <translation>Не удалось дождаться завершения чтения превью. Изменений нет</translation>
+    </message>
+    <message>
         <source>The operation timed out</source>
         <translation>Превышено время ожидания операции</translation>
     </message>

@@ -22,6 +22,7 @@
 #include <QListView>
 #include <QScreen>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QTimer>
 #include <QToolButton>
 #include <QWindow>
@@ -39,6 +40,24 @@
 
 namespace vove::ui {
 namespace {
+
+constexpr std::uint16_t kMaxGridExtent = 320;
+
+// A revalidated image may be smaller than the pending one. Drop the model's
+// old size floor only when its replacement is ready, without publishing a blank.
+void replace_pending(DirectoryListModel &model, qulonglong id) {
+    const auto index = model.index(model.row_for_id(id), 0);
+    if (index.data(DirectoryListModel::PreviewStatusRole).toInt() !=
+        DirectoryListModel::VerificationPendingStatus) return;
+    const QSignalBlocker blocker(&model);
+    model.clear_preview(id);
+}
+
+bool revokes_preview(const preview::helper_protocol::ResponseStatus status) {
+    using Status = preview::helper_protocol::ResponseStatus;
+    return status == Status::source_changed || status == Status::not_found ||
+           status == Status::permission_denied || status == Status::authentication_failed;
+}
 
 #ifdef Q_OS_WIN
 bool is_unc_path(const QString &path) {
@@ -153,6 +172,10 @@ PreviewController::PreviewController(QObject *parent, QString helper_program_ove
     previewTimer_->setSingleShot(true);
     previewTimer_->setInterval(40);
     connect(previewTimer_, &QTimer::timeout, this, [this] { dispatchVisiblePreviews(); });
+    thumbnailSettleTimer_ = new QTimer(this);
+    thumbnailSettleTimer_->setSingleShot(true);
+    thumbnailSettleTimer_->setInterval(160);
+    connect(thumbnailSettleTimer_, &QTimer::timeout, this, [this] { dispatchVisiblePreviews(); });
     nestedTimer_ = new QTimer(this);
     nestedTimer_->setSingleShot(true);
     nestedTimer_->setInterval(400);
@@ -205,6 +228,7 @@ void PreviewController::attachViews(PreviewViews views, PreviewCallbacks callbac
     connect(views_.catalog->verticalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         nestedTimer_->stop();
         folderMosaicController_.cancel_nested();
+        if (thumbnailSettleTimer_->isActive()) return;
         scheduleIfIdle();
     });
     connect(views_.model, &QAbstractItemModel::rowsInserted, this, [this] { scheduleIfIdle(); });
@@ -363,6 +387,7 @@ void PreviewController::scheduleIfIdle() {
 void PreviewController::suspendDispatch() {
     suspended_ = true;
     previewTimer_->stop();
+    thumbnailSettleTimer_->stop();
     nestedTimer_->stop();
     folderMosaicController_.cancel_nested();
 }
@@ -520,6 +545,7 @@ bool PreviewController::readersIdle() const noexcept {
 
 void PreviewController::stop() {
     previewTimer_->stop();
+    thumbnailSettleTimer_->stop();
     nestedTimer_->stop();
     folderDetailTimer_->stop();
     folderMosaicController_.clear_pending();
@@ -528,7 +554,20 @@ void PreviewController::stop() {
 }
 
 void PreviewController::setThumbnailExtent(const int extent) {
-    thumbnailExtent_ = static_cast<std::uint16_t>(std::clamp(extent, 1, 2048));
+    const auto next = static_cast<std::uint16_t>(std::clamp<int>(extent, 64, kMaxGridExtent));
+    if (next == thumbnailExtent_) return;
+    thumbnailExtent_ = next;
+    if (suspended_ || previewRuntimeState_ == PreviewRuntimeState::blocked) return;
+
+    // The delegate scales existing pixels immediately. Retain active readers and
+    // selection, dropping only undispatched work for the previous viewport.
+    const bool first_change = !thumbnailSettleTimer_->isActive();
+    thumbnailSettleTimer_->start();
+    previewTimer_->stop();
+    nestedTimer_->stop();
+    folderMosaicController_.discard_queued();
+    folderMosaicController_.cancel_nested();
+    if (first_change) previewClient_.retain_generation_entries(viewportGeneration_, {});
 }
 
 void PreviewController::cancelFolderPreviews() {
@@ -649,6 +688,7 @@ void PreviewController::monitor_profile_changed() {
 }
 
 void PreviewController::startGeneration(const bool clear_previews) {
+    thumbnailSettleTimer_->stop();
     nestedTimer_->stop();
     resetSelectedPreview(clear_previews);
     const auto previous_preview = previewGeneration_;
@@ -666,6 +706,7 @@ void PreviewController::startGeneration(const bool clear_previews) {
         previewClient_.cancel_generation(previous_preview);
     }
     folderMosaicController_.reset(previewGeneration_);
+    if (suspended_) previewClient_.cancel_suspended_readers();
     pendingPreviewEdges_.clear();
     completedPreviewEdges_.clear();
     if (clear_previews) {
@@ -702,7 +743,11 @@ void PreviewController::enterOfflineState(const bool refresh_catalog) {
     if (previewRuntimeState_ == PreviewRuntimeState::offline) {
         return;
     }
+    // Cancel online readers, but keep the exact local bindings of displayed tiles.
+    // An online revalidation still starts with an empty completion table.
+    auto displayed = std::move(completedPreviewEdges_);
     startGeneration(false);
+    completedPreviewEdges_ = std::move(displayed);
     previewRuntimeState_ = PreviewRuntimeState::offline;
     restrictOfflineFallback_ = true;
     strictRevalidatedPreviews_.clear();
@@ -764,8 +809,7 @@ bool PreviewController::offlineCacheAllowed(const core::DirectoryEntry &entry,
 
 void PreviewController::updateVerifiedPages(const PreviewReply &reply) {
     using Status = preview::helper_protocol::ResponseStatus;
-    if (reply.status == Status::source_changed || reply.status == Status::not_found ||
-        reply.status == Status::permission_denied || reply.status == Status::authentication_failed) {
+    if (revokes_preview(reply.status)) {
         offlineEligiblePreviews_.remove(reply.entry_id);
         strictRevalidatedPreviews_.remove(reply.entry_id);
         return;
@@ -812,13 +856,6 @@ bool PreviewController::same_source(const PreviewReply &reply,
            reply.source_revision == QString::fromUtf8(entry.source_revision_utf8);
 }
 
-std::uint16_t
-PreviewController::current_preview_edge(const QHash<qulonglong, PreviewEdgeState> &states,
-                                        const core::DirectoryEntry &entry) const noexcept {
-    const auto found = states.constFind(static_cast<qulonglong>(entry.id));
-    return found != states.cend() && same_source(*found, entry) ? found->edge : 0;
-}
-
 bool PreviewController::request_preview(const QModelIndex &index, const std::uint16_t edge,
                                         const preview::ThumbnailPriority priority) {
     if (suspended_ || previewRuntimeState_ == PreviewRuntimeState::blocked) {
@@ -833,28 +870,51 @@ bool PreviewController::request_preview(const QModelIndex &index, const std::uin
     if (known_offline && !offlineCacheAllowed(*entry)) {
         return false;
     }
-    if (current_preview_edge(pendingPreviewEdges_, *entry) >= edge ||
-        current_preview_edge(completedPreviewEdges_, *entry) >= edge) {
-        return false;
+    const auto pending = pendingPreviewEdges_.constFind(id);
+    if (pending != pendingPreviewEdges_.cend() && same_source(pending->source, *entry)) {
+        return false; // Finish the first read even if the grid has grown meanwhile.
     }
+
+    qint64 refinement_key{};
+    const auto completed = completedPreviewEdges_.constFind(id);
+    const auto status = index.data(DirectoryListModel::PreviewStatusRole);
+    const bool checking = status.toInt() == DirectoryListModel::VerificationPendingStatus;
+    if (known_offline && checking) return false;
+    if (status.isValid() && completed != completedPreviewEdges_.cend() &&
+        same_source(completed->source, *entry) && !(checking && completed->image_key)) {
+        // Only a visible, already verified first page can benefit from a local upgrade.
+        // A terminal error is not grounds for retrying the source at another grid size.
+        if (priority != preview::ThumbnailPriority::visible || completed->source.edge >= edge ||
+            !completed->image_key || completed->digest == cache::CacheDigest{} ||
+            !offlineCacheAllowed(*entry) ||
+            index.data(DirectoryListModel::ThumbnailRole).value<QImage>().cacheKey() !=
+                completed->image_key) {
+            return false;
+        }
+        refinement_key = completed->image_key;
+    }
+    const auto path = QString::fromUtf8(entry->path_utf8);
+    const auto password = documentPasswords_.value(path);
+    const auto cache_only = known_offline || refinement_key != 0;
     const auto request_id = previewClient_.request_preview(
-        id, viewportGeneration_, QString::fromUtf8(entry->path_utf8), entry->size_bytes,
-        entry->modified_unix_ns, QString::fromUtf8(entry->source_revision_utf8), edge, priority, {},
-        0, documentPasswords_.value(QString::fromUtf8(entry->path_utf8)), known_offline,
-        !restrictOfflineFallback_ || verifiedPage(strictRevalidatedPreviews_, *entry, 0));
+        id, viewportGeneration_, path, entry->size_bytes, entry->modified_unix_ns,
+        QString::fromUtf8(entry->source_revision_utf8), edge, priority, {}, 0, password, cache_only,
+        !cache_only &&
+            (!restrictOfflineFallback_ || verifiedPage(strictRevalidatedPreviews_, *entry, 0)));
     if (request_id != 0) {
         pendingPreviewEdges_.insert(
-            id, {.source_size = entry->size_bytes,
-                 .modified_unix_ns = entry->modified_unix_ns,
-                 .source_revision = QString::fromUtf8(entry->source_revision_utf8),
-                 .edge = std::max(current_preview_edge(pendingPreviewEdges_, *entry), edge)});
+            id, {.source = {entry->size_bytes, entry->modified_unix_ns,
+                            QString::fromUtf8(entry->source_revision_utf8), edge},
+                 .request_id = request_id,
+                 .refinement_key = refinement_key});
         return true;
     }
     return false;
 }
 
 void PreviewController::dispatchVisiblePreviews(const bool allow_nested) {
-    if (suspended_) {
+    if (suspended_ || thumbnailSettleTimer_->isActive() ||
+        previewRuntimeState_ == PreviewRuntimeState::blocked) {
         return;
     }
     // Streamed batches show a transient viewport before Back/Up restores its saved anchor.
@@ -927,10 +987,12 @@ void PreviewController::dispatchVisiblePreviews(const bool allow_nested) {
         for (const auto &index : visible_folders) {
             const auto *entry = views_.model->entry_at(index);
             if (entry != nullptr) {
+                const bool checking = index.data(DirectoryListModel::PreviewStatusRole).toInt() ==
+                                      DirectoryListModel::VerificationPendingStatus;
                 folderMosaicController_.enqueue(
                     static_cast<qulonglong>(entry->id), QString::fromUtf8(entry->path_utf8),
                     entry->size_bytes, entry->modified_unix_ns,
-                    QString::fromUtf8(entry->source_revision_utf8), edge);
+                    QString::fromUtf8(entry->source_revision_utf8), edge, checking);
             }
         }
     }
@@ -979,15 +1041,33 @@ void PreviewController::dispatchVisiblePreviews(const bool allow_nested) {
     }
 }
 
+void PreviewController::publish_thumbnail(PreviewReply &reply) {
+    // presentation_edge is the size requested from the helper, not the canonical
+    // cache tier. A smaller source already supplied all of its pixels.
+    const auto full_size =
+        std::max(reply.image.width(), reply.image.height()) < reply.presentation_edge;
+    completedPreviewEdges_.insert(
+        reply.entry_id, {.source = {reply.source_size, reply.modified_unix_ns, reply.source_revision,
+                                    reply.presentation_edge},
+                         .image_key = reply.image.cacheKey(),
+                         .digest = full_size ? cache::CacheDigest{} : reply.cache_key_digest});
+    views_.model->set_preview(
+        reply.entry_id, reply.source_size, reply.modified_unix_ns, reply.source_revision,
+        std::move(reply.image), static_cast<int>(reply.status), reply.presentation_edge,
+        reply.page_count, std::move(reply.source_color_model),
+        std::move(reply.source_color_profile), std::move(reply.source_profile_fingerprint),
+        static_cast<int>(reply.provenance), reply.startup_diagnostic);
+}
+
 void PreviewController::handle_preview_reply(PreviewReply reply) {
     if (reply.generation != viewportGeneration_) {
         return;
     }
-    const auto pending = pendingPreviewEdges_.constFind(reply.entry_id);
-    if (pending != pendingPreviewEdges_.cend() && pending->source_size == reply.source_size &&
-        pending->modified_unix_ns == reply.modified_unix_ns &&
-        pending->source_revision == reply.source_revision &&
-        pending->edge <= reply.presentation_edge) {
+    qint64 refinement_key{};
+    if (reply.request_id != 0) {
+        const auto pending = pendingPreviewEdges_.constFind(reply.entry_id);
+        if (pending == pendingPreviewEdges_.cend() || pending->request_id != reply.request_id) return;
+        refinement_key = pending->refinement_key;
         pendingPreviewEdges_.remove(reply.entry_id);
     }
 
@@ -995,34 +1075,50 @@ void PreviewController::handle_preview_reply(PreviewReply reply) {
     if (entry == nullptr) {
         return;
     }
-    if (!same_source(reply, *entry)) {
-        const auto completed = completedPreviewEdges_.constFind(reply.entry_id);
-        if (completed != completedPreviewEdges_.cend() &&
-            completed->source_size == reply.source_size &&
-            completed->modified_unix_ns == reply.modified_unix_ns &&
-            completed->source_revision == reply.source_revision) {
-            completedPreviewEdges_.remove(reply.entry_id);
-        }
-        previewTimer_->start();
+    if (entry->kind != core::EntryKind::file || reply.page_index != 0 || !same_source(reply, *entry)) {
+        scheduleIfIdle();
         return;
     }
     using Status = preview::helper_protocol::ResponseStatus;
     if (reply.status == Status::queue_busy || reply.status == Status::cancelled) {
-        previewTimer_->start();
+        scheduleIfIdle();
+        return;
+    }
+    if (refinement_key && !revokes_preview(reply.status)) {
+        // A cache-only hit is not a fresh source check, nor is a miss a disconnect.
+        // A locator may now address another artifact even for the same catalog row.
+        scheduleIfIdle();
+        auto completed = completedPreviewEdges_.find(reply.entry_id);
+        const auto index = views_.model->index(views_.model->row_for_id(reply.entry_id), 0);
+        const auto status = index.data(DirectoryListModel::PreviewStatusRole);
+        if (suspended_ || completed == completedPreviewEdges_.end() ||
+            completed->image_key != refinement_key || !same_source(completed->source, *entry) ||
+            !offlineCacheAllowed(*entry) || !status.isValid() ||
+            (status.toInt() != static_cast<int>(Status::success_cached) &&
+             status.toInt() != static_cast<int>(Status::success_decoded) &&
+             status.toInt() != static_cast<int>(Status::success_offline_cached)) ||
+            index.data(DirectoryListModel::ThumbnailRole).value<QImage>().cacheKey() != refinement_key) {
+            return;
+        }
+        if (reply.status != Status::success_offline_cached || reply.image.isNull() ||
+            completed->digest == cache::CacheDigest{} ||
+            reply.cache_key_digest != completed->digest) {
+            completed->digest = {}; // Don't spin on a miss or reopen the original.
+            return;
+        }
+        reply.status = static_cast<Status>(status.toInt());
+        publish_thumbnail(reply);
         return;
     }
     updateVerifiedPages(reply);
-    views_.model->set_preview(
-        reply.entry_id, reply.source_size, reply.modified_unix_ns, reply.source_revision,
-        std::move(reply.image), static_cast<int>(reply.status), reply.presentation_edge,
-        reply.page_count, std::move(reply.source_color_model),
-        std::move(reply.source_color_profile), std::move(reply.source_profile_fingerprint),
-        static_cast<int>(reply.provenance), reply.startup_diagnostic);
+    if (!reply.image.isNull()) replace_pending(*views_.model, reply.entry_id);
+    publish_thumbnail(reply);
 
     if (reply.status == Status::disconnected || reply.status == Status::timed_out ||
         reply.status == Status::source_unavailable ||
         reply.status == Status::success_offline_cached) {
-        if (catalogWideProtection() && preview_failure_can_disconnect(*entry)) {
+        if (!offline_cache_only() && catalogWideProtection() &&
+            preview_failure_can_disconnect(*entry)) {
             enterOfflineState();
             return;
         }
@@ -1034,12 +1130,6 @@ void PreviewController::handle_preview_reply(PreviewReply reply) {
             return;
         }
     }
-    completedPreviewEdges_.insert(
-        reply.entry_id, {.source_size = reply.source_size,
-                         .modified_unix_ns = reply.modified_unix_ns,
-                         .source_revision = reply.source_revision,
-                         .edge = std::max(current_preview_edge(completedPreviewEdges_, *entry),
-                                          reply.presentation_edge)});
     if (selectedPageIndex_ == 0 &&
         views_.catalog->currentIndex().data(DirectoryListModel::EntryIdRole).toULongLong() ==
             reply.entry_id) {
@@ -1052,8 +1142,23 @@ void PreviewController::handle_folder_mosaic(FolderMosaicReply reply) {
     if (reply.app_generation != previewGeneration_) {
         return;
     }
-    previewTimer_->start();
+    scheduleIfIdle();
+    if (reply.refinement_key) {
+        const auto index = views_.model->index(views_.model->row_for_id(reply.folder_id), 0);
+        if (suspended_ || previewRuntimeState_ != PreviewRuntimeState::online || reply.image.isNull() ||
+            index.data(DirectoryListModel::PreviewStatusRole).toInt() !=
+                static_cast<int>(preview::helper_protocol::ResponseStatus::success_decoded) ||
+            index.data(DirectoryListModel::ThumbnailRole).value<QImage>().cacheKey() !=
+                reply.refinement_key) return;
+    }
     const auto status = reply.status;
+    if (!reply.refinement_key && !reply.image.isNull()) {
+        const auto *entry = views_.model->entry_for_id(reply.folder_id);
+        if (!entry || entry->kind != core::EntryKind::directory ||
+            !same_source(PreviewEdgeState{reply.source_size, reply.modified_unix_ns,
+                                          reply.source_revision, reply.presentation_edge}, *entry)) return;
+        replace_pending(*views_.model, reply.folder_id);
+    }
     views_.model->set_preview(reply.folder_id, reply.source_size, reply.modified_unix_ns,
                               reply.source_revision, std::move(reply.image),
                               static_cast<int>(status), reply.presentation_edge, 0, {}, {});
@@ -1156,13 +1261,14 @@ void PreviewController::showFolder(const QModelIndex &index) {
     const auto status = index.data(DirectoryListModel::PreviewStatusRole);
     using Status = preview::helper_protocol::ResponseStatus;
     const auto verified = status.isValid() && status.toInt() == static_cast<int>(Status::success_decoded);
+    const auto pane_key = folderMosaicController_.pane_key(image);
     update_preview_support_label(!image.isNull());
-    if (selectedMosaicKey_ && selectedMosaicKey_ == image.cacheKey() && verified) return;
+    if (selectedMosaicKey_ && selectedMosaicKey_ == pane_key && verified) return;
     if (selectedMosaicKey_) resetSelectedPreview();
     if (!image.isNull()) {
-        views_.canvas->set_mosaic(folderMosaicController_.pane_image(image), image.cacheKey());
+        views_.canvas->set_mosaic(folderMosaicController_.pane_image(image), pane_key);
         if (verified) {
-            selectedMosaicKey_ = image.cacheKey();
+            selectedMosaicKey_ = pane_key;
             folderDetailTimer_->start();
         }
     } else if (!status.isValid() || status.toInt() == DirectoryListModel::VerificationPendingStatus) {
@@ -1179,14 +1285,19 @@ void PreviewController::refineFolder() {
         previewRuntimeState_ != PreviewRuntimeState::online) return;
     const auto generation = selectedPreviewGeneration_;
     const auto key = selectedMosaicKey_;
-    folderMosaicController_.refine_from_cache(key, generation, [this, key, generation](QImage image) {
-        if (generation != selectedPreviewGeneration_ || key != selectedMosaicKey_ || suspended_ ||
-            previewRuntimeState_ != PreviewRuntimeState::online || image.isNull()) return;
-        const auto current = views_.catalog->currentIndex();
-        if (current.data(DirectoryListModel::ThumbnailRole).value<QImage>().cacheKey() == key) {
-            views_.canvas->set_mosaic(image, key);
-        }
-    });
+    const auto mosaic =
+        views_.catalog->currentIndex().data(DirectoryListModel::ThumbnailRole).value<QImage>();
+    if (folderMosaicController_.pane_key(mosaic) != key) return;
+    folderMosaicController_.refine_from_cache(
+        mosaic.cacheKey(), generation, [this, key, generation](QImage image) {
+            if (generation != selectedPreviewGeneration_ || key != selectedMosaicKey_ || suspended_ ||
+                previewRuntimeState_ != PreviewRuntimeState::online || image.isNull()) return;
+            const auto current =
+                views_.catalog->currentIndex().data(DirectoryListModel::ThumbnailRole).value<QImage>();
+            if (folderMosaicController_.pane_key(current) == key) {
+                views_.canvas->set_mosaic(image, key);
+            }
+        });
 }
 
 void PreviewController::update_selected_preview(const QModelIndex &index) {
@@ -1490,16 +1601,18 @@ void PreviewController::ensureSelectedPreview(const bool extended_limits) {
     if (selectedPreviewRequest_ != 0 && selectedPreviewPendingEdge_ >= edge) {
         return;
     }
-    if (selectedPreview_ && selectedPreview_->generation == selectedPreviewGeneration_ &&
-        selectedPreview_->page_index == selectedPageIndex_ &&
-        selectedPreview_->presentation_edge >= edge) {
-        return;
-    }
     const auto known_offline = offline_cache_only();
     if (known_offline && !offlineCacheAllowed(*entry, selectedPageIndex_)) {
         views_.canvas->setPixmap({});
         views_.canvas->setText(
             QCoreApplication::translate("MainWindow", "No verified offline copy of this page"));
+        return;
+    }
+    if (selectedPreview_ && selectedPreview_->entry_id == selectedEntryId_ &&
+        selectedPreview_->page_index == selectedPageIndex_ &&
+        selectedPreview_->presentation_edge >= edge &&
+        (selectedPreview_->generation == selectedPreviewGeneration_ ||
+         (known_offline && !selectedPreview_->image.isNull()))) {
         return;
     }
 
@@ -1598,10 +1711,13 @@ void PreviewController::handle_selected_page_reply(PreviewReply reply) {
     if (extended_attempt && selectedPreview_->page_index == 0 &&
         !selectedPreview_->image.isNull()) {
         auto tile = *selectedPreview_;
+        tile.request_id = 0; // Derived locally, not a response to a pending grid request.
         tile.generation = viewportGeneration_;
-        tile.presentation_edge = static_cast<std::uint16_t>(thumbnailExtent_);
-        tile.image = tile.image.scaled(tile.presentation_edge, tile.presentation_edge,
-                                       Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        tile.presentation_edge = kMaxGridExtent;
+        if (std::max(tile.image.width(), tile.image.height()) > kMaxGridExtent) {
+            tile.image = tile.image.scaled(kMaxGridExtent, kMaxGridExtent,
+                                           Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        }
         handle_preview_reply(std::move(tile));
     }
     if (offline_reply && catalogWideProtection() && preview_failure_can_disconnect(*entry)) {

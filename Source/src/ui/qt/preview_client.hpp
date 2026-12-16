@@ -84,6 +84,7 @@ class PreviewClient final : public QObject {
                     bool offline_cache_only = false, bool allow_offline_fallback = true,
                     bool selected_view = false, bool extended_limits = false);
     void cancel_generation(std::uint64_t generation);
+    void cancel_suspended_readers();
     void discard_cache_lookups(std::uint64_t generation);
     [[nodiscard]] bool readers_idle() const noexcept;
     // Synchronously cancels only undispatched entries outside entry_ids; active work is retained.
@@ -144,6 +145,7 @@ class PreviewClient final : public QObject {
                             preview::helper_protocol::ResponseStatus status);
     void fail_pending(preview::helper_protocol::ResponseStatus status);
     void restart_helper(bool preserve_extended_attempts = false);
+    void queue_restart_completion();
     void finish_restart();
     void cleanup_server_endpoint();
     void rebuild_request_queue();
@@ -177,6 +179,7 @@ class PreviewClient final : public QObject {
     preview::helper_protocol::RequestId nextRequestId_{1};
     std::uint64_t cacheMaximumBytes_{10ULL * 1024ULL * 1024ULL * 1024ULL};
     bool authenticated_{};
+    bool submittingPreview_{};
     bool stopping_{};
     bool externalComponentRefreshRunning_{};
     bool restarting_{};

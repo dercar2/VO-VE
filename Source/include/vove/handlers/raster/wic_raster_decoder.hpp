@@ -41,6 +41,7 @@ enum class WicRasterDecodeErrorCode : std::uint8_t {
     color_transform_failed,
     decode_failed,
     output_limit_exceeded,
+    resource_limit_exceeded,
 };
 
 struct WicRasterDecodeError {
@@ -96,11 +97,30 @@ struct WicRasterDecodeResult {
 [[nodiscard]] WicRasterDecodeResult decode_wic_raster(const NativeSource &source,
                                                       const WicRasterDecodeLimits &limits = {});
 
+// Synchronous, read-only decode. Keep the encoded bytes alive and unchanged until return.
+[[nodiscard]] WicRasterDecodeResult
+decode_wic_raster_bytes(std::span<const std::byte> bytes, const WicRasterDecodeLimits &limits = {});
+
+#ifdef _WIN32
 namespace detail {
 
-// Exposed only so the random-access COM stream contract can be tested independently of WIC.
-// The caller owns one COM reference and must call Release().
-[[nodiscard]] ::IStream *create_wic_source_stream(const NativeSource &source) noexcept;
+// Exposed for stream contract tests. The input must outlive the scope, not any COM clones.
+class ScopedWicStream final {
+  public:
+    explicit ScopedWicStream(const NativeSource &source) noexcept;
+    explicit ScopedWicStream(std::span<const std::byte> bytes) noexcept;
+    ~ScopedWicStream();
+    ScopedWicStream(const ScopedWicStream &) = delete;
+    ScopedWicStream &operator=(const ScopedWicStream &) = delete;
+
+    [[nodiscard]] ::IStream *get() const noexcept {
+        return stream_;
+    }
+
+  private:
+    ::IStream *stream_{};
+};
 
 } // namespace detail
+#endif
 } // namespace vove::handlers::raster

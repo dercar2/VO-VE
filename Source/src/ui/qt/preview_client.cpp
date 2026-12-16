@@ -16,6 +16,7 @@
 #include <QLocalSocket>
 #include <QMetaObject>
 #include <QPointer>
+#include <QScopedValueRollback>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QRandomGenerator>
@@ -150,7 +151,10 @@ PreviewClient::PreviewClient(QObject *parent, const int request_timeout_ms,
         process_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
             const auto code = std::to_string(static_cast<int>(error));
             DiagnosticSink::instance().record("preview.helper_error", {{"code", code}});
-            if (!stopping_ && !restarting_) {
+            if (restarting_ && error == QProcess::FailedToStart) {
+                // A failed launch never emits finished().
+                queue_restart_completion();
+            } else if (!stopping_ && !restarting_) {
                 if (!authenticated_) {
                     fail_startup(protocol::ResponseStatus::internal_error);
                 } else {
@@ -168,11 +172,7 @@ PreviewClient::PreviewClient(QObject *parent, const int request_timeout_ms,
                          startupTimer_->stop();
                          connectTimer_->stop();
                          if (restarting_) {
-                             QTimer::singleShot(0, this, [this] {
-                                 if (restarting_ && process_->state() == QProcess::NotRunning) {
-                                     finish_restart();
-                                 }
-                             });
+                             queue_restart_completion();
                          } else if (!stopping_) {
                              cleanup_server_endpoint();
                              fail_pending(protocol::ResponseStatus::internal_error);
@@ -438,6 +438,7 @@ protocol::RequestId PreviewClient::request_preview(
                                            {"bytes", diagnostic_size},
                                            {"selected", selected_view ? "1" : "0"},
                                            {"extended", extended_limits ? "1" : "0"}});
+        const QScopedValueRollback submitting(submittingPreview_, true);
         dispatch_deferred_requests();
         ensure_started();
         arm_request_timeout();
@@ -453,6 +454,18 @@ bool PreviewClient::readers_idle() const noexcept {
     return pending_.isEmpty() && cancelledDispatchedRequests_.isEmpty() && !restarting_ &&
            !stopping_ && activeRequestId_ == 0 &&
            (process_->state() == QProcess::NotRunning || authenticated_);
+}
+
+void PreviewClient::cancel_suspended_readers() {
+    // Called only after dispatch is suspended and the visible generations retired.
+    // Discarded folder lookups from older selections may still be in the helper.
+    if (pending_.isEmpty() && cancelledDispatchedRequests_.isEmpty() && activeRequestId_ == 0) {
+        return;
+    }
+    pending_.clear();
+    if (!restarting_ && !stopping_) {
+        restart_helper();
+    }
 }
 
 void PreviewClient::discard_cache_lookups(const std::uint64_t generation) {
@@ -647,12 +660,14 @@ void PreviewClient::fail_startup(const protocol::ResponseStatus status) {
     }
     fail_pending(status);
     if (process_->state() == QProcess::NotRunning) {
-        QTimer::singleShot(0, this, [this] {
-            if (restarting_ && process_->state() == QProcess::NotRunning) {
-                finish_restart();
-            }
-        });
+        queue_restart_completion();
     }
+}
+
+void PreviewClient::queue_restart_completion() {
+    QTimer::singleShot(0, this, [this] {
+        if (restarting_ && process_->state() == QProcess::NotRunning) finish_restart();
+    });
 }
 
 void PreviewClient::connect_to_helper() {
@@ -1031,6 +1046,14 @@ void PreviewClient::deliver_reply(PreviewReply reply, ReplyHandler handler) {
 }
 
 void PreviewClient::deliver_final(PreviewReply reply, ReplyHandler &&handler) {
+    // A synchronous startup or socket failure must not beat the caller's ID registration.
+    if (submittingPreview_) {
+        QTimer::singleShot(0, this, [this, reply = std::move(reply),
+                                    handler = std::move(handler)]() mutable {
+            deliver_final(std::move(reply), std::move(handler));
+        });
+        return;
+    }
     if (handler) {
         handler(std::move(reply));
     } else if (replyHandler_) {
@@ -1045,27 +1068,11 @@ void PreviewClient::fail_pending(const protocol::ResponseStatus status) {
     queuedFrames_.clear();
     activeRequestId_ = 0;
     progressDeadline_ = std::chrono::steady_clock::time_point::max();
-    for (auto iterator = pending.cbegin(); iterator != pending.cend(); ++iterator) {
-        PreviewReply reply{.request_id = static_cast<protocol::RequestId>(iterator.key()),
-                           .entry_id = iterator->entry_id,
-                           .generation = iterator->generation,
-                           .source_size = iterator->source_size,
-                           .modified_unix_ns = iterator->modified_unix_ns,
-                           .source_revision = iterator->source_revision,
-                           .presentation_edge = iterator->presentation_edge,
-                           .status = status,
-                           .image = {},
-                           .source_color_model = {},
-                           .source_color_profile = {},
-                           .source_profile_fingerprint = {},
-                           .provenance = protocol::PreviewProvenance::primary_render,
-                           .page_index = iterator->page_index,
-                           .page_count = 0};
-        if (iterator->handler) {
-            iterator->handler(std::move(reply));
-        } else if (replyHandler_) {
-            replyHandler_(std::move(reply));
-        }
+    QPointer<PreviewClient> self(this);
+    for (auto iterator = pending.begin(); iterator != pending.end(); ++iterator) {
+        deliver_completion(static_cast<protocol::RequestId>(iterator.key()),
+                           std::move(iterator.value()), status);
+        if (!self) return;
     }
     fail_cache_requests();
     schedule_idle_stop();

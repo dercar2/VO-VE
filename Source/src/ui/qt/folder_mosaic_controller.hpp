@@ -35,6 +35,7 @@ struct FolderMosaicReply {
         preview::helper_protocol::ResponseStatus::success_decoded};
     QImage image;
     bool nested{};
+    qint64 refinement_key{};
 };
 
 struct FolderMosaicControllerOptions {
@@ -67,16 +68,20 @@ class FolderMosaicController final : public QObject {
     void set_offline(bool offline);
     void set_allow_offline_fallback(bool allow);
     void invalidate_display_images();
+    [[nodiscard]] qint64 pane_key(const QImage &mosaic) const;
     [[nodiscard]] QImage pane_image(const QImage &mosaic) const;
     void refine_from_cache(qint64 mosaic_key, std::uint64_t generation,
                            std::function<void(QImage)> ready);
     void enqueue(qulonglong folder_id, const QString &path, std::uint64_t source_size,
                  std::int64_t modified_unix_ns, QString source_revision,
-                 std::uint16_t presentation_edge);
+                 std::uint16_t presentation_edge, bool verification_pending = false);
     [[nodiscard]] bool idle() const noexcept;
     [[nodiscard]] bool readers_idle() const noexcept;
 
   private:
+#ifdef VOVE_UI_TEST_HOOKS
+    friend struct PreviewControllerTestAccess;
+#endif
     struct FolderRequest {
         qulonglong folder_id{};
         QString path;
@@ -86,6 +91,7 @@ class FolderMosaicController final : public QObject {
         std::uint16_t presentation_edge{};
         std::size_t retry_attempt{};
         bool nested{};
+        qint64 refinement_key{};
     };
 
     struct ChildSource {
@@ -108,12 +114,14 @@ class FolderMosaicController final : public QObject {
         QString source_revision;
         std::uint16_t edge{};
         bool needs_nested{};
+        qint64 image_key{};
     };
 
     struct MosaicPlan {
         preview::FolderMosaicResult result;
         std::array<ChildSource, preview::kMaximumFolderMosaicCandidates> sources;
         QRect bounds;
+        qint64 pane_key{};
     };
 
     struct PendingRetry {
@@ -160,8 +168,10 @@ class FolderMosaicController final : public QObject {
     void finish_if_ready();
     void abandon_active();
     void schedule_retry(FolderRequest request);
+    void finish_refinement(std::uint64_t generation, QImage image);
     void request_cached_tile(qint64 mosaic_key, std::uint64_t generation,
-                             QHash<qulonglong, QImage> tiles, std::function<void(QImage)> ready);
+                             QHash<qulonglong, QImage> tiles, std::function<void(QImage)> ready,
+                             int grid_edge = 0);
     [[nodiscard]] static QImage compose(const preview::FolderMosaicResult &result,
                                         const QHash<qulonglong, QImage> &images, int edge,
                                         QRect &bounds);

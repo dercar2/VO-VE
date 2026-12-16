@@ -610,8 +610,8 @@ void FileCommandController::Impl::prepare_directory_entries(
     const auto generation = pending.generation;
     pendingDirectoryPreparation_ = std::move(pending);
     renamePreviewSuspended_ = true;
-    begin_preview_generation(false);
     ports_.suspend_preview_dispatch();
+    begin_preview_generation(false);
     set_rename_in_flight(true);
     operationStatus_ = trash_target
         ? QCoreApplication::translate("MainWindow", "VO-VE Trash: preparing…")
@@ -626,7 +626,9 @@ void FileCommandController::Impl::poll_directory_preparation() {
     if (!pendingDirectoryPreparation_) return;
     if ((!readers_idle()) &&
         std::chrono::steady_clock::now() >= pendingDirectoryPreparation_->readers_deadline) {
-        fail_directory_preparation(QCoreApplication::translate("MainWindow", "The operation timed out"));
+        DiagnosticSink::instance().record("directory.prepare", {{"reason", "preview_readers_timeout"}});
+        fail_directory_preparation(QCoreApplication::translate(
+            "MainWindow", "Preview readers did not finish in time. No changes were made"));
         return;
     }
     for (int batch_index{}; batch_index < 32; ++batch_index) {
@@ -636,6 +638,8 @@ void FileCommandController::Impl::poll_directory_preparation() {
         if (batch->generation != pending.generation) continue;
         if (batch->error) {
             auto cause = QString::fromUtf8(batch->error.message_utf8).simplified().left(512);
+            DiagnosticSink::instance().record("directory.prepare",
+                {{"reason", "probe_failed"}, {"code", std::to_string(batch->error.platform_code)}});
             if (batch->error.platform_code != 0) {
                 cause += QStringLiteral(" (%1)").arg(batch->error.platform_code);
             }
@@ -649,6 +653,7 @@ void FileCommandController::Impl::poll_directory_preparation() {
             if (pending.received || entry.kind != core::EntryKind::directory ||
                 entry.path_utf8 != expected.path_utf8 ||
                 !fileops::same_object_identity(entry.source_revision_utf8, expected.source_revision_utf8)) {
+                DiagnosticSink::instance().record("directory.prepare", {{"reason", "selection_mismatch"}});
                 fail_directory_preparation();
                 return;
             }
@@ -657,6 +662,7 @@ void FileCommandController::Impl::poll_directory_preparation() {
         }
         if (batch->is_final) {
             if (!pending.received) {
+                DiagnosticSink::instance().record("directory.prepare", {{"reason", "entry_missing"}});
                 fail_directory_preparation();
                 return;
             }

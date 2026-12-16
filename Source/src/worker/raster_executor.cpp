@@ -133,6 +133,8 @@ struct FallbackProfile {
     const handlers::raster::WicRasterDecodeErrorCode code) noexcept {
     using Error = handlers::raster::WicRasterDecodeErrorCode;
     switch (code) {
+    case Error::resource_limit_exceeded:
+        return ResultStatus::resource_limit;
     case Error::source_io_error:
         return ResultStatus::source_unavailable;
     case Error::source_changed:
@@ -536,94 +538,11 @@ struct DecodedRawPreview {
     return true;
 }
 
-#ifdef _WIN32
-class UniqueHandle final {
-  public:
-    explicit UniqueHandle(HANDLE handle = INVALID_HANDLE_VALUE) noexcept : handle_(handle) {}
-    ~UniqueHandle() {
-        if (handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr) {
-            static_cast<void>(CloseHandle(handle_));
-        }
-    }
-    UniqueHandle(const UniqueHandle &) = delete;
-    UniqueHandle &operator=(const UniqueHandle &) = delete;
-    UniqueHandle(UniqueHandle &&other) noexcept
-        : handle_(std::exchange(other.handle_, INVALID_HANDLE_VALUE)) {}
-    UniqueHandle &operator=(UniqueHandle &&other) noexcept {
-        if (this != &other) {
-            if (handle_ != INVALID_HANDLE_VALUE && handle_ != nullptr) {
-                static_cast<void>(CloseHandle(handle_));
-            }
-            handle_ = std::exchange(other.handle_, INVALID_HANDLE_VALUE);
-        }
-        return *this;
-    }
-    [[nodiscard]] HANDLE get() const noexcept {
-        return handle_;
-    }
-
-  private:
-    HANDLE handle_;
-};
-
-[[nodiscard]] std::optional<std::wstring> private_temporary_directory() {
-    std::array<wchar_t, 32'768> supplied{};
-    const auto supplied_length = GetEnvironmentVariableW(L"VOVE_SANDBOX_TEMP", supplied.data(),
-                                                         static_cast<DWORD>(supplied.size()));
-    if (supplied_length != 0 && supplied_length < supplied.size()) {
-        return std::wstring{supplied.data(), supplied_length};
-    }
-    std::array<wchar_t, MAX_PATH + 1> fallback{};
-    const auto length = GetTempPathW(static_cast<DWORD>(fallback.size()), fallback.data());
-    if (length == 0 || length >= fallback.size()) {
-        return std::nullopt;
-    }
-    auto path = std::wstring{fallback.data(), length};
-    while (!path.empty() && (path.back() == L'\\' || path.back() == L'/')) {
-        path.pop_back();
-    }
-    return path;
-}
-#endif
-
 [[nodiscard]] std::optional<DecodedRawPreview>
 decode_raw_jpeg(const handlers::raster::RawEmbeddedPreview &preview, const WorkerJob &job,
                 ResultStatus &status, std::string &diagnostic) {
     auto deferred_orientation = preview.orientation;
 #ifdef _WIN32
-    const auto temporary_directory = private_temporary_directory();
-    if (!temporary_directory) {
-        status = ResultStatus::internal_error;
-        diagnostic = "RAW sandbox temporary directory is unavailable";
-        return std::nullopt;
-    }
-    UniqueHandle file;
-    for (std::uint32_t attempt{}; attempt < 4 && file.get() == INVALID_HANDLE_VALUE; ++attempt) {
-        const auto name = *temporary_directory + L"\\vove-raw-" +
-                          std::to_wstring(GetCurrentProcessId()) + L"-" +
-                          std::to_wstring(job.job_id) + L"-" + std::to_wstring(attempt) + L".tmp";
-        file = UniqueHandle(CreateFileW(
-            name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW,
-            FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE | FILE_FLAG_SEQUENTIAL_SCAN,
-            nullptr));
-    }
-    if (file.get() == INVALID_HANDLE_VALUE || !write_all(file.get(), preview.jpeg)) {
-        status = ResultStatus::internal_error;
-        diagnostic = "RAW embedded preview could not be staged";
-        return std::nullopt;
-    }
-    LARGE_INTEGER beginning{};
-    if (SetFilePointerEx(file.get(), beginning, nullptr, FILE_BEGIN) == FALSE) {
-        status = ResultStatus::internal_error;
-        diagnostic = "RAW staged preview could not be rewound";
-        return std::nullopt;
-    }
-    auto staged = handlers::raster::make_native_source(file.get(), preview.jpeg.size());
-    if (!staged.ok() || !staged.source.has_value()) {
-        status = source_error_status(staged.error.code);
-        diagnostic = "RAW staged preview could not be bounded";
-        return std::nullopt;
-    }
     const handlers::raster::WicRasterDecodeLimits limits{
         .maximum_source_bytes = handlers::raster::kMaximumRawPreviewBytes,
         .maximum_source_pixels = handlers::raster::kMaximumWicRasterSourcePixels,
@@ -637,7 +556,7 @@ decode_raw_jpeg(const handlers::raster::RawEmbeddedPreview &preview, const Worke
         .apply_orientation = false,
         .allow_external_rgb_color_space = preview.adobe_rgb,
     };
-    auto decoded = handlers::raster::decode_wic_raster(*staged.source, limits);
+    auto decoded = handlers::raster::decode_wic_raster_bytes(preview.jpeg, limits);
     if (!decoded.ok()) {
         status = decode_error_status(decoded.error.code);
         diagnostic = decoded.error.detail.empty() ? "RAW embedded JPEG decode failed"

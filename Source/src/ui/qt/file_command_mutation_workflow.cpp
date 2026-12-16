@@ -397,17 +397,6 @@ void FileCommandController::Impl::prompt_delete_selected(const bool permanently)
     if (!all_deletable_objects) {
         return;
     }
-    if (refresh_current_operation_journal_state() != CurrentOperationJournalState::none) {
-        publish_status();
-        return;
-    }
-    if (renameInFlight_ || deleteInFlight_ || transferInFlight_ || createDirectoryInFlight_ ||
-        fileTransferCoordinator_.busy() || fileOperationService_.busy() ||
-        pendingRenameOperation_ || batchRenameCoordinator_.busy() ||
-        permanentDeleteCoordinator_.busy() || trashCoordinator_.busy()) {
-        return;
-    }
-
 #ifdef Q_OS_WIN
     const auto is_remote = [](const auto &entry) {
         return entry.source_revision_utf8.starts_with("win-smb64:") ||
@@ -428,6 +417,7 @@ void FileCommandController::Impl::prompt_delete_selected(const bool permanently)
         static_cast<void>(prompt_move_entries_to_trash(entries, permanently));
         return;
     }
+    if (!ready_for_delete()) return;
     std::uint64_t total_bytes{};
     for (const auto &entry : entries) {
         total_bytes += entry.size_bytes;

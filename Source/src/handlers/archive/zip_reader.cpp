@@ -59,10 +59,14 @@ constexpr std::uint32_t kZip64Sentinel = std::numeric_limits<std::uint32_t>::max
 
 [[nodiscard]] bool read_exact(const raster::NativeSource &source, const std::uint64_t offset,
                               const std::span<std::byte> output,
-                              raster::NativeSourceError &error) noexcept {
+                              raster::NativeSourceError *error) noexcept {
     const auto result = source.read_at(offset, output);
-    error = result.error;
-    return result.ok() && result.bytes_read == output.size();
+    if (result.ok() && result.bytes_read == output.size()) return true;
+    if (error) {
+        *error = result.error;
+        if (!*error) error->code = raster::NativeSourceErrorCode::io_error;
+    }
+    return false;
 }
 
 [[nodiscard]] std::string normalize_zip_name(const std::span<const std::byte> bytes,
@@ -130,10 +134,9 @@ ZipStatus validate_zip_entry_encoding(const ZipEntry &entry, std::string &diagno
     return ZipStatus::success;
 }
 
-[[nodiscard]] ZipStatus read_zip_directory(const raster::NativeSource &source,
-                                                   const ZipDirectoryLimits &limits,
-                                                   ZipDirectory &directory,
-                                                   std::string &diagnostic, const ZipNameMode names) {
+ZipStatus read_zip_directory(const raster::NativeSource &source, const ZipDirectoryLimits &limits,
+                             ZipDirectory &directory, std::string &diagnostic,
+                             const ZipNameMode names, raster::NativeSourceError *read_error) {
     directory = {};
     directory.name_mode = names;
     if (limits.maximum_central_entries == 0 || limits.maximum_central_entries > kMaximumZipEntries ||
@@ -145,8 +148,7 @@ ZipStatus validate_zip_entry_encoding(const ZipEntry &entry, std::string &diagno
     const auto tail_bytes = static_cast<std::size_t>(
         std::min<std::uint64_t>(source.size(), kZipEndHeaderBytes + kMaximumZipCommentBytes));
     std::vector<std::byte> tail(tail_bytes);
-    raster::NativeSourceError source_error;
-    if (!read_exact(source, source.size() - tail_bytes, tail, source_error)) {
+    if (!read_exact(source, source.size() - tail_bytes, tail, read_error)) {
         diagnostic = "ZIP end record could not be read";
         return ZipStatus::io_error;
     }
@@ -184,7 +186,7 @@ ZipStatus validate_zip_entry_encoding(const ZipEntry &entry, std::string &diagno
     }
 
     std::vector<std::byte> central(directory_bytes);
-    if (!read_exact(source, directory_offset, central, source_error)) {
+    if (!read_exact(source, directory_offset, central, read_error)) {
         diagnostic = "ZIP central directory could not be read";
         return ZipStatus::io_error;
     }
@@ -238,7 +240,8 @@ ZipStatus validate_zip_entry_encoding(const ZipEntry &entry, std::string &diagno
 [[nodiscard]] ZipStatus
 validate_zip_entry_layout(const raster::NativeSource &source, const ZipDirectory &directory,
                           const ZipEntry &entry, std::uint64_t &data_offset,
-                          ZipEntryRange &entry_range, std::string &diagnostic) {
+                          ZipEntryRange &entry_range, std::string &diagnostic,
+                          raster::NativeSourceError *read_error) {
     entry_range = {};
     const auto encoding = validate_zip_entry_encoding(entry, diagnostic);
     if (encoding != ZipStatus::success) {
@@ -250,8 +253,7 @@ validate_zip_entry_layout(const raster::NativeSource &source, const ZipDirectory
         return ZipStatus::malformed;
     }
     std::array<std::byte, kZipLocalHeaderBytes> local{};
-    raster::NativeSourceError source_error;
-    if (!read_exact(source, entry.local_header_offset, local, source_error)) {
+    if (!read_exact(source, entry.local_header_offset, local, read_error)) {
         diagnostic = "ZIP local preview header could not be read";
         return ZipStatus::io_error;
     }
@@ -275,10 +277,13 @@ validate_zip_entry_layout(const raster::NativeSource &source, const ZipDirectory
     }
     std::vector<std::byte> local_name(name_bytes);
     if (!read_exact(source, entry.local_header_offset + kZipLocalHeaderBytes, local_name,
-                    source_error) ||
-        normalize_zip_name(local_name, directory.name_mode) != entry.name) {
+                    read_error)) {
+        diagnostic = "ZIP local preview name could not be read";
+        return ZipStatus::io_error;
+    }
+    if (normalize_zip_name(local_name, directory.name_mode) != entry.name) {
         diagnostic = "ZIP local preview name disagrees with the central directory";
-        return source_error ? ZipStatus::io_error : ZipStatus::malformed;
+        return ZipStatus::malformed;
     }
     const auto local_crc = read_u32(local, 14);
     const auto local_compressed = read_u32(local, 18);
@@ -289,7 +294,7 @@ validate_zip_entry_layout(const raster::NativeSource &source, const ZipDirectory
             diagnostic = "ZIP local entry sizes or CRC disagree";
             return ZipStatus::malformed;
         }
-        entry_range = {.begin = entry.local_header_offset, .end = data_end};
+        entry_range = {.begin = entry.local_header_offset, .data_offset = data_offset, .end = data_end};
         return ZipStatus::success;
     }
     if ((local_crc != 0 && local_crc != entry.crc32) ||
@@ -308,7 +313,7 @@ validate_zip_entry_layout(const raster::NativeSource &source, const ZipDirectory
         std::min<std::uint64_t>(descriptor_available, static_cast<std::uint64_t>(16U)));
     std::array<std::byte, 16> descriptor{};
     if (!read_exact(source, data_end, std::span<std::byte>(descriptor).first(descriptor_bytes),
-                    source_error)) {
+                    read_error)) {
         diagnostic = "ZIP data descriptor could not be read";
         return ZipStatus::io_error;
     }
@@ -325,14 +330,16 @@ validate_zip_entry_layout(const raster::NativeSource &source, const ZipDirectory
         diagnostic = "ZIP data descriptor disagrees with the central directory";
         return ZipStatus::malformed;
     }
-    entry_range = {.begin = entry.local_header_offset, .end = data_end + descriptor_size};
+    entry_range = {.begin = entry.local_header_offset, .data_offset = data_offset,
+                   .end = data_end + descriptor_size};
     return ZipStatus::success;
 }
 
 [[nodiscard]] ZipStatus
 extract_zip_entry(const raster::NativeSource &source, const ZipDirectory &directory,
-                  const ZipEntry &entry, const ZipEntryLimits &limits, std::vector<std::byte> &output, std::string &diagnostic,
-                  bool &recoverable_candidate_failure, ZipEntryRange &entry_range) {
+                  const ZipEntry &entry, const ZipEntryLimits &limits, std::vector<std::byte> &output,
+                  std::string &diagnostic, bool &recoverable_candidate_failure,
+                  ZipEntryRange &entry_range, raster::NativeSourceError *read_error) {
     recoverable_candidate_failure = false;
     entry_range = {};
     output.clear();
@@ -345,14 +352,14 @@ extract_zip_entry(const raster::NativeSource &source, const ZipDirectory &direct
     }
     std::uint64_t data_offset{};
     const auto layout_status =
-        validate_zip_entry_layout(source, directory, entry, data_offset, entry_range, diagnostic);
+        validate_zip_entry_layout(source, directory, entry, data_offset, entry_range, diagnostic,
+                                  read_error);
     if (layout_status != ZipStatus::success) {
         return layout_status;
     }
 
-    raster::NativeSourceError source_error;
     std::vector<std::byte> compressed(entry.compressed_bytes);
-    if (!read_exact(source, data_offset, compressed, source_error)) {
+    if (!read_exact(source, data_offset, compressed, read_error)) {
         diagnostic = "ZIP preview payload could not be read";
         return ZipStatus::io_error;
     }

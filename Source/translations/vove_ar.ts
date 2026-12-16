@@ -497,6 +497,10 @@ preview</source>
         <translation>لا توجد صلاحية لإجراء هذه العملية على سلة المحذوفات</translation>
     </message>
     <message>
+        <source>Preview readers did not finish in time. No changes were made</source>
+        <translation>لم تنته قراءة المعاينات في الوقت المحدد. لم يتم إجراء أي تغييرات</translation>
+    </message>
+    <message>
         <source>The operation timed out</source>
         <translation>انتهت مهلة العملية</translation>
     </message>

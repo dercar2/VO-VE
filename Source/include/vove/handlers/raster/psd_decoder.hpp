@@ -90,6 +90,8 @@ struct PsdImage {
 struct PsdDecodeResult {
     PsdImage image;
     PsdDecodeError error;
+    // On success, read_at calls for RAW/RLE row payloads only (not headers or tables).
+    std::uint32_t source_row_reads{};
 
     [[nodiscard]] bool ok() const noexcept {
         return !error && image.width != 0 && image.height != 0 && !image.rgba8.empty();

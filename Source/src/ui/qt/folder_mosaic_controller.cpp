@@ -3,6 +3,7 @@
 #include "vove/core/catalog_visibility.hpp"
 
 #include <QPainter>
+#include <QPointer>
 #include <QTimer>
 
 #include <algorithm>
@@ -142,13 +143,14 @@ void FolderMosaicController::invalidate_display_images() {
 void FolderMosaicController::enqueue(const qulonglong folder_id, const QString &path,
                                      const std::uint64_t source_size,
                                      const std::int64_t modified_unix_ns, QString source_revision,
-                                     const std::uint16_t presentation_edge) {
+                                     const std::uint16_t presentation_edge,
+                                     const bool verification_pending) {
     if (offline_ || folder_id == 0 || path.isEmpty() || presentation_edge == 0) {
         return;
     }
     const auto completed = completedEdges_.find(folder_id);
     if (completed != completedEdges_.end() &&
-        !same_source(*completed, source_size, modified_unix_ns, source_revision)) {
+        (verification_pending || !same_source(*completed, source_size, modified_unix_ns, source_revision))) {
         completedEdges_.erase(completed);
     }
     const auto retry = pendingRetries_.find(folder_id);
@@ -161,21 +163,30 @@ void FolderMosaicController::enqueue(const qulonglong folder_id, const QString &
         const auto queued_index = index - 1;
         const auto &queued = queue_.at(queued_index);
         if (queued.folder_id == folder_id &&
-            !same_source(queued, source_size, modified_unix_ns, source_revision)) {
+            ((verification_pending && queued.refinement_key) ||
+             !same_source(queued, source_size, modified_unix_ns, source_revision))) {
             queue_.removeAt(queued_index);
             queuedFolderIds_.remove(folder_id);
         }
     }
     if (active_ && active_->request.folder_id == folder_id &&
-        !same_source(active_->request, source_size, modified_unix_ns, source_revision)) {
+        ((verification_pending && active_->request.refinement_key) ||
+         !same_source(active_->request, source_size, modified_unix_ns, source_revision))) {
         abandon_active();
     }
 
+    // A completed enumeration is independent of grid size, including empty and
+    // nested results. Without the exact winning plan, keep the old pixels.
     const auto current = completedEdges_.constFind(folder_id);
+    qint64 refinement_key{};
+    if (current != completedEdges_.cend()) {
+        if (current->edge >= presentation_edge || !current->image_key ||
+            !panePlans_.contains(current->image_key)) return;
+        refinement_key = current->image_key;
+    }
     if (queue_.size() >= static_cast<qsizetype>(options_.maximum_queued_folders) ||
         queuedFolderIds_.contains(folder_id) || pendingRetries_.contains(folder_id) ||
-        (active_ && active_->request.folder_id == folder_id) ||
-        (current != completedEdges_.cend() && current->edge >= presentation_edge)) {
+        (active_ && active_->request.folder_id == folder_id)) {
         return;
     }
     queue_.enqueue({.folder_id = folder_id,
@@ -183,7 +194,8 @@ void FolderMosaicController::enqueue(const qulonglong folder_id, const QString &
                     .source_size = source_size,
                     .modified_unix_ns = modified_unix_ns,
                     .source_revision = std::move(source_revision),
-                    .presentation_edge = presentation_edge});
+                    .presentation_edge = presentation_edge,
+                    .refinement_key = refinement_key});
     queuedFolderIds_.insert(folder_id);
     start_next();
 }
@@ -219,6 +231,15 @@ void FolderMosaicController::start_next() {
     active_.emplace(std::move(request),
                     ActiveGenerations{.source = source_generation, .preview = preview_generation},
                     deadline);
+    if (active_->request.refinement_key) {
+        // Share the single folder slot: never hold partial tile sets for a whole viewport.
+        timer_->stop();
+        request_cached_tile(active_->request.refinement_key, preview_generation, {},
+                            [this, preview_generation](QImage image) {
+                                finish_refinement(preview_generation, std::move(image));
+                            }, active_->request.presentation_edge);
+        return;
+    }
     catalog::CatalogRequest scan{.generation = source_generation,
                                  .path = native_path(active_->request.path),
                                  .maximum_entries = preview::kMaximumFolderMosaicEntries};
@@ -240,7 +261,9 @@ void FolderMosaicController::poll() {
         start_next();
         return;
     }
+    if (active_->request.refinement_key) return;
     consume_catalog();
+    if (!active_ || active_->request.refinement_key) return;
     if (active_ && !active_->enumeration_finished &&
         preview::FolderMosaicClock::now() >= active_->enumeration_deadline) {
         if (active_->request.nested) {
@@ -431,8 +454,8 @@ void FolderMosaicController::launch_probes() {
             child_id, preview_generation, child->path, child->size, child->modified_unix_ns,
             child->source_revision, active_->request.presentation_edge,
             active_->request.nested ? preview::ThumbnailPriority::rest : preview::ThumbnailPriority::folder,
-            [this, preview_generation, child_id](const PreviewReply &reply) {
-                handle_probe(preview_generation, child_id, reply);
+            [self = QPointer<FolderMosaicController>(this), preview_generation, child_id](const PreviewReply &reply) {
+                if (self) self->handle_probe(preview_generation, child_id, reply);
             },
             0, {}, false, !active_->request.nested && allowOfflineFallback_);
         if (request_id == 0) {
@@ -556,6 +579,7 @@ void FolderMosaicController::finish_if_ready() {
             auto plan = std::make_unique<MosaicPlan>();
             plan->result = *result;
             plan->bounds = bounds;
+            plan->pane_key = reply.image.cacheKey();
             for (std::size_t i = 0; i < result->candidate_count; ++i) {
                 plan->sources[i] = active_->children.value(result->candidates[i]);
             }
@@ -567,7 +591,8 @@ void FolderMosaicController::finish_if_ready() {
                                 .source_revision = active_->request.source_revision,
                                 .edge = active_->request.presentation_edge,
                                 .needs_nested = !active_->request.nested && active_->has_subfolders &&
-                                                result->candidate_count == 0});
+                                                result->candidate_count == 0,
+                                .image_key = reply.image.cacheKey()});
     }
     source_->cancel(active_->source_generation);
     previewClient_.cancel_generation(active_->preview_generation);
@@ -623,9 +648,20 @@ void FolderMosaicController::abandon_active() {
     if (!active_) {
         return;
     }
+    if (active_->request.refinement_key) {
+        const auto generation = active_->preview_generation;
+        active_.reset();
+        previewClient_.discard_cache_lookups(generation);
+        return;
+    }
     source_->cancel(active_->source_generation);
     previewClient_.cancel_generation(active_->preview_generation);
     active_.reset();
+}
+
+qint64 FolderMosaicController::pane_key(const QImage &mosaic) const {
+    const auto *plan = panePlans_.object(mosaic.cacheKey());
+    return plan ? plan->pane_key : mosaic.cacheKey();
 }
 
 QImage FolderMosaicController::pane_image(const QImage &mosaic) const {
@@ -639,17 +675,54 @@ void FolderMosaicController::refine_from_cache(const qint64 mosaic_key,
     request_cached_tile(mosaic_key, generation, {}, std::move(ready));
 }
 
+void FolderMosaicController::finish_refinement(const std::uint64_t generation, QImage image) {
+    if (!active_ || active_->preview_generation != generation) return;
+    const auto request = std::move(active_->request);
+    active_.reset();
+    auto completed = completedEdges_.find(request.folder_id);
+    if (completed != completedEdges_.end() && completed->image_key == request.refinement_key) {
+        // A lost binding is terminal for this plan, not an invitation to rescan.
+        completed->image_key = image.cacheKey();
+        if (!image.isNull()) completed->edge = request.presentation_edge;
+        if (replyHandler_) {
+            replyHandler_({.folder_id = request.folder_id,
+                           .app_generation = appGeneration_,
+                           .source_size = request.source_size,
+                           .modified_unix_ns = request.modified_unix_ns,
+                           .source_revision = request.source_revision,
+                           .presentation_edge = request.presentation_edge,
+                           .image = std::move(image),
+                           .refinement_key = request.refinement_key});
+        }
+    }
+    start_next();
+}
+
 void FolderMosaicController::request_cached_tile(const qint64 mosaic_key,
                                                  const std::uint64_t generation,
                                                  QHash<qulonglong, QImage> tiles,
-                                                 std::function<void(QImage)> ready) {
+                                                 std::function<void(QImage)> ready,
+                                                 const int grid_edge) {
+    if (grid_edge && (!active_ || active_->preview_generation != generation)) return;
     const auto *plan = panePlans_.object(mosaic_key);
-    if (!plan || offline_) return;
+    if (!plan || offline_) {
+        if (grid_edge) ready({});
+        return;
+    }
     const auto next = static_cast<std::size_t>(tiles.size());
     if (next == plan->result.candidate_count) {
         QRect bounds;
-        const auto image = compose(plan->result, tiles, next == 1 ? 512 : 1024, bounds);
-        ready(image.copy(bounds));
+        const auto edge = grid_edge ? grid_edge : (next == 1 ? 512 : 1024);
+        auto image = compose(plan->result, tiles, edge, bounds);
+        if (grid_edge && !image.isNull()) {
+            // Preserve the pane identity and any detail lookup still using the old key.
+            auto updated = std::make_unique<MosaicPlan>(*plan);
+            updated->bounds = bounds;
+            panePlans_.insert(image.cacheKey(), updated.release());
+            ready(std::move(image));
+        } else {
+            ready(image.copy(bounds));
+        }
         return;
     }
 
@@ -657,20 +730,31 @@ void FolderMosaicController::request_cached_tile(const qint64 mosaic_key,
     // selecting a folder must never cause another enumeration, source open or decode.
     const auto child = plan->result.candidates[next];
     const auto &source = plan->sources[next];
-    if (source.digest == cache::CacheDigest{}) return;
-    static_cast<void>(previewClient_.request_preview(
+    if (source.digest == cache::CacheDigest{}) {
+        if (grid_edge) ready({});
+        return;
+    }
+    const auto request = previewClient_.request_preview(
         child, generation, source.path, source.size, source.modified_unix_ns,
-        source.source_revision, 512, preview::ThumbnailPriority::rest,
-        [this, mosaic_key, generation, child, expected = source.digest, tiles = std::move(tiles),
+        source.source_revision, static_cast<std::uint16_t>(grid_edge ? grid_edge : 512),
+        grid_edge ? preview::ThumbnailPriority::folder : preview::ThumbnailPriority::rest,
+        [self = QPointer<FolderMosaicController>(this), mosaic_key, generation, grid_edge, child, expected = source.digest,
+         tiles = std::move(tiles),
          ready = std::move(ready)](const PreviewReply &reply) mutable {
+            if (!self) return;
             // A locator can point at a replacement file or a different resolution tier.
             // Accept only the artifact that supplied the verified grid tile.
             if (reply.status != preview::helper_protocol::ResponseStatus::success_offline_cached ||
-                reply.cache_key_digest != expected || reply.image.isNull()) return;
+                reply.cache_key_digest != expected || reply.image.isNull()) {
+                if (grid_edge) ready({});
+                return;
+            }
             tiles.insert(child, reply.image);
-            request_cached_tile(mosaic_key, generation, std::move(tiles), std::move(ready));
+            self->request_cached_tile(mosaic_key, generation, std::move(tiles), std::move(ready),
+                                      grid_edge);
         },
-        0, {}, /*offline_cache_only=*/true, /*allow_offline_fallback=*/false));
+        0, {}, /*offline_cache_only=*/true, /*allow_offline_fallback=*/false);
+    if (!request && grid_edge) finish_refinement(generation, {});
 }
 
 QImage FolderMosaicController::compose(const preview::FolderMosaicResult &result,
