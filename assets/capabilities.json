@@ -1,10 +1,10 @@
 {
   "schema_version": 2,
   "product": "VO-VE",
-  "product_version": "1.1.0",
-  "download_version": "1.1.0",
+  "product_version": "1.1.1",
+  "download_version": "1.1.1",
   "release_channel": "Release",
-  "source_commit": "0de9e0b615c478d4b7662226650e9c5a4831222a",
+  "source_commit": "027fb30c357f24a37de3ca1998cc883913a4fd21",
   "generated_on": "2026-12-16",
   "public_release_available": true,
   "platform_packages": [
@@ -12,7 +12,7 @@
       "platform": "Windows",
       "architecture": "x64",
       "status": "published_verified",
-      "installer": "VO-VE-1.1.0-windows-x64-setup.exe",
+      "installer": "VO-VE-1.1.1-windows-x64-setup.exe",
       "public": true
     },
     {
@@ -20,7 +20,7 @@
       "tested_distribution": "Debian 13",
       "architecture": "amd64",
       "status": "published_verified",
-      "package": "vo-ve_1.1.0_amd64.deb",
+      "package": "vo-ve_1.1.1_amd64.deb",
       "public": true
     }
   ],
@@ -112,7 +112,7 @@
     },
     {
       "formats": ["DXF"],
-      "method": "stored THUMBNAILIMAGE in ASCII DXF",
+      "method": "embedded thumbnail or rendering of supported 2D ASCII DXF drawings",
       "limits": "no complete CAD rendering"
     }
   ],
@@ -130,5 +130,5 @@
   ],
   "not_claimed": ["XCF 20+", "CPT", "AKVIS"],
   "general_boundary": "A file extension alone is not proof of a supported structure. VO-VE validates the signature and container before showing a preview.",
-  "source_of_truth": "https://github.com/dercar2/VO-VE/blob/v1.1.0/README.ru.md#поддерживаемые-форматы"
+  "source_of_truth": "https://github.com/dercar2/VO-VE/blob/v1.1.1/README.ru.md#поддерживаемые-форматы"
 }
