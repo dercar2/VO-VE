@@ -53,14 +53,14 @@ h1{margin-bottom:32px}
 .primary{min-height:58px;background:var(--gold);padding:12px 24px;color:#052f3a;gap:12px;font-size:1.07rem;font-weight:700;text-decoration:none;border:1.5px solid var(--ink);border-radius:5px;justify-content:center;transition:background .2s,transform .2s}
 .primary:hover{background:#ffc652;transform:translateY(-3px)}
 .primary:active{transform:translateY(0)}
-.gulls{position:absolute;top:15%;right:11%;width:min(24%,380px);fill:#043f61;pointer-events:none;animation:gull-glide 16s ease-in-out infinite alternate}
-.gulls use{display:block;transform-origin:50px 38px;animation:wingbeat 6s ease-in-out infinite}
-.gulls g:first-of-type use{opacity:.62;animation-delay:-2s}
-.gulls g:nth-of-type(2) use{opacity:.86}
-.gulls g:nth-of-type(3) use{opacity:.74;animation-delay:-4s}
-.gulls g:last-of-type use{opacity:.52;animation-delay:-1s}
-@keyframes gull-glide{from{transform:translate(8%,-3%)}to{transform:translate(-9%,6%)}}
-@keyframes wingbeat{0%,30%,52%,100%{transform:scaleY(1)}41%{transform:scaleY(.5)}}
+.gulls{position:absolute;top:15%;right:11%;width:min(24%,380px);overflow:visible;fill:#043f61;pointer-events:none}
+.gulls use{animation:gull-glide var(--duration) ease-in-out var(--delay) infinite alternate,gull-lift var(--duration) ease-in-out var(--delay) infinite}
+.gulls g:first-of-type{opacity:.62;--duration:13s;--delay:-7s;--drift:38px;--lift:-22px}
+.gulls g:nth-of-type(2){opacity:.86;--duration:19s;--delay:-12s;--drift:32px;--lift:15px}
+.gulls g:nth-of-type(3){opacity:.74;--duration:16s;--delay:-23s;--drift:41px;--lift:-19px}
+.gulls g:last-of-type{opacity:.52;--duration:23s;--delay:-2s;--drift:52px;--lift:26px}
+@keyframes gull-glide{from{transform:translateX(calc(-1 * var(--drift)))}to{transform:translateX(var(--drift))}}
+@keyframes gull-lift{0%,100%{translate:0 0}50%{translate:0 var(--lift)}}
 .yacht{position:absolute;width:min(19.2%,300px);bottom:12%;right:10%;pointer-events:none;transform-origin:50% 95%;animation:sail 18s ease-in-out infinite alternate}
 @keyframes sail{0%{transform:translate(17%,2px) rotate(2deg)}50%{transform:translate(0,-4px) rotate(-2deg)}100%{transform:translate(-17%,2px) rotate(1deg)}}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
