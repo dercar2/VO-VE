@@ -1,18 +1,18 @@
 {
   "schema_version": 2,
   "product": "VO-VE",
-  "product_version": "1.1.2",
-  "download_version": "1.1.2",
+  "product_version": "1.1.3",
+  "download_version": "1.1.3",
   "release_channel": "Release",
-  "source_commit": "f5690ce9512e4f693608ec285a41812f51f1a12b",
-  "generated_on": "2026-12-16",
+  "source_commit": "5890f734dbbffe54e28701e95e90dfc7c0f89590",
+  "generated_on": "2026-12-17",
   "public_release_available": true,
   "platform_packages": [
     {
       "platform": "Windows",
       "architecture": "x64",
       "status": "published_verified",
-      "installer": "VO-VE-1.1.2-windows-x64-setup.exe",
+      "installer": "VO-VE-1.1.3-windows-x64-setup.exe",
       "public": true
     },
     {
@@ -20,7 +20,7 @@
       "tested_distribution": "Debian 13",
       "architecture": "amd64",
       "status": "published_verified",
-      "package": "vo-ve_1.1.2_amd64.deb",
+      "package": "vo-ve_1.1.3_amd64.deb",
       "public": true
     }
   ],
@@ -130,5 +130,5 @@
   ],
   "not_claimed": ["XCF 20+", "CPT", "AKVIS"],
   "general_boundary": "A file extension alone is not proof of a supported structure. VO-VE validates the signature and container before showing a preview.",
-  "source_of_truth": "https://github.com/dercar2/VO-VE/blob/v1.1.2/README.ru.md#поддерживаемые-форматы"
+  "source_of_truth": "https://github.com/dercar2/VO-VE/blob/v1.1.3/README.ru.md#поддерживаемые-форматы"
 }
