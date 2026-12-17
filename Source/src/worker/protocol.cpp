@@ -125,7 +125,7 @@ void fail(DecodeError &error, const DecodeErrorCode code, std::string message) {
 }
 
 [[nodiscard]] bool valid_result_status(const ResultStatus status) noexcept {
-    return status <= ResultStatus::memory_limit &&
+    return status <= ResultStatus::profile_only &&
            status != ResultStatus::reserved_source_authentication_failure;
 }
 
@@ -224,7 +224,7 @@ void fail(DecodeError &error, const DecodeErrorCode code, std::string message) {
             (job.profile_token != job.source_token && job.profile_token != job.output_token)) &&
            job.page_index < kMaximumPageCount &&
            static_cast<std::uint8_t>(job.source_format_hint) <=
-               static_cast<std::uint8_t>(SourceFormatHint::gif_animation) &&
+               static_cast<std::uint8_t>(SourceFormatHint::eps_profile) &&
            job.password_utf8.size() <= kMaximumPasswordBytes &&
            job.password_utf8.find('\0') == std::string::npos && valid_utf8(job.password_utf8) &&
            valid_limits(job.limits);
@@ -249,6 +249,10 @@ void fail(DecodeError &error, const DecodeErrorCode code, std::string message) {
         return result.width != 0 && result.height != 0 && result.bytes_written != 0 &&
                result.page_count != 0;
     }
+    if (result.status == ResultStatus::profile_only &&
+        (result.width || result.height || result.page_count || result.bytes_written ||
+         result.color_profile_utf8.empty() || !result.source_profile_fingerprint.empty()))
+        return false;
     return result.provenance == PreviewProvenance::primary_render;
 }
 

@@ -4,12 +4,14 @@
 #include "vove/handlers/raster/profile_fingerprint.hpp"
 
 #include <QByteArray>
+#include <QByteArrayView>
 #include <QBuffer>
 #include <QIODevice>
 #include <QImageIOHandler>
 #include <QImageReader>
 #include <QList>
 #include <QSize>
+#include <QtEndian>
 #include <QtTypes>
 
 #include <algorithm>
@@ -18,7 +20,6 @@
 #include <limits>
 #include <span>
 #include <utility>
-#include <vector>
 
 namespace vove::handlers::raster {
 namespace {
@@ -199,7 +200,7 @@ class NativeSourceDevice final : public QIODevice {
     return QStringLiteral("ICC");
 }
 
-[[nodiscard]] QString color_summary(const QColorSpace &space) {
+[[nodiscard]] QString color_summary(const QColorSpace &space, const bool gray = false) {
     auto description = space.description().trimmed();
     if (description.isEmpty()) {
         description = transfer_name(space.transferFunction());
@@ -210,7 +211,8 @@ class NativeSourceDevice final : public QIODevice {
             character = QLatin1Char('?');
         }
     }
-    return QStringLiteral("%1: %2").arg(color_model_name(space.colorModel()), description.left(96));
+    const auto model = gray ? QColorSpace::ColorModel::Gray : space.colorModel();
+    return QStringLiteral("%1: %2").arg(color_model_name(model), description.left(96));
 }
 
 [[nodiscard]] bool is_unsupported_hdr(const QColorSpace &space) noexcept {
@@ -227,70 +229,216 @@ class NativeSourceDevice final : public QIODevice {
     return result;
 }
 
-// Qt exposes an invalid color space both for absent and for rejected ICC data.
-// Only a confirmed absence may use the approximate JPEG path.
-[[nodiscard]] bool jpeg_allows_unprofiled_approximation(QIODevice &device) {
-    if (!device.seek(0) || device.read(2) != QByteArray::fromHex("ffd8")) {
-        return false;
+enum class IccTag { unknown, absent, present };
+
+struct ColorHeader {
+    IccTag tag{IccTag::unknown};
+    bool gray{};
+    bool adobe_polarity{};
+    std::optional<quint32> png_checksum{};
+};
+
+constexpr qint64 kHeaderLimit = 16 * 1024 * 1024;
+constexpr int kHeaderBlock = 16 * 1024;
+
+// Inspect only after reader.read(). Reuse the signature peek (or the entire memory
+// view); sparse headers get a few buffered reads, never a round trip per marker.
+class HeaderReader {
+  public:
+    HeaderReader(QIODevice &device, QByteArrayView prefix, bool check_polarity)
+        : device_(device), window_(prefix),
+          reads_left_(check_polarity ? kHeaderLimit / kHeaderBlock : 4) {}
+
+    [[nodiscard]] qint64 size() const { return device_.size(); }
+
+    // The returned view is valid until the next call.
+    [[nodiscard]] QByteArrayView get(qint64 offset, qsizetype count) {
+        if (offset < 0 || count <= 0 || count > kHeaderBlock || offset > size() - count)
+            return {};
+        if (offset < start_ || offset - start_ > window_.size() - count) {
+            if (reads_left_ == 0 || !device_.seek(offset)) return {};
+            --reads_left_;
+            storage_ = device_.read(kHeaderBlock);
+            window_ = storage_;
+            start_ = offset;
+            if (window_.size() < count) return {};
+        }
+        return window_.sliced(static_cast<qsizetype>(offset - start_), count);
     }
-    bool adobe_polarity = false;
-    for (unsigned segments = 0; segments < 4096 && device.pos() < 16 * 1024 * 1024; ++segments) {
-        char prefix{}, marker{};
-        if (!device.getChar(&prefix) || static_cast<unsigned char>(prefix) != 0xffU ||
-            !device.getChar(&marker)) {
-            return false;
+
+  private:
+    QIODevice &device_;
+    QByteArrayView window_;
+    qint64 reads_left_;
+    QByteArray storage_;
+    qint64 start_{};
+};
+
+[[nodiscard]] ColorHeader jpeg_header(HeaderReader &input) {
+    ColorHeader result;
+    bool saw_adobe = false;
+    qint64 pos = 2; // SOI checked by the signature probe.
+    const auto limit = std::min(input.size(), kHeaderLimit);
+    for (unsigned segments = 0; segments < 4096 && pos + 2 <= limit; ++segments) {
+        auto marker = input.get(pos, 2);
+        if (marker.isEmpty() || uchar(marker[0]) != 0xffU) return {};
+        while (uchar(marker[1]) == 0xffU) {
+            const auto count = std::min<qint64>(4096, limit - pos - 1);
+            const auto fill = input.get(pos + 1, static_cast<qsizetype>(count));
+            if (fill.isEmpty()) return {};
+            const auto end = std::find_if(fill.begin(), fill.end(), [](char c) {
+                return uchar(c) != 0xffU;
+            });
+            pos += end - fill.begin();
+            if (pos + 2 > limit) return {};
+            marker = input.get(pos, 2);
+            if (marker.isEmpty()) return {};
         }
-        while (static_cast<unsigned char>(marker) == 0xffU) {
-            if (device.pos() >= 16 * 1024 * 1024 || !device.getChar(&marker)) {
-                return false;
-            }
-        }
-        const auto type = static_cast<unsigned char>(marker);
+        const auto type = uchar(marker[1]);
+        pos += 2;
         if (type == 0xdaU) {
-            return adobe_polarity;
+            result.tag = IccTag::absent;
+            return result;
         }
-        if (type == 0 || type == 0xd8U || type == 0xd9U) {
-            return false;
-        }
-        if (type == 1 || (type >= 0xd0U && type <= 0xd7U)) {
-            continue;
-        }
-        const auto length_bytes = device.read(2);
-        if (length_bytes.size() != 2) {
-            return false;
-        }
-        const auto length = static_cast<unsigned char>(length_bytes[0]) * 256 +
-                            static_cast<unsigned char>(length_bytes[1]);
-        const auto end = device.pos() + length - 2;
-        if (length < 2 || end > device.size() || end > 16 * 1024 * 1024) {
-            return false;
-        }
+        if (type == 0 || type == 0xd8U || type == 0xd9U) return {};
+        if (type == 1 || (type >= 0xd0U && type <= 0xd7U)) continue;
+        const auto bytes = input.get(pos, 2);
+        if (bytes.isEmpty()) return {};
+        const auto length = qFromBigEndian<quint16>(bytes.data());
+        if (length < 2 || pos + length > limit) return {};
         if (type == 0xe2U && length >= 14) {
-            const auto signature = device.read(12);
-            if (signature.size() != 12 || signature == QByteArray("ICC_PROFILE\0", 12)) {
-                return false;
+            const auto app = input.get(pos + 2, std::min<int>(length - 2, 14));
+            if (app.isEmpty()) return {};
+            if (app.startsWith(QByteArrayView("ICC_PROFILE\0", 12))) {
+                // Qt assembles the possibly multi-segment profile. Do not reread it.
+                if (length <= 16 || app[12] == 0 || uchar(app[12]) > uchar(app[13])) return {};
+                return {.tag = IccTag::present};
             }
-        }
-        if (type == 0xeeU && length >= 14) {
-            const auto adobe = device.read(12);
-            if (adobe.size() != 12)
-                return false;
-            if (adobe.startsWith("Adobe")) {
-                const auto transform = static_cast<unsigned char>(adobe[11]);
-                if (adobe_polarity || (transform != 0 && transform != 2))
-                    return false;
-                adobe_polarity = true;
+        } else if (type == 0xeeU && length >= 14) {
+            const auto app = input.get(pos + 2, 12);
+            if (app.isEmpty()) return {};
+            if (app.startsWith("Adobe")) {
+                // Transform 1 is legitimate for YCbCr but not for CMYK approximation.
+                result.adobe_polarity = !saw_adobe && (app[11] == 0 || app[11] == 2);
+                saw_adobe = true;
             }
+        } else if (type >= 0xc0U && type <= 0xcfU && type != 0xc4U && type != 0xc8U &&
+                   type != 0xccU && length >= 8) {
+            const auto components = input.get(pos + 7, 1);
+            if (components.isEmpty()) return {};
+            result.gray = components[0] == 1;
         }
-        if (!device.seek(end)) {
-            return false;
+        pos += length;
+    }
+    return {};
+}
+
+[[nodiscard]] ColorHeader png_header(HeaderReader &input) {
+    const auto ihdr = input.get(8, 25);
+    if (ihdr.isEmpty() || ihdr.sliced(4, 4) != "IHDR" ||
+        qFromBigEndian<quint32>(ihdr.data()) != 13) return {};
+    ColorHeader result{.gray = ihdr[17] == 0 || ihdr[17] == 4};
+    qint64 pos = 33;
+    bool srgb = false;
+    for (unsigned chunks = 0; chunks < 4096 && pos + 8 <= kHeaderLimit; ++chunks) {
+        const auto header = input.get(pos, 8);
+        if (header.isEmpty()) return result;
+        const qint64 length = qFromBigEndian<quint32>(header.data());
+        const auto type = header.sliced(4);
+        if (pos + length + 12 > input.size()) return result;
+        if (type == "IDAT") {
+            if (!result.png_checksum)
+                result.tag = IccTag::absent;
+            else if (!srgb)
+                result.tag = IccTag::present;
+            return result;
+        }
+        if (pos + length + 12 > kHeaderLimit) return result;
+        if (type == "sRGB") srgb = true;
+        if (type == "iCCP") {
+            if (result.png_checksum || length < 10) return result;
+            const auto trailer = input.get(pos + 8 + length - 4, 4);
+            if (trailer.isEmpty()) return result;
+            result.png_checksum = qFromBigEndian<quint32>(trailer.data());
+        }
+        pos += length + 12;
+    }
+    return result;
+}
+
+[[nodiscard]] ColorHeader tiff_header(HeaderReader &input) {
+    const auto header = input.get(0, 8);
+    if (header.isEmpty()) return {};
+    const bool le = header[0] == 'I';
+    const auto u16 = [le](const char *p) {
+        return le ? qFromLittleEndian<quint16>(p) : qFromBigEndian<quint16>(p);
+    };
+    const auto u32 = [le](const char *p) {
+        return le ? qFromLittleEndian<quint32>(p) : qFromBigEndian<quint32>(p);
+    };
+    if (u16(header.data() + 2) != 42) return {}; // Not a classic TIFF directory.
+    const qint64 ifd = u32(header.data() + 4);
+    const auto count = input.get(ifd, 2);
+    if (ifd < 8 || count.isEmpty()) return {};
+    const auto entries = input.get(ifd + 2, u16(count.data()) * 12);
+    if (entries.isEmpty()) return {};
+    ColorHeader result{.tag = IccTag::absent};
+    for (qsizetype i = 0; i < entries.size(); i += 12) {
+        const char *entry = entries.data() + i;
+        if (u16(entry) == 262 && u16(entry + 2) == 3 && u32(entry + 4) == 1)
+            result.gray = u16(entry + 8) <= 1; // PhotometricInterpretation
+        if (u16(entry) == 34675) {
+            const qint64 length = u32(entry + 4);
+            if (result.tag != IccTag::absent || u16(entry + 2) != 7 || length < 128 ||
+                length > kHeaderLimit || u32(entry + 8) > input.size() - length) return {};
+            result.tag = IccTag::present;
         }
     }
-    return false;
+    return result;
+}
+
+[[nodiscard]] ColorHeader color_header(HeaderReader &input, RasterFormat format) {
+    switch (format) {
+    case RasterFormat::Jpeg: return jpeg_header(input);
+    case RasterFormat::Png: return png_header(input);
+    case RasterFormat::Tiff: return tiff_header(input);
+    case RasterFormat::Bmp: {
+        const auto dib = input.get(14, 4);
+        if (dib.isEmpty()) return {};
+        if (qFromLittleEndian<quint32>(dib.data()) < 124) return {IccTag::absent};
+        const auto type = input.get(14 + 56, 4);
+        if (type.isEmpty() || type == "KNIL") return {}; // Never follow a linked profile.
+        return {type == "DEBM" ? IccTag::present : IccTag::absent};
+    }
+    case RasterFormat::Webp: {
+        const auto chunk = input.get(12, 9);
+        if (chunk.isEmpty()) return {};
+        if (!chunk.startsWith("VP8X") || !(chunk[8] & 0x20)) return {IccTag::absent};
+        return {input.get(30, 4) == "ICCP" ? IccTag::present : IccTag::unknown};
+    }
+    default: return {};
+    }
+}
+
+// Qt may reject iCCP but synthesize a space from gAMA/cHRM. Match the zlib
+// trailer to the returned ICC bytes without inflating the profile again.
+[[nodiscard]] quint32 adler32(QByteArrayView bytes) {
+    quint32 a = 1, b = 0;
+    while (!bytes.isEmpty()) {
+        const auto block = bytes.first(std::min<qsizetype>(4096, bytes.size()));
+        for (const char byte : block) {
+            a += uchar(byte);
+            b += a;
+        }
+        a %= 65521U;
+        b %= 65521U;
+        bytes = bytes.sliced(block.size());
+    }
+    return (b << 16U) | a;
 }
 
 [[nodiscard]] QtRasterDecodeResult
-decode_qt_raster_device(QIODevice &device, const RasterFormat format,
+decode_qt_raster_device(QIODevice &device, QByteArrayView prefix, const RasterFormat format,
                         const QtRasterDecodeLimits &limits,
                         const NativeSourceDevice *const native_device) {
     if (!format_available(format)) {
@@ -346,15 +494,14 @@ decode_qt_raster_device(QIODevice &device, const RasterFormat format,
                        color_summary(source_color_space));
     }
 
-    const auto output_size = canonical_size(decoded.size(), limits.maximum_output_edge);
-    if (decoded.size() != output_size) {
-        decoded = decoded.scaled(output_size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    }
-
     const QColorSpace output_color_space(QColorSpace::SRgb);
     const auto approximate_cmyk =
         unprofiled_cmyk && limits.fallback_cmyk_icc.empty() && format == RasterFormat::Jpeg;
-    if (approximate_cmyk && !jpeg_allows_unprofiled_approximation(device)) {
+    HeaderReader input(device, prefix, approximate_cmyk);
+    const auto header = color_header(input, format);
+    const bool gray_source = header.gray || decoded.format() == QImage::Format_Grayscale8 ||
+                             decoded.format() == QImage::Format_Grayscale16;
+    if (approximate_cmyk && (header.tag != IccTag::absent || !header.adobe_polarity)) {
         if (native_device != nullptr && native_device->last_source_error()) {
             return failure(source_error_code(native_device->last_source_error()));
         }
@@ -365,13 +512,13 @@ decode_qt_raster_device(QIODevice &device, const RasterFormat format,
         return failure(QtRasterDecodeErrorCode::color_profile_required,
                        QStringLiteral("CMYK: profile not specified"));
     }
+    const auto output_size = canonical_size(decoded.size(), limits.maximum_output_edge);
+    if (decoded.size() != output_size) {
+        decoded = decoded.scaled(output_size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+
     const auto assigned_default_cmyk = unprofiled_cmyk && !approximate_cmyk;
     const auto assumed_srgb = !source_color_space.isValid() && !unprofiled_cmyk;
-    const auto source_profile_bytes =
-        assigned_default_cmyk ? QByteArray::fromRawData(
-                                    reinterpret_cast<const char *>(limits.fallback_cmyk_icc.data()),
-                                    static_cast<qsizetype>(limits.fallback_cmyk_icc.size()))
-                              : source_color_space.iccProfile();
     QString decoded_color_summary;
     if (approximate_cmyk) {
         // Qt converts normalized CMYK channels, including JPEG's Adobe/YCCK polarity.
@@ -409,8 +556,11 @@ decode_qt_raster_device(QIODevice &device, const RasterFormat format,
     } else if (assumed_srgb) {
         decoded.setColorSpace(output_color_space);
         decoded = decoded.convertToFormat(QImage::Format_RGBA8888);
+        decoded_color_summary = gray_source ? QStringLiteral("GRAY: sRGB tone (assumed)")
+                                            : QStringLiteral("RGB: sRGB (assumed)");
     } else {
         decoded = decoded.convertedToColorSpace(output_color_space, QImage::Format_RGBA8888);
+        decoded_color_summary = color_summary(source_color_space, gray_source);
     }
     if (decoded.isNull() || decoded.format() != QImage::Format_RGBA8888) {
         return failure(QtRasterDecodeErrorCode::unsupported_color,
@@ -425,6 +575,17 @@ decode_qt_raster_device(QIODevice &device, const RasterFormat format,
         return failure(QtRasterDecodeErrorCode::output_limit_exceeded);
     }
 
+    std::string fingerprint;
+    if (assigned_default_cmyk) {
+        fingerprint = profile_sha256(limits.fallback_cmyk_icc);
+    } else if (header.tag == IccTag::present && source_color_space.isValid()) {
+        const auto profile = source_color_space.iccProfile();
+        if (static_cast<std::size_t>(profile.size()) <= color::kMaximumIccProfileBytes &&
+            (!header.png_checksum || *header.png_checksum == adler32(profile))) {
+            fingerprint = profile_sha256(std::as_bytes(std::span(profile)));
+        }
+    }
+    const bool embedded = !assigned_default_cmyk && !fingerprint.empty();
     QtRasterDecodeResult result;
     result.image.rgba8 = std::move(decoded);
     result.image.metadata = {
@@ -434,13 +595,13 @@ decode_qt_raster_device(QIODevice &device, const RasterFormat format,
         .page_count = 1,
         .source_color_space = source_color_space,
         .output_color_space = output_color_space,
-        .color_summary = (assigned_default_cmyk || approximate_cmyk)
-                             ? decoded_color_summary
-                             : (assumed_srgb ? QStringLiteral("RGB: sRGB (assumed)")
-                                             : color_summary(source_color_space)),
-        .source_profile_fingerprint =
-            profile_sha256(std::as_bytes(std::span(source_profile_bytes))),
+        .color_summary = std::move(decoded_color_summary),
+        .source_profile_fingerprint = std::move(fingerprint),
         .assumed_srgb = assumed_srgb,
+        .used_fallback_icc = assigned_default_cmyk,
+        .approximate_cmyk = approximate_cmyk,
+        .profile_unavailable = header.tag != IccTag::absent && !embedded,
+        .used_embedded_icc = embedded,
     };
     return result;
 }
@@ -456,16 +617,14 @@ QtRasterDecodeResult decode_qt_raster(const NativeSource &source,
         return failure(QtRasterDecodeErrorCode::source_limit_exceeded);
     }
 
-    const auto prefix_size =
-        static_cast<std::size_t>(std::min<std::uint64_t>(source.size(), kMaxSignatureProbeBytes));
-    std::vector<std::byte> prefix(prefix_size);
-    const auto prefix_read = source.read_at(0, prefix);
-    if (!prefix_read.ok() || prefix_read.bytes_read != prefix.size()) {
-        return failure(prefix_read.error ? source_error_code(prefix_read.error)
-                                         : QtRasterDecodeErrorCode::source_io_error);
+    NativeSourceDevice device(source);
+    const auto prefix_size = std::min<qint64>(device.size(), kMaxSignatureProbeBytes);
+    const auto prefix = device.peek(prefix_size);
+    if (prefix.size() != prefix_size) {
+        return failure(source_error_code(device.last_source_error()));
     }
 
-    const auto probe = probe_raster_signature(prefix);
+    const auto probe = probe_raster_signature(std::as_bytes(std::span(prefix)));
     if (probe.format == RasterFormat::Heif) {
         return failure(QtRasterDecodeErrorCode::unsupported_heif,
                        QStringLiteral("HEIF requires the isolated HEIF decoder"));
@@ -484,8 +643,7 @@ QtRasterDecodeResult decode_qt_raster(const NativeSource &source,
         return failure(QtRasterDecodeErrorCode::unsupported_format);
     }
 
-    NativeSourceDevice device(source);
-    return decode_qt_raster_device(device, probe.format, limits, &device);
+    return decode_qt_raster_device(device, prefix, probe.format, limits, &device);
 }
 
 QtRasterDecodeResult decode_qt_raster_bytes(const std::span<const std::byte> encoded,
@@ -516,7 +674,7 @@ QtRasterDecodeResult decode_qt_raster_bytes(const std::span<const std::byte> enc
     if (!device.open(QIODevice::ReadOnly)) {
         return failure(QtRasterDecodeErrorCode::source_io_error);
     }
-    return decode_qt_raster_device(device, probe.format, limits, nullptr);
+    return decode_qt_raster_device(device, bytes, probe.format, limits, nullptr);
 }
 
 } // namespace vove::handlers::raster

@@ -102,6 +102,63 @@ void revoke_locator_tiers(cache::PersistentThumbnailCache &cache, cache::CacheLo
            status == ThumbnailPipelineStatus::authentication_failed;
 }
 
+[[nodiscard]] bool defers_profile(const std::string_view handler) noexcept {
+    return handler == kMuPdfThumbnailHandlerId || handler == kCdrEmbeddedPreviewHandlerId ||
+           handler == kPostScriptPreviewHandlerId;
+}
+
+[[nodiscard]] bool profile_budget_exhausted(const ThumbnailPipelineStatus status) noexcept {
+    return status == ThumbnailPipelineStatus::timed_out ||
+           status == ThumbnailPipelineStatus::processing_timed_out ||
+           status == ThumbnailPipelineStatus::memory_limit ||
+           status == ThumbnailPipelineStatus::resource_limit ||
+           status == ThumbnailPipelineStatus::pdf_input_too_large;
+}
+
+// publish() replaces the file before indexing it, and removes it if indexing fails.
+// Give a profile upgrade its own destination until the new locator is bound.
+[[nodiscard]] cache::CacheKey profiled_key(cache::CacheKey key) {
+    key.handler_id += ".profiled";
+    return key;
+}
+
+[[nodiscard]] cache::CacheLookupResult lookup_preview(cache::PersistentThumbnailCache &cache,
+                                                       cache::CacheKey &key,
+                                                       const std::int64_t access_unix_ns) {
+    auto hit = cache.lookup(key, access_unix_ns);
+    if (hit.kind == cache::CacheLookupKind::miss && defers_profile(key.handler_id)) {
+        auto upgraded = profiled_key(key);
+        hit = cache.lookup(upgraded, access_unix_ns);
+        if (hit.thumbnail) {
+            key = std::move(upgraded);
+        }
+    }
+    return hit;
+}
+
+// A catalog locator need not identify the revision resolved for this request. On a
+// failed optional write keep only bindings to exact artifacts of this same document.
+void revoke_stale_locators(cache::PersistentThumbnailCache &cache, cache::CacheLocatorKey locator,
+                           cache::CacheKey key, const std::int64_t access_unix_ns) {
+    for (auto edge = cache::kThumbnailCanonicalEdge; edge <= cache::kMaxArtifactDimension;
+         edge *= 2U) {
+        locator.canonical_edge = edge;
+        key.canonical_edge = edge;
+        const auto bound = cache.lookup_locator(locator, access_unix_ns);
+        if (bound.kind == cache::CacheLookupKind::miss) {
+            continue;
+        }
+        if (bound.thumbnail && bound.thumbnail->artifact) {
+            const auto &digest = bound.thumbnail->artifact->cache_key_digest;
+            if (digest == cache::hash_cache_key(key) ||
+                digest == cache::hash_cache_key(profiled_key(key))) {
+                continue;
+            }
+        }
+        static_cast<void>(cache.erase_locator(locator));
+    }
+}
+
 } // namespace
 
 ThumbnailPipeline::ThumbnailPipeline(cache::PersistentThumbnailCache &cache,
@@ -228,32 +285,63 @@ ThumbnailPipelineResult ThumbnailPipeline::fetch(const ThumbnailPipelineRequest 
     if (!resolved_request.password_utf8.empty()) {
         return render_and_publish(resolved_request, key, locator, false);
     }
+    const bool document = defers_profile(key.handler_id);
+    const auto discard_stale_bindings = [&] {
+        if (document) {
+            revoke_stale_locators(cache_, locator, key, request.access_unix_ns);
+        } else {
+            revoke_locators();
+        }
+    };
     const auto finish = [&](ThumbnailPipelineResult result) {
         if (!result.ok() || !resolved_request.extended_limits ||
             key.canonical_edge <= cache::kThumbnailCanonicalEdge) {
             return result;
         }
+        const auto derivation_failed = [&](std::string error) {
+            discard_stale_bindings();
+            if (document) {
+                // The requested tier is still durable even if an optional smaller one failed.
+                result.diagnostic = std::move(error);
+            } else {
+                cache_save_failed(result, std::move(error));
+            }
+        };
         // Derive the grid and smaller pane tiers from these pixels, including a large cache hit.
         for (auto edge = cache::kThumbnailCanonicalEdge; edge < key.canonical_edge; edge *= 2U) {
+            auto canonical_key = key;
+            canonical_key.canonical_edge = edge;
+            auto canonical_locator = locator;
+            canonical_locator.canonical_edge = edge;
+            auto destination = canonical_key;
+            if (document) {
+                const auto existing = lookup_preview(cache_, destination, request.access_unix_ns);
+                if (existing.thumbnail && existing.thumbnail->artifact) {
+                    if (!existing.thumbnail->artifact->color_identity.source_profile_name.empty() ||
+                        result.source_profile_name.empty()) {
+                        if (!existing.thumbnail->index_record ||
+                            !cache_.bind_locator(canonical_locator, destination)) {
+                            derivation_failed("canonical thumbnail binding failed");
+                            break;
+                        }
+                        continue;
+                    }
+                    destination = profiled_key(canonical_key);
+                }
+            }
             auto scaled = scale_rgba8_to_edge(result.rgba8, result.width, result.height, edge);
             if (!scaled.ok()) {
-                revoke_locators();
-                cache_save_failed(result, std::move(scaled.error));
+                derivation_failed(std::move(scaled.error));
                 break;
             }
             auto encoded = cache::encode_qoi_rgba8(scaled.rgba8, scaled.width, scaled.height,
                                                    static_cast<std::size_t>(scaled.width) * 4U);
             if (!encoded.ok()) {
-                revoke_locators();
-                cache_save_failed(result, std::move(encoded.error));
+                derivation_failed(std::move(encoded.error));
                 break;
             }
-            auto canonical_key = key;
-            canonical_key.canonical_edge = edge;
-            auto canonical_locator = locator;
-            canonical_locator.canonical_edge = edge;
             const auto published =
-                cache_.publish({.key = canonical_key,
+                cache_.publish({.key = destination,
                                 .metadata = {.encoding = cache::ArtifactEncoding::qoi_rgba8,
                                              .width = scaled.width,
                                              .height = scaled.height,
@@ -267,55 +355,104 @@ ThumbnailPipelineResult ThumbnailPipeline::fetch(const ThumbnailPipelineRequest 
                                 .source_profile_fingerprint = result.source_profile_fingerprint,
                                 .access_unix_ns = resolved_request.access_unix_ns});
             if (!published.published || !published.index_published ||
-                !cache_.bind_locator(canonical_locator, canonical_key)) {
-                revoke_locators();
-                cache_save_failed(result, published.error.empty()
-                                              ? "canonical thumbnail publication failed"
-                                              : published.error);
+                !cache_.bind_locator(canonical_locator, destination)) {
+                derivation_failed(published.error.empty() ? "canonical thumbnail publication failed"
+                                                          : published.error);
                 break;
+            }
+            if (destination != canonical_key) {
+                static_cast<void>(cache_.erase(canonical_key));
             }
         }
         return result;
     };
-    auto cached = cache_.lookup(key, resolved_request.access_unix_ns);
-    if (cached.kind == cache::CacheLookupKind::memory_hit ||
-        cached.kind == cache::CacheLookupKind::disk_hit) {
+    const auto use_cached = [&](cache::CacheLookupResult &cached) {
         if (!cached.thumbnail || !cached.thumbnail->artifact) {
             return failure(ThumbnailPipelineStatus::internal_error,
                            "cache hit did not contain an artifact");
         }
-        auto result = materialize(*cached.thumbnail->artifact,
-                                  {.presentation_edge = resolved_request.canonical_edge,
-                                   .page_index = resolved_request.page_index,
-                                   .from_cache = true},
-                                  std::move(cached.thumbnail->decoded));
-        if (result.ok()) {
-            if (!cached.thumbnail->index_record || !cache_.bind_locator(locator, key)) {
-                revoke_locators();
-                cache_save_failed(result, cached.error.empty()
-                                              ? "thumbnail cache locator publication failed"
-                                              : std::move(cached.error));
-            }
-            return finish(std::move(result));
-        }
-        static_cast<void>(cache_.erase(key));
+        return materialize(*cached.thumbnail->artifact,
+                           {.presentation_edge = resolved_request.canonical_edge,
+                            .page_index = resolved_request.page_index,
+                            .from_cache = true},
+                           std::move(cached.thumbnail->decoded));
+    };
+    auto hit_key = key;
+    auto cached = lookup_preview(cache_, hit_key, request.access_unix_ns);
+    const bool selected_document = document && resolved_request.selected_view;
+    const bool deferred_profile =
+        selected_document && cached.thumbnail && cached.thumbnail->artifact &&
+        cached.thumbnail->artifact->color_identity.source_profile_name.empty();
+    cache::CacheLookupResult fallback;
+    if (deferred_profile) {
+        fallback = std::move(cached);
+        hit_key = profiled_key(key);
+        // A previous attempt may have saved the new artifact but failed to bind it.
+        cached = cache_.lookup(hit_key, request.access_unix_ns);
     }
-    auto rendered = render_and_publish(resolved_request, key, locator, true);
+
+    const auto fetch_tier = [&] {
+        if (cached.kind == cache::CacheLookupKind::memory_hit ||
+            cached.kind == cache::CacheLookupKind::disk_hit) {
+            auto result = use_cached(cached);
+            if (result.ok()) {
+                if (!cached.thumbnail->index_record || !cache_.bind_locator(locator, hit_key)) {
+                    cache_save_failed(result, cached.error.empty()
+                                                  ? "thumbnail cache locator publication failed"
+                                                  : std::move(cached.error));
+                }
+                return result;
+            }
+            static_cast<void>(cache_.erase(hit_key));
+        }
+        const auto *pixels = deferred_profile && key.handler_id == kPostScriptPreviewHandlerId
+                                 ? fallback.thumbnail->artifact.get() : nullptr;
+        return render_and_publish(resolved_request, hit_key, locator, true, pixels);
+    };
+    auto rendered = fetch_tier();
     if (revokes_offline_locator(rendered.status)) {
         revoke_locators();
+        return rendered;
+    }
+    const bool unsaved = rendered.ok() && rendered.cache_key_digest == cache::CacheDigest{};
+    const bool limited = selected_document && profile_budget_exhausted(rendered.status);
+    if (unsaved || limited) {
+        discard_stale_bindings();
+        // A pane request can be larger than the grid. Never verify pixels via the weak locator
+        // or publish a smaller fallback as though the requested tier had been reached.
+        for (auto edge = key.canonical_edge / 2U;
+             limited && !fallback.thumbnail && edge >= cache::kThumbnailCanonicalEdge; edge /= 2U) {
+            auto smaller = key;
+            smaller.canonical_edge = edge;
+            fallback = lookup_preview(cache_, smaller, request.access_unix_ns);
+        }
+        if (fallback.thumbnail) {
+            auto result = use_cached(fallback);
+            if (result.ok()) {
+                result.diagnostic = std::move(rendered.diagnostic);
+                return result;
+            }
+        }
+        if (document) {
+            return rendered;
+        }
+    } else if (deferred_profile && rendered.ok()) {
+        static_cast<void>(cache_.erase(key));
     }
     return finish(std::move(rendered));
 }
 
 ThumbnailPipelineResult ThumbnailPipeline::render_and_publish(
     const ThumbnailPipelineRequest &request, const cache::CacheKey &key,
-    const cache::CacheLocatorKey &locator, const bool allow_persistent_cache) {
+    const cache::CacheLocatorKey &locator, const bool allow_persistent_cache,
+    const cache::ArtifactData *eps_pixels) {
     if (!renderer_) {
         return failure(ThumbnailPipelineStatus::internal_error,
                        "thumbnail renderer is unavailable");
     }
     auto render_request = request;
     render_request.canonical_edge = key.canonical_edge;
+    render_request.eps_profile_only = eps_pixels != nullptr;
     auto rendered = renderer_(render_request);
     if (rendered.status != ThumbnailPipelineStatus::success) {
         auto result = failure(rendered.status, std::move(rendered.diagnostic));
@@ -325,6 +462,12 @@ ThumbnailPipelineResult ThumbnailPipeline::render_and_publish(
         return result;
     }
 
+    if (eps_pixels) {
+        const auto model = rendered.metadata.source_color_model;
+        rendered.metadata = eps_pixels->metadata;
+        rendered.metadata.source_color_model = model;
+    }
+    const auto &payload = eps_pixels ? eps_pixels->payload : rendered.qoi_payload;
     if (rendered.metadata.encoding != cache::ArtifactEncoding::qoi_rgba8 ||
         rendered.metadata.page_count == 0 ||
         rendered.metadata.page_count > cache::kMaxArtifactPageCount ||
@@ -337,11 +480,16 @@ ThumbnailPipelineResult ThumbnailPipeline::render_and_publish(
     std::optional<cache::QoiDecodeResult> decoded;
     cache::CacheDigest digest;
     std::string persistence_error;
-    if (allow_persistent_cache) {
+    if (allow_persistent_cache && key.handler_id != request.handler_id &&
+        rendered.source_profile_name.empty()) {
+        // An inconclusive inspection must not replace the catalog artifact.
+        persistence_error = "document profile inspection returned no metadata";
+        decoded = cache::decode_qoi_rgba8(payload);
+    } else if (allow_persistent_cache) {
         auto published =
             cache_.publish({.key = key,
                             .metadata = rendered.metadata,
-                            .payload = rendered.qoi_payload,
+                            .payload = payload,
                             .source_profile_name = rendered.source_profile_name,
                             .source_profile_fingerprint = rendered.source_profile_fingerprint,
                             .access_unix_ns = request.access_unix_ns});
@@ -353,14 +501,14 @@ ThumbnailPipelineResult ThumbnailPipeline::render_and_publish(
         } else if (!cache_.bind_locator(locator, key)) {
             persistence_error = "thumbnail cache locator publication failed";
         }
-        if (!persistence_error.empty()) {
-            revoke_locator_tiers(cache_, locator);
-        }
     } else {
-        decoded = cache::decode_qoi_rgba8(rendered.qoi_payload);
+        decoded = cache::decode_qoi_rgba8(payload);
     }
 
     if (!decoded) {
+        if (allow_persistent_cache && !defers_profile(request.handler_id)) {
+            revoke_locator_tiers(cache_, locator);
+        }
         return failure(ThumbnailPipelineStatus::internal_error,
                        persistence_error.empty() ? "renderer returned an invalid QOI preview"
                                                  : std::move(persistence_error));

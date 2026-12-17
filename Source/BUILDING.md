@@ -1,12 +1,12 @@
 # Building VO-VE
 
-Generated from clean tracked WORK at commit 3bbdeaaed3a799fe3e9bd45ca37c5be59cb27601.
-Build label: PREVIEW-SMB-20261216
-In the public tag archive, this snapshot is the Source/ directory beside Site/.
+Generated from clean tracked WORK at commit 078ef9c81a343769c48d5f161e13e0c2c8e7cbaa.
+Build label: ICC-20261217
+In the public tag archive, this snapshot is the Source/ directory.
 See PUBLIC-DISTRIBUTION.md (added during release assembly) for pinned supplement URLs
 and SHA-256 digests. LICENSE, THIRD_PARTY_NOTES.md and dependency notices accompany the source.
 
-Run from this snapshot directory with CMake, Ninja and a C++20 compiler:
+Run from this snapshot directory with CMake, Ninja and C and C++20 compilers:
 
     cmake --preset source-release
     cmake --build --preset source-release
@@ -14,6 +14,7 @@ Run from this snapshot directory with CMake, Ninja and a C++20 compiler:
 This lean snapshot excludes developer tests, benchmarks and experimental interfaces.
 The source-release preset builds the headless libraries/helpers. For the complete viewer,
 use the linux-release preset on Linux, or enable the options below on Windows.
+The Zstd 1.5.7 decoder is included in third_party/zstd; no system Zstd package is required.
 
 For the full viewer on Windows, provision LLVM-MinGW 20260407 and Qt 6.10.3.
 On Linux, provision Qt/OpenSSL development packages and bubblewrap for verification.

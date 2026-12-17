@@ -28,6 +28,13 @@ enum vove_mupdf_color_model {
     VOVE_MUPDF_COLOR_MIXED,
 };
 
+enum vove_source_profile {
+    VOVE_SOURCE_UNKNOWN, VOVE_SOURCE_ABSENT, VOVE_SOURCE_ICC, VOVE_SOURCE_OBJECTS, VOVE_SOURCE_DEFERRED
+};
+enum vove_output_profile {
+    VOVE_OUTPUT_NONE, VOVE_OUTPUT_DOCUMENT, VOVE_OUTPUT_PAGE, VOVE_OUTPUT_NAMED, VOVE_OUTPUT_UNKNOWN
+};
+
 struct vove_mupdf_result {
     enum vove_mupdf_status status;
     enum vove_mupdf_color_model color_model;
@@ -38,6 +45,10 @@ struct vove_mupdf_result {
     unsigned char *rgba8;
     size_t rgba8_bytes;
     char color_profile[97];
+    enum vove_source_profile source_role;
+    enum vove_output_profile output_role;
+    char object_profiles[161];
+    char output_profile[97];
     char diagnostic[513];
 };
 
@@ -46,6 +57,7 @@ struct vove_mupdf_request {
     uint64_t memory_limit_bytes;
     uint32_t page_index;
     uint32_t canonical_edge;
+    int catalog_preview;
 };
 
 void vove_mupdf_result_init(struct vove_mupdf_result *result);

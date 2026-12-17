@@ -763,8 +763,20 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>混合</translation>
     </message>
     <message>
-        <source>No document profile</source>
-        <translation>未指定文档颜色配置文件</translation>
+        <source>No single document profile</source>
+        <translation>没有统一的文档配置文件</translation>
+    </message>
+    <message>
+        <source>Page output: </source>
+        <translation>页面输出：</translation>
+    </message>
+    <message>
+        <source>Output: </source>
+        <translation>输出：</translation>
+    </message>
+    <message>
+        <source>Profile not embedded</source>
+        <translation>未嵌入配置文件</translation>
     </message>
     <message>
         <source>Document profile unavailable</source>

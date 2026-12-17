@@ -1,5 +1,8 @@
 #include "vove/handlers/cdr/embedded_preview.hpp"
 #include "vove/handlers/archive/zip_reader.hpp"
+#include "vove/color/color_transform.h"
+
+#include <pugixml.hpp>
 
 #include <algorithm>
 #include <array>
@@ -142,6 +145,97 @@ struct ZipDirectory : archive::ZipDirectory {
                                                         range, diagnostic));
 }
 
+[[nodiscard]] CdrPreviewResult::DocumentColor document_color(const raster::NativeSource &source,
+                                          const ZipDirectory &directory,
+                                          std::vector<ZipEntryRange> &ranges) {
+    // Corel also writes working-space names to metadata.xml when embedding is off.
+    // Only the color context and actual, validated ICC entries are authoritative.
+    struct Slot {
+        std::string_view folder;
+        std::string_view mode;
+        std::string_view label;
+        color::PixelFormat format;
+        std::string name{};
+    };
+    std::array slots{
+        Slot{"cmyk", "Cmyk", "CMYK", color::PixelFormat::cmyk8},
+        Slot{"rgb", "Rgb", "RGB", color::PixelFormat::rgb8},
+        Slot{"grayscale", "Grayscale", "GRAY", color::PixelFormat::gray8}};
+    pugi::xml_document xml;
+    std::uint64_t budget = 8U * 1024U * 1024U;
+    for (const auto &entry : directory.entries) {
+        const std::string_view path = entry.name;
+        const bool context = path == "color/color.xml";
+        if (!context && (!path.starts_with("color/profiles/") || path.ends_with('/'))) {
+            continue;
+        }
+        if (context && xml.document_element()) {
+            return {};
+        }
+        Slot *slot = nullptr;
+        if (!context) {
+            const auto part = path.substr(std::string_view("color/profiles/").size());
+            const auto folder = part.substr(0, part.find('/'));
+            for (auto &candidate : slots) {
+                if (candidate.folder == folder || (folder == "gray" && candidate.folder == "grayscale")) {
+                    slot = &candidate;
+                }
+            }
+            if (!slot || !slot->name.empty() || !(part.ends_with(".icc") || part.ends_with(".icm"))) {
+                return {};
+            }
+        }
+        std::vector<std::byte> bytes;
+        std::string error;
+        bool recoverable{};
+        ZipEntryRange range{};
+        const auto limit = std::min<std::uint64_t>(budget, context ? 65536U : 4194304U);
+        if (entry.uncompressed_bytes == 0 ||
+            archive::validate_zip_entry_encoding(entry, error) != archive::ZipStatus::success ||
+            archive::extract_zip_entry(source, directory, entry, {limit, limit}, bytes, error,
+                                       recoverable, range) != archive::ZipStatus::success ||
+            std::any_of(ranges.begin(), ranges.end(), [&](const auto &other) {
+                return range.begin < other.end && other.begin < range.end;
+            })) {
+            return {};
+        }
+        ranges.push_back(range);
+        budget -= bytes.size();
+        if (slot) {
+            slot->name = color::embedded_profile_name(bytes, slot->format);
+            if (slot->name.empty()) {
+                return {};
+            }
+        } else if (!xml.load_buffer(bytes.data(), bytes.size(), pugi::parse_default, pugi::encoding_utf8)) {
+            return {};
+        }
+    }
+    const auto context = xml.child("Color").child("ColorContext");
+    const auto model = context.child("ColorModel");
+    if (!model || model.next_sibling("ColorModel") || context.next_sibling("ColorContext")) {
+        return {};
+    }
+    const auto primary = std::find_if(slots.begin(), slots.end(), [&](const auto &slot) {
+        return slot.mode == model.child_value();
+    });
+    if (primary == slots.end()) {
+        return {};
+    }
+    std::string others;
+    for (const auto &slot : slots) {
+        if (!slot.name.empty() && slot.mode != primary->mode) {
+            if (!others.empty()) {
+                others += ", ";
+            }
+            others += slot.name;
+        }
+    }
+    return {.model = std::string(primary->label),
+            .profiles = {.source = primary->name.empty() ? color::SourceProfile::absent
+                                                         : color::SourceProfile::embedded,
+                         .name = primary->name, .objects = std::move(others)}};
+}
+
 [[nodiscard]] CdrPreviewResult extract_zip(const raster::NativeSource &source,
                                            const CdrPreviewLimits &limits) {
     ZipDirectory directory;
@@ -231,7 +325,10 @@ struct ZipDirectory : archive::ZipDirectory {
     return {.status = CdrPreviewStatus::success,
             .container = CdrContainer::zip,
             .candidates = std::move(candidates),
-            .diagnostic = {}};
+            .diagnostic = {},
+            .document_color = limits.read_document_color
+                                  ? document_color(source, directory, entry_ranges)
+                                  : CdrPreviewResult::DocumentColor{}};
 }
 
 struct RiffWalkState {

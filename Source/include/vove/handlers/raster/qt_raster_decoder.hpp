@@ -65,6 +65,11 @@ struct QtRasterMetadata {
     QString color_summary;
     std::string source_profile_fingerprint;
     bool assumed_srgb{};
+    bool used_fallback_icc{};
+    bool approximate_cmyk{};
+    // Independent of the color space Qt used for rendering (e.g. PNG gAMA).
+    bool profile_unavailable{};
+    bool used_embedded_icc{};
 };
 
 struct QtRasterImage {
@@ -85,7 +90,7 @@ struct QtRasterDecodeResult {
 [[nodiscard]] QtRasterDecodeResult decode_qt_raster(const NativeSource &source,
                                                     const QtRasterDecodeLimits &limits = {});
 
-// Decodes a bounded embedded PNG/BMP already extracted by another isolated handler.
+// Decodes a bounded embedded JPEG/PNG/BMP already extracted by another isolated handler.
 [[nodiscard]] QtRasterDecodeResult decode_qt_raster_bytes(std::span<const std::byte> encoded,
                                                           const QtRasterDecodeLimits &limits = {});
 

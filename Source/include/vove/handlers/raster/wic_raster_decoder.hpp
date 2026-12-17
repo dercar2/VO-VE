@@ -75,6 +75,8 @@ struct WicRasterMetadata {
     std::string color_summary;
     std::string source_profile_fingerprint;
     bool assumed_srgb{};
+    bool used_fallback_icc{};
+    bool approximate_cmyk{};
 };
 
 struct WicRasterImage {

@@ -139,25 +139,50 @@ QString localized_color_model(QString model) {
     return model;
 }
 
-QString color_summary(QString model, QString profile,
+color::ProfileReport preview_profiles(const QString &payload) {
+    // Older offline previews carry this warning without a structured report.
+    if (payload == QLatin1StringView(color::kUnprofiledCmykApproximation))
+        return {.source = color::SourceProfile::approximate};
+    return color::decode_profiles(payload.toStdString());
+}
+
+QString color_summary(QString model, const QString &payload,
                       const preview::helper_protocol::PreviewProvenance provenance) {
-    if (provenance == preview::helper_protocol::PreviewProvenance::embedded_preview) {
-        return QCoreApplication::translate("MainWindow", "Document profile unavailable");
+    using color::SourceProfile;
+    using color::OutputProfile;
+    const auto report = preview_profiles(payload);
+    const auto tr = [](const char *text) { return QCoreApplication::translate("MainWindow", text); };
+    if (model.isEmpty() && payload.isEmpty() &&
+        provenance != preview::helper_protocol::PreviewProvenance::embedded_preview)
+        return {};
+    QString profile;
+    switch (report.source) {
+    case SourceProfile::approximate:
+        return tr("CMYK without profile · approximate colors");
+    case SourceProfile::embedded:
+        profile = QString::fromStdString(report.name);
+        break;
+    case SourceProfile::fallback:
+    case SourceProfile::absent:
+        profile = tr("Profile not embedded");
+        break;
+    case SourceProfile::per_object:
+        profile = tr("No single document profile");
+        break;
+    case SourceProfile::unavailable:
+        if (provenance == preview::helper_protocol::PreviewProvenance::embedded_preview)
+            return tr("Document profile unavailable");
+        profile = tr("Document profile unavailable");
+        break;
     }
-    if (model == QStringLiteral("CMYK") &&
-        profile == QLatin1StringView(color::kUnprofiledCmykApproximation)) {
-        return QCoreApplication::translate("MainWindow",
-                                           "CMYK without profile · approximate colors");
-    }
-    const auto no_profile = QStringLiteral("No document profile");
-    if (profile == no_profile || profile.startsWith(no_profile + QStringLiteral(" ("))) {
-        profile.replace(0, no_profile.size(),
-                        QCoreApplication::translate("MainWindow", "No document profile"));
+    if (!report.objects.empty())
+        profile += QStringLiteral(" (") + QString::fromStdString(report.objects) + QLatin1Char(')');
+    if (report.output == OutputProfile::document || report.output == OutputProfile::page) {
+        profile += QStringLiteral(" · ");
+        profile += report.output == OutputProfile::page ? tr("Page output: ") : tr("Output: ");
+        profile += QString::fromStdString(report.destination);
     }
     model = localized_color_model(std::move(model));
-    if (profile.isEmpty()) {
-        return model;
-    }
     return model.isEmpty() ? profile : model + QStringLiteral(": ") + profile;
 }
 
@@ -1420,7 +1445,8 @@ void PreviewController::update_preview_support_label(const bool preview_ready) {
                                           : views_.model->index(row, 0)
                                                 .data(DirectoryListModel::SourceColorProfileRole)
                                                 .toString();
-    const auto approximate = profile == QLatin1StringView(color::kUnprofiledCmykApproximation);
+    const auto approximate = preview_profiles(profile).source ==
+                             color::SourceProfile::approximate;
     views_.support->setVisible(preview_ready && (checking || offline || embedded || approximate));
     views_.support->setText(
         preview_ready && checking   ? QCoreApplication::translate("MainWindow", "Checking…")

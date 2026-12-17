@@ -777,7 +777,12 @@ tagged_pixel_plan(const WICPixelFormatGUID &format) noexcept {
                                .channels = 3,
                                .infer_three_channel_profile = true};
     }
-    if (is_gray(format) || is_hdr_or_float(format)) {
+    if (is_gray(format)) {
+        return TaggedPixelPlan{.wic_format = GUID_WICPixelFormat8bppGray,
+                               .color_format = vove::color::PixelFormat::gray8,
+                               .channels = 1};
+    }
+    if (is_hdr_or_float(format)) {
         return std::nullopt;
     }
     return TaggedPixelPlan{.wic_format = GUID_WICPixelFormat32bppBGRA,
@@ -980,7 +985,7 @@ template <typename Input> [[nodiscard]] SourceStream *create_stream(const Input 
         const auto plan = tagged_pixel_plan(pixel_format);
         if (!plan.has_value()) {
             return failure(WicRasterDecodeErrorCode::unsupported_color, S_OK,
-                           "profiled alpha-CMYK, Gray, HDR, or unknown pixels are unsupported");
+                           "profiled alpha-CMYK, HDR, or unknown pixels are unsupported");
         }
         pixel_plan = *plan;
     } else if (is_cmyk(pixel_format)) {
@@ -1152,7 +1157,8 @@ template <typename Input> [[nodiscard]] SourceStream *create_stream(const Input 
                               .exif_orientation = orientation,
                               .color_summary = std::move(decoded_color_summary),
                               .source_profile_fingerprint = profile_sha256(identity_profile),
-                              .assumed_srgb = assumed_srgb};
+                              .assumed_srgb = assumed_srgb,
+                              .used_fallback_icc = assigned_default_cmyk};
     return decoded;
 } catch (const std::bad_alloc &) {
     return failure(WicRasterDecodeErrorCode::resource_limit_exceeded, E_OUTOFMEMORY);

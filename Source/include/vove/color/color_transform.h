@@ -80,6 +80,9 @@ struct TransformResult {
     }
 };
 
+// Empty if the actual ICC profile cannot be opened or belongs to a different model.
+[[nodiscard]] std::string embedded_profile_name(std::span<const std::byte> bytes, PixelFormat model);
+
 [[nodiscard]] TransformResult to_srgb_rgba8(const TransformRequest &request);
 [[nodiscard]] TransformResult to_monitor_rgba8(const MonitorTransformRequest &request);
 

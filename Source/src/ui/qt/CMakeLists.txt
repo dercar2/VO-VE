@@ -225,6 +225,9 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
             PROPERTIES FIXTURES_SETUP vove-gif-runtime-access TIMEOUT 15
             ENVIRONMENT_MODIFICATION
                 "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
+        # Only the build-root runtime is needed by independent renderer tests.
+        set_property(TEST vove-gif-runtime-access-tests APPEND PROPERTY
+            FIXTURES_SETUP vove-build-worker-runtime)
         set_tests_properties(vove-gif-animation-client-tests PROPERTIES
             FIXTURES_REQUIRED vove-gif-runtime-access)
     endif()

@@ -904,6 +904,8 @@ map_worker_status(const worker::ResultStatus status) noexcept {
         return ThumbnailPipelineStatus::internal_error;
     case worker::ResultStatus::document_password_incorrect:
         return ThumbnailPipelineStatus::document_password_incorrect;
+    case worker::ResultStatus::profile_only:
+        return ThumbnailPipelineStatus::internal_error; // Only valid alongside a completed PS render.
     case worker::ResultStatus::ghostscript_required:
         return ThumbnailPipelineStatus::ghostscript_required;
     case worker::ResultStatus::embedded_preview_unavailable:
@@ -1194,14 +1196,23 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
                        "source handler identity changed before decoding");
     }
     std::optional<RenderedThumbnail> postscript_primary_failure;
-    if (handler == HandlerKind::postscript && !options.ghostscript_executable.empty()) {
+    std::optional<RenderedThumbnail> postscript_pixels;
+    if (request.eps_profile_only && handler == HandlerKind::postscript && request.selected_view) {
+        // Already decoded and validated by the cache. Only inspect the DSC header.
+        postscript_pixels.emplace();
+        postscript_pixels->status = ThumbnailPipelineStatus::success;
+    } else if (handler == HandlerKind::postscript && !options.ghostscript_executable.empty()) {
         auto primary = render_postscript_with_ghostscript(state, request, *opened.source, revision);
-        if (primary.status == ThumbnailPipelineStatus::success ||
-            (primary.status != ThumbnailPipelineStatus::malformed_source &&
-             primary.status != ThumbnailPipelineStatus::ghostscript_required)) {
+        if (primary.status == ThumbnailPipelineStatus::success && request.selected_view) {
+            // Ask the isolated document worker only for DSC metadata, never a second render.
+            primary.source_profile_name = color::encode_profiles({});
+            postscript_pixels = std::move(primary);
+        } else if (primary.status == ThumbnailPipelineStatus::malformed_source ||
+                   primary.status == ThumbnailPipelineStatus::ghostscript_required) {
+            postscript_primary_failure = std::move(primary);
+        } else {
             return primary;
         }
-        postscript_primary_failure = std::move(primary);
     }
     const auto document = handler == HandlerKind::pdf || handler == HandlerKind::postscript;
     const auto selected_pdf = handler == HandlerKind::pdf && request.selected_view;
@@ -1245,6 +1256,7 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
                                 : document          ? PreviewWorker::document
                                                     : PreviewWorker::raster;
     if (worker_executable.empty() || expected_build_id.empty()) {
+        if (postscript_pixels) return std::move(*postscript_pixels);
         if (postscript_primary_failure) {
             return std::move(*postscript_primary_failure);
         }
@@ -1257,17 +1269,20 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
 #ifdef _WIN32
     UniqueFile output{std::tmpfile()};
     if (!output) {
+        if (postscript_pixels) return std::move(*postscript_pixels);
         return failure(ThumbnailPipelineStatus::internal_error,
                        "temporary thumbnail output is unavailable");
     }
     const auto native_output = output_object(output.get());
     if (native_output == worker::kInvalidNativeObject) {
+        if (postscript_pixels) return std::move(*postscript_pixels);
         return failure(ThumbnailPipelineStatus::internal_error,
                        "temporary thumbnail output handle is invalid");
     }
 #else
     auto temporary_output = make_posix_temporary_output();
     if (!temporary_output.reader || !temporary_output.writer) {
+        if (postscript_pixels) return std::move(*postscript_pixels);
         return failure(ThumbnailPipelineStatus::internal_error,
                        "temporary thumbnail output is unavailable");
     }
@@ -1300,7 +1315,10 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
                            .canonical_edge = request.canonical_edge},
                 .page_index = request.page_index,
                 .source_format_hint =
-                    handler == HandlerKind::raw       ? worker::SourceFormatHint::camera_raw
+                    postscript_pixels ? worker::SourceFormatHint::eps_profile
+                    : !request.selected_view && (document || handler == HandlerKind::cdr)
+                        ? worker::SourceFormatHint::catalog_preview
+                    : handler == HandlerKind::raw     ? worker::SourceFormatHint::camera_raw
                     : handler == HandlerKind::archive ? worker::SourceFormatHint::layered_archive
                     : hpgl                            ? worker::SourceFormatHint::hpgl
                     : handler == HandlerKind::dxf     ? worker::SourceFormatHint::dxf
@@ -1317,7 +1335,27 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
                                 ":" + std::to_string(limits.memory_limit_bytes) + ":" +
                                 std::to_string(limits.wall_timeout_ms));
     }
-    const auto supervised = worker::run_worker_once(supervisor_request);
+    auto supervised = worker::run_worker_once(supervisor_request);
+    if (postscript_pixels) {
+        const auto status = opened.source->identity_status();
+        if (status != platform::SourceIdentityStatus::unchanged)
+            return failure(status == platform::SourceIdentityStatus::changed
+                               ? ThumbnailPipelineStatus::source_changed : ThumbnailPipelineStatus::source_unavailable,
+                           "source changed or unavailable during PostScript profile read");
+        if (revision.fingerprint) {
+            const auto checked = bounded_fingerprint(*opened.source);
+            if (!checked || *checked != *revision.fingerprint)
+                return failure(checked ? ThumbnailPipelineStatus::source_changed
+                                       : ThumbnailPipelineStatus::source_unavailable,
+                               "source fingerprint changed or unavailable during PostScript profile read");
+        }
+        if (supervised.error == worker::SupervisorError::none &&
+            supervised.worker_result.status == worker::ResultStatus::profile_only) {
+            postscript_pixels->source_profile_name = supervised.worker_result.color_profile_utf8;
+            postscript_pixels->metadata.source_color_model = map_color_model(supervised.worker_result.color_model);
+        }
+        return std::move(*postscript_pixels);
+    }
     if (supervised.error != worker::SupervisorError::none) {
         const auto startup = classify_worker_startup_failure(supervised, preview_worker);
         const auto status = startup.present() ? ThumbnailPipelineStatus::worker_start_failed
@@ -1384,6 +1422,16 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
                        "worker thumbnail output is truncated");
     }
 
+    // A JPEG/PNG inside a publishing document or RAW can guide its own conversion.
+    // Do not store that model, label or digest as evidence about the enclosing file.
+    auto &result = supervised.worker_result;
+    if (result.provenance == worker::PreviewProvenance::embedded_preview &&
+        handler != HandlerKind::cdr && handler != HandlerKind::postscript) {
+        result.color_model = worker::ColorModel::unknown;
+        result.color_profile_utf8 = color::encode_profiles({});
+        result.source_profile_fingerprint.clear();
+    }
+
     return {
         .status = ThumbnailPipelineStatus::success,
         .metadata = {.encoding = cache::ArtifactEncoding::qoi_rgba8,
@@ -1398,8 +1446,8 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
                                        ? cache::PreviewProvenance::embedded_preview
                                        : cache::PreviewProvenance::primary_render},
         .qoi_payload = std::move(payload),
-        .source_profile_name = supervised.worker_result.color_profile_utf8,
-        .source_profile_fingerprint = supervised.worker_result.source_profile_fingerprint,
+        .source_profile_name = std::move(result.color_profile_utf8),
+        .source_profile_fingerprint = std::move(result.source_profile_fingerprint),
         .diagnostic = {}};
 }
 

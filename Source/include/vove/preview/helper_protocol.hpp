@@ -1,5 +1,7 @@
 #pragma once
 
+#include "vove/color/profile_report.hpp"
+
 #include "vove/cache/cache_types.hpp"
 #include "vove/preview/thumbnail_types.hpp"
 
@@ -15,7 +17,7 @@ using RequestId = std::uint64_t;
 
 inline constexpr std::uint32_t kMagic = 0x48564F56U; // "VOVH" in little-endian order.
 inline constexpr std::uint16_t kProtocolMajor = 1;
-inline constexpr std::uint16_t kProtocolMinor = 20;
+inline constexpr std::uint16_t kProtocolMinor = 21;
 inline constexpr std::size_t kFrameHeaderBytes = 24;
 inline constexpr std::size_t kMaximumFrameBytes = std::size_t{17} * 1024U * 1024U;
 inline constexpr std::size_t kMaximumFramePayloadBytes = kMaximumFrameBytes - kFrameHeaderBytes;
@@ -23,7 +25,7 @@ inline constexpr std::size_t kMaximumPathBytes = std::size_t{32} * 1024U;
 inline constexpr std::size_t kMaximumBuildIdBytes = 96;
 inline constexpr std::size_t kMaximumAuthTokenBytes = 256;
 inline constexpr std::size_t kMaximumColorModelBytes = 32;
-inline constexpr std::size_t kMaximumColorProfileBytes = 160;
+inline constexpr std::size_t kMaximumColorProfileBytes = color::kProfileReportBytes;
 inline constexpr std::size_t kMaximumSourceRevisionBytes = 160;
 inline constexpr std::size_t kMaximumPasswordBytes = 512;
 inline constexpr std::size_t kProfileFingerprintBytes = 64;

@@ -1,4 +1,5 @@
 #include "mupdf_adapter.h"
+#include "illustrator_profile.h"
 
 #include <mupdf/fitz.h>
 #include <mupdf/pdf.h>
@@ -63,6 +64,7 @@ struct vove_audit_name {
 
 struct vove_color_audit_device {
     fz_device super;
+    fz_default_colorspaces *defaults;
     unsigned int color_spaces;
     fz_colorspace *document_profile;
     unsigned char document_digest[16];
@@ -129,29 +131,24 @@ static void audit_name(struct vove_color_audit_device *audit, const char *name,
     }
 }
 
-static void format_profile_label(char *out, size_t capacity, const char *document_name,
-                                 const struct vove_color_audit_device *audit) {
+static void format_object_profiles(char *out, size_t capacity,
+                                   const struct vove_color_audit_device *audit) {
     int omitted = audit->omitted_names;
     int added = 0;
-    const int has_children = audit->name_count != 0;
-    const size_t suffix_space = sizeof(" (...)") - 1U;
-    copy_profile_label(out, has_children ? capacity - suffix_space : capacity, document_name);
-    size_t length = strlen(out);
+    size_t length = 0;
     for (size_t index = 0; index < audit->name_count; ++index) {
         const char *name = audit->names[index].label;
         const size_t name_length = strlen(name);
-        const size_t tail = index + 1U < audit->name_count || omitted ? sizeof(", ...)") : sizeof(")");
+        const size_t tail = index + 1U < audit->name_count || omitted ? sizeof(", ...") : 1U;
         if (length + 2U + name_length + tail > capacity) {
             omitted = 1;
             continue;
         }
-        length += (size_t)snprintf(out + length, capacity - length, "%s%s", added ? ", " : " (", name);
+        length += (size_t)snprintf(out + length, capacity - length, "%s%s", added ? ", " : "", name);
         added = 1;
     }
     if (omitted)
-        copy_text(out + length, capacity - length, added ? ", ...)" : " (...)");
-    else if (added)
-        copy_text(out + length, capacity - length, ")");
+        copy_text(out + length, capacity - length, added ? ", ..." : "...");
 }
 
 static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *space) {
@@ -159,6 +156,18 @@ static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *
     space = fz_base_colorspace(ctx, space);
     if (space == NULL)
         return;
+    if (audit->defaults && fz_colorspace_is_device(ctx, space)) {
+        fz_colorspace *input = NULL;
+        if (space == fz_device_cmyk(ctx))
+            input = fz_default_cmyk(ctx, audit->defaults);
+        else if (space == fz_device_rgb(ctx))
+            input = fz_default_rgb(ctx, audit->defaults);
+        else if (space == fz_device_gray(ctx))
+            input = fz_default_gray(ctx, audit->defaults);
+        // MuPDF may inject the very same OutputIntent when no Default* is set.
+        if (input && input != fz_default_output_intent(ctx, audit->defaults))
+            space = input;
+    }
     switch (fz_colorspace_type(ctx, space)) {
     case FZ_COLORSPACE_GRAY:
         audit->color_spaces |= VOVE_COLOR_GRAY;
@@ -266,29 +275,19 @@ static void audit_fill_image_mask(fz_context *ctx, fz_device *device, fz_image *
     audit_colorspace(ctx, device, space);
 }
 
-static void audit_begin_mask(fz_context *ctx, fz_device *device, fz_rect area, int luminosity,
-                             fz_colorspace *space, const float *background,
-                             fz_color_params params) {
-    (void)area;
-    (void)luminosity;
-    (void)background;
-    (void)params;
-    audit_colorspace(ctx, device, space);
+// Follow page and Form XObject defaults, but never count the blending space
+// of a transparency group or the mask itself as a painted source.
+static void audit_defaults(fz_context *ctx, fz_device *device, fz_default_colorspaces *defaults) {
+    struct vove_color_audit_device *audit = (struct vove_color_audit_device *)device;
+    fz_default_colorspaces *old = audit->defaults;
+    audit->defaults = fz_keep_default_colorspaces(ctx, defaults);
+    fz_drop_default_colorspaces(ctx, old);
 }
 
-/* The parameter order is fixed by the MuPDF device callback ABI. */
-// NOLINTBEGIN(bugprone-easily-swappable-parameters)
-static void audit_begin_group(fz_context *ctx, fz_device *device, fz_rect area,
-                              fz_colorspace *space, int isolated, int knockout, int blend_mode,
-                              float alpha) {
-    (void)area;
-    (void)isolated;
-    (void)knockout;
-    (void)blend_mode;
-    (void)alpha;
-    audit_colorspace(ctx, device, space);
+static void audit_drop(fz_context *ctx, fz_device *device) {
+    struct vove_color_audit_device *audit = (struct vove_color_audit_device *)device;
+    fz_drop_default_colorspaces(ctx, audit->defaults);
 }
-// NOLINTEND(bugprone-easily-swappable-parameters)
 
 static struct vove_color_audit_device *new_color_audit_device(fz_context *ctx) {
     struct vove_color_audit_device *audit = (struct vove_color_audit_device *)fz_new_device_of_size(
@@ -300,8 +299,8 @@ static struct vove_color_audit_device *new_color_audit_device(fz_context *ctx) {
     audit->super.fill_shade = audit_fill_shade;
     audit->super.fill_image = audit_fill_image;
     audit->super.fill_image_mask = audit_fill_image_mask;
-    audit->super.begin_mask = audit_begin_mask;
-    audit->super.begin_group = audit_begin_group;
+    audit->super.set_default_colorspaces = audit_defaults;
+    audit->super.drop_device = audit_drop;
     return audit;
 }
 
@@ -435,6 +434,113 @@ static void render_error(fz_context *ctx, struct vove_mupdf_result *result) {
     fz_ignore_error(ctx);
 }
 
+fz_colorspace *vove_pdf_icc(fz_context *ctx, pdf_obj *profile) {
+    const int limit = 4 * 1024 * 1024;
+    if (!pdf_is_stream(ctx, profile) || pdf_dict_get_int64(ctx, profile, PDF_NAME(Length)) > limit)
+        return NULL;
+    fz_stream *stream = pdf_open_stream(ctx, profile);
+    fz_buffer *buffer = NULL;
+    fz_colorspace *space = NULL;
+    fz_var(buffer);
+    fz_var(space);
+    fz_try(ctx) {
+        unsigned char h[132];
+        if (fz_read(ctx, stream, h, sizeof(h)) == sizeof(h) && !memcmp(h + 36, "acsp", 4)) {
+            const size_t size = (size_t)h[0] << 24 | (size_t)h[1] << 16 | (size_t)h[2] << 8 | h[3];
+            if (size >= sizeof(h) && size <= (size_t)limit) {
+                buffer = fz_new_buffer(ctx, size);
+                memcpy(buffer->data, h, sizeof(h));
+                buffer->len = sizeof(h) + fz_read(ctx, stream, buffer->data + sizeof(h), size - sizeof(h));
+                if (buffer->len == size && fz_read_byte(ctx, stream) == EOF)
+                    space = fz_new_icc_colorspace(ctx, FZ_COLORSPACE_NONE, 0, NULL, buffer);
+            }
+        }
+    }
+    fz_always(ctx) {
+        fz_drop_stream(ctx, stream);
+        fz_drop_buffer(ctx, buffer);
+    }
+    fz_catch(ctx) {
+        fz_rethrow(ctx);
+    }
+    return space;
+}
+
+static void audit_output(fz_context *ctx, pdf_document *pdf, pdf_obj *page,
+                         struct vove_mupdf_result *result) {
+    pdf_obj *intents = pdf_dict_get(ctx, page, PDF_NAME(OutputIntents));
+    result->output_role = VOVE_OUTPUT_UNKNOWN;
+    if (intents && !pdf_is_array(ctx, intents))
+        return;
+    const int page_intent = pdf_array_len(ctx, intents) > 0;
+    if (!page_intent)
+        intents = pdf_dict_getp(ctx, pdf_trailer(ctx, pdf), "Root/OutputIntents");
+    const int count = pdf_array_len(ctx, intents);
+    if (count > 16 || (intents && !pdf_is_array(ctx, intents)))
+        return;
+    if (count == 0) {
+        result->output_role = VOVE_OUTPUT_NONE;
+        return;
+    }
+    pdf_obj *profile = NULL;
+    for (int i = 0; i < count; ++i) {
+        pdf_obj *intent = pdf_array_get(ctx, intents, i);
+        if (!pdf_is_dict(ctx, intent))
+            return;
+        pdf_obj *candidate = pdf_dict_get(ctx, intent, PDF_NAME(DestOutputProfile));
+        if (!candidate) {
+            if (count != 1)
+                return;
+            const char *id = pdf_to_text_string(ctx, pdf_dict_gets(ctx, intent, "OutputConditionIdentifier"));
+            if (id && *id && strcmp(id, "Custom") != 0) {
+                copy_profile_label(result->output_profile, sizeof(result->output_profile), id);
+                result->output_role = VOVE_OUTPUT_NAMED;
+            }
+            return;
+        }
+        if (profile && pdf_objcmp(ctx, profile, candidate) != 0)
+            return;
+        profile = candidate;
+    }
+    // Output evidence is never a substitute for an input profile or the page's color model.
+    fz_colorspace *target = vove_pdf_icc(ctx, profile);
+    if (target && fz_colorspace_is_icc(ctx, target) && !fz_colorspace_is_device(ctx, target)) {
+        const char *name = fz_colorspace_name(ctx, target);
+        copy_profile_label(result->output_profile, sizeof(result->output_profile),
+                           name && *name ? name : "ICC");
+        result->output_role = page_intent ? VOVE_OUTPUT_PAGE : VOVE_OUTPUT_DOCUMENT;
+    }
+    fz_drop_colorspace(ctx, target);
+}
+
+static void audit_document(fz_context *ctx, pdf_document *pdf, const struct vove_mupdf_request *request,
+                           struct vove_color_audit_device *audit, struct vove_mupdf_result *result) {
+    pdf_obj *page = pdf_lookup_page_obj(ctx, pdf, (int)request->page_index);
+    pdf_obj *first = request->page_index ? pdf_lookup_page_obj(ctx, pdf, 0) : page;
+    pdf_obj *dict = pdf_dict_getp(ctx, first, "PieceInfo/Illustrator/Private");
+    // AIPDFPrivateData is an editable copy, not the input color of the printable PDF.
+    const int native_ai = dict && !pdf_dict_gets(ctx, dict, "AIPDFPrivateData1");
+    if (native_ai && request->catalog_preview) {
+        result->source_role = VOVE_SOURCE_DEFERRED;
+        return;
+    }
+    fz_try(ctx) {
+        audit_output(ctx, pdf, page, result);
+    }
+    fz_catch(ctx) {
+        fz_report_error(ctx);
+        result->output_role = VOVE_OUTPUT_UNKNOWN;
+    }
+    if (!native_ai) {
+        result->source_role = VOVE_SOURCE_OBJECTS;
+        return;
+    }
+    int untagged = 0;
+    audit->document_profile = vove_illustrator_profile(ctx, first, dict, &untagged);
+    if (untagged)
+        result->source_role = VOVE_SOURCE_ABSENT;
+}
+
 void vove_mupdf_render_pdf(FILE *source, const struct vove_mupdf_request *request,
                            const char *password_utf8, struct vove_mupdf_result *result) {
     fz_document *document = NULL;
@@ -464,7 +570,6 @@ void vove_mupdf_render_pdf(FILE *source, const struct vove_mupdf_request *reques
         fz_rect bounds;
         float scale;
         fz_matrix transform;
-        fz_colorspace *output_intent;
         int width;
         int height;
         int components;
@@ -499,13 +604,22 @@ void vove_mupdf_render_pdf(FILE *source, const struct vove_mupdf_request *reques
                     request->page_index >= (uint32_t)page_count)
                     fz_throw(ctx, FZ_ERROR_LIMIT, "document page count is outside limits");
                 page = fz_load_page(ctx, document, (int)request->page_index);
-                output_intent = fz_document_output_intent(ctx, document);
                 audit = new_color_audit_device(ctx);
-                if (fz_colorspace_is_icc(ctx, output_intent) &&
-                    !fz_colorspace_is_device(ctx, output_intent)) {
-                    audit->document_profile = output_intent;
-                    fz_colorspace_digest(ctx, output_intent, audit->document_digest);
+                fz_try(ctx) {
+                    audit_document(ctx, (pdf_document *)document, request, audit, result);
                 }
+                fz_catch(ctx) {
+                    fz_report_error(ctx);
+                    result->source_role = VOVE_SOURCE_UNKNOWN;
+                }
+                if (audit->document_profile &&
+                    (!fz_colorspace_is_icc(ctx, audit->document_profile) ||
+                     fz_colorspace_is_device(ctx, audit->document_profile))) {
+                    fz_drop_colorspace(ctx, audit->document_profile);
+                    audit->document_profile = NULL;
+                }
+                if (audit->document_profile)
+                    fz_colorspace_digest(ctx, audit->document_profile, audit->document_digest);
                 fz_run_page(ctx, page, &audit->super, fz_identity, NULL);
                 fz_close_device(ctx, &audit->super);
                 bounds = fz_bound_page(ctx, page);
@@ -552,12 +666,13 @@ void vove_mupdf_render_pdf(FILE *source, const struct vove_mupdf_request *reques
                 result->color_model = audit->document_profile != NULL
                                           ? color_model(ctx, audit->document_profile)
                                           : audited_color_model(audit->color_spaces);
-                const char *document_name = audit->document_profile != NULL
-                                                ? fz_colorspace_name(ctx, audit->document_profile)
-                                                : "No document profile";
-                format_profile_label(result->color_profile, sizeof(result->color_profile),
-                                     document_name != NULL && document_name[0] != '\0'
-                                         ? document_name : "ICC profile", audit);
+                if (audit->document_profile) {
+                    const char *name = fz_colorspace_name(ctx, audit->document_profile);
+                    copy_profile_label(result->color_profile, sizeof(result->color_profile),
+                                       name && *name ? name : "ICC");
+                    result->source_role = VOVE_SOURCE_ICC;
+                }
+                format_object_profiles(result->object_profiles, sizeof(result->object_profiles), audit);
                 result->status = VOVE_MUPDF_SUCCESS;
                 result->width = (uint32_t)width;
                 result->height = (uint32_t)height;
@@ -573,6 +688,7 @@ void vove_mupdf_render_pdf(FILE *source, const struct vove_mupdf_request *reques
     fz_always(ctx) {
         fz_drop_pixmap(ctx, pixmap);
         fz_drop_page(ctx, page);
+        fz_drop_colorspace(ctx, audit ? audit->document_profile : NULL);
         fz_drop_device(ctx, audit != NULL ? &audit->super : NULL);
         fz_drop_document(ctx, document);
         fz_drop_stream(ctx, stream);

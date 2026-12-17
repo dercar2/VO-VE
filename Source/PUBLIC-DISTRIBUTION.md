@@ -1,24 +1,26 @@
-# VO-VE 1.1.2 Distribution
+# VO-VE 1.1.3 Distribution
 
-Application source commit: 3bbdeaaed3a799fe3e9bd45ca37c5be59cb27601.
-Build label: PREVIEW-SMB-20261216.
+Application source commit: 078ef9c81a343769c48d5f161e13e0c2c8e7cbaa.
+Build label: ICC-20261217.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.
 The Source/ migration passed clean Windows/Linux builds in v0.2.20. Subsequent releases verify
 the tagged source contents against the frozen build source; clean builds are repeated when
 the export policy, build recipes or dependencies change. No custom sources.zip is uploaded.
-Unchanged dependency supplements are reused from a pinned public
-release; they are not duplicate uploads or entries in this release's SHA256SUMS.txt:
+Dependency sources and notices (only new uploads appear in this release's SHA256SUMS.txt):
 
 - [VO-VE-0.2.13-dependency-sources.zip](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip)
   SHA-256: 15bb49efffa446a98c413b7554b50e445ba505a0472acf112e6ff96e62ca2a46
 - [VO-VE-0.2.13-notices.zip](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
   SHA-256: da6972dcbd55266931e72fc4992fc395e4f531e033d9e3a1bf4254303db9d946
+- [zstd-1.5.7.tar.gz](https://github.com/dercar2/VO-VE/releases/download/v1.1.3/zstd-1.5.7.tar.gz)
+  SHA-256: eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
 
-The supplements retain their original baseline version and provenance. Dependency versions,
-integration patches and build inputs are unchanged; their baseline references do not identify
-the new application source. Use the sources for this release tag, not the supplement baseline.
+The baseline ZIPs cover the unchanged components. The additional Zstd 1.5.7 archive contains
+the upstream sources, decoder generator and license. The exact decoder and its BSD license are
+in Source/third_party/zstd; see THIRD_PARTY_NOTES.md for the recipe. Use the application sources
+for this release tag, not the supplement baseline.
 
 Windows now also ships Qt 6.10.3 tls/qschannelbackend.dll, SHA-256 21F87B16F178FF625309D7CE6AE263B7DF320FBFC210F50D60667C8A4C9301AE.
 It uses Windows Schannel and the system certificate store; OpenSSL DLLs are not added.
@@ -36,5 +38,5 @@ and corresponding-source delivery when redistributing. This is not a legal certi
 Start with BUILDING.md. This lean source snapshot excludes developer tests, benchmarks,
 experimental interfaces, reports and tool caches, not production build definitions or licenses.
 Compiler/toolchain and artwork authoring inputs are provisioned separately as described there.
-Automatic tag archives also contain the public README/site outside Source/.
+Automatic tag archives also contain the public README files outside Source/.
 Their compressed-byte hashes are verification evidence, not permanent uploaded-asset checksums.

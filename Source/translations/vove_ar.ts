@@ -763,8 +763,20 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>مختلط</translation>
     </message>
     <message>
-        <source>No document profile</source>
-        <translation>ملف تعريف ألوان المستند غير محدد</translation>
+        <source>No single document profile</source>
+        <translation>لا يوجد ملف تعريف موحد للمستند</translation>
+    </message>
+    <message>
+        <source>Page output: </source>
+        <translation>إخراج الصفحة: </translation>
+    </message>
+    <message>
+        <source>Output: </source>
+        <translation>الإخراج: </translation>
+    </message>
+    <message>
+        <source>Profile not embedded</source>
+        <translation>ملف التعريف غير مضمّن</translation>
     </message>
     <message>
         <source>Document profile unavailable</source>

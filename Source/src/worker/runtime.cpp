@@ -247,6 +247,7 @@ enum class ExactReadStatus : std::uint8_t { success, clean_end_of_stream, trunca
     case ResultStatus::source_changed:
     case ResultStatus::document_password_incorrect:
     case ResultStatus::memory_limit:
+    case ResultStatus::profile_only:
         return true;
     case ResultStatus::reserved_source_authentication_failure:
         return false;
@@ -341,6 +342,12 @@ enum class ExactReadStatus : std::uint8_t { success, clean_end_of_stream, trunca
         return false;
     }
 
+    if (result.status == ResultStatus::profile_only) {
+        return job.source_format_hint == SourceFormatHint::eps_profile &&
+               !result.width && !result.height && !result.page_count && !result.bytes_written &&
+               !result.color_profile_utf8.empty() && result.source_profile_fingerprint.empty() &&
+               result.provenance == PreviewProvenance::primary_render;
+    }
     if (result.status == ResultStatus::success) {
         return result.width != 0 && result.height != 0 && result.bytes_written != 0 &&
                result.page_count != 0;

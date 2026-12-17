@@ -163,12 +163,9 @@ WorkerResult execute_xcf_job_native(const NativeJobIo io, const WorkerJob &job) 
         return failure(job, ResultStatus::internal_error, "XCF thumbnail output write failed");
     }
     auto profile = std::move(decoded.image.source_color_profile);
-    if (profile.empty()) {
-        profile = "sRGB (assumed)";
-    }
-    if (profile.size() > kMaximumProfileNameBytes) {
-        profile.resize(kMaximumProfileNameBytes);
-    }
+    profile = color::encode_profiles({.source = profile.empty() ? color::SourceProfile::unavailable
+                                                               : color::SourceProfile::embedded,
+                                      .name = std::move(profile)});
     return {.job_id = job.job_id,
             .status = ResultStatus::success,
             .width = decoded.image.width,

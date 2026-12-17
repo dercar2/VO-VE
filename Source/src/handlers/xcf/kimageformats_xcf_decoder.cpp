@@ -199,9 +199,17 @@ XcfDecodeResult decode_xcf(const raster::NativeSource &source, const XcfDecodeLi
     }
 
     const auto source_space = decoded.colorSpace();
-    const auto profile = source_space.isValid() ? source_space.iccProfile() : QByteArray{};
-    auto profile_name = source_space.isValid() ? source_space.description().simplified().toUtf8()
-                                               : QByteArray{};
+    // KImageFormats assigns one of these two spaces even without an ICC parasite.
+    // Only a distinct profile payload provides evidence beyond the decoder default.
+    auto profile = source_space.isValid() ? source_space.iccProfile() : QByteArray{};
+    if (!profile.isEmpty() &&
+        ((source_space == QColorSpace::SRgb &&
+          profile == QColorSpace(QColorSpace::SRgb).iccProfile()) ||
+         (source_space == QColorSpace::SRgbLinear &&
+          profile == QColorSpace(QColorSpace::SRgbLinear).iccProfile())))
+        profile.clear();
+    const auto profile_name = profile.isEmpty() ? QByteArray{}
+                                                : source_space.description().simplified().toUtf8();
     if (source_space.isValid() && source_space != QColorSpace::SRgb) {
         decoded.convertToColorSpace(QColorSpace::SRgb);
     } else if (!source_space.isValid()) {

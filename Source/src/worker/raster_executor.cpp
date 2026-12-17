@@ -293,6 +293,27 @@ struct FallbackProfile {
     return std::string(profile);
 }
 
+[[nodiscard]] std::string raster_icc(bool embedded, const std::string &name, bool fallback = false) {
+    if (embedded || fallback)
+        return color::encode_profiles({.source = embedded ? color::SourceProfile::embedded
+                                                         : color::SourceProfile::fallback,
+                                       .name = name});
+    return color::encode_profiles({.source = color::SourceProfile::absent});
+}
+
+[[nodiscard]] std::string raster_profile(const auto &metadata, const std::string_view summary) {
+    if (metadata.approximate_cmyk)
+        return color::encode_profiles({.source = color::SourceProfile::approximate});
+    if constexpr (requires { metadata.profile_unavailable; }) {
+        if (metadata.profile_unavailable)
+            return color::encode_profiles({});
+        return raster_icc(metadata.used_embedded_icc, source_profile_name(summary),
+                          metadata.used_fallback_icc);
+    }
+    return raster_icc(!metadata.assumed_srgb && !metadata.used_fallback_icc,
+                      source_profile_name(summary), metadata.used_fallback_icc);
+}
+
 [[nodiscard]] ResultStatus
 decode_error_status(const handlers::raster::HeicDecodeErrorCode code) noexcept {
     using Error = handlers::raster::HeicDecodeErrorCode;
@@ -897,7 +918,9 @@ WorkerResult execute_raster_job_native(const NativeJobIo io, const WorkerJob &jo
              .stride = static_cast<std::size_t>(decoded.image.width) * 4U,
              .page_count = 1,
              .color_model = source_color_model(decoded.image.metadata.source_color_model),
-             .color_profile = decoded.image.metadata.source_color_profile,
+             .color_profile = raster_icc(decoded.image.metadata.used_embedded_icc,
+                                         decoded.image.metadata.source_color_profile,
+                                         decoded.image.metadata.used_fallback_icc),
              .source_profile_fingerprint = decoded.image.metadata.source_profile_fingerprint});
     }
     if (probe.format == handlers::raster::RasterFormat::Jpegxl) {
@@ -920,7 +943,8 @@ WorkerResult execute_raster_job_native(const NativeJobIo io, const WorkerJob &jo
              .stride = static_cast<std::size_t>(decoded.image.width) * 4U,
              .page_count = decoded.image.metadata.page_count,
              .color_model = source_color_model(decoded.image.metadata.source_color_model),
-             .color_profile = decoded.image.metadata.source_color_profile,
+             .color_profile = raster_icc(decoded.image.metadata.used_embedded_icc,
+                                         decoded.image.metadata.source_color_profile),
              .source_profile_fingerprint = decoded.image.metadata.source_profile_fingerprint});
     }
     if (probe.format == handlers::raster::RasterFormat::Heif ||
@@ -953,7 +977,8 @@ WorkerResult execute_raster_job_native(const NativeJobIo io, const WorkerJob &jo
              .stride = static_cast<std::size_t>(decoded.image.width) * 4U,
              .page_count = decoded.image.metadata.page_count,
              .color_model = color_model,
-             .color_profile = decoded.image.metadata.source_color_profile,
+             .color_profile = raster_icc(decoded.image.metadata.used_embedded_icc,
+                                         decoded.image.metadata.source_color_profile),
              .source_profile_fingerprint = decoded.image.metadata.source_profile_fingerprint});
     }
     if (probe.format == handlers::raster::RasterFormat::Webp) {
@@ -986,7 +1011,8 @@ WorkerResult execute_raster_job_native(const NativeJobIo io, const WorkerJob &jo
              .stride = static_cast<std::size_t>(decoded.image.width) * 4U,
              .page_count = decoded.image.metadata.page_count,
              .color_model = color_model,
-             .color_profile = source_profile_name(decoded.image.metadata.source_color_profile),
+             .color_profile = raster_icc(decoded.image.metadata.used_embedded_icc,
+                                         decoded.image.metadata.source_color_profile),
              .source_profile_fingerprint = decoded.image.metadata.source_profile_fingerprint});
     }
 
@@ -1032,7 +1058,7 @@ WorkerResult execute_raster_job_native(const NativeJobIo io, const WorkerJob &jo
              .stride = static_cast<std::size_t>(image.bytesPerLine()),
              .page_count = decoded.image.metadata.page_count.value_or(1U),
              .color_model = source_color_model(profile),
-             .color_profile = source_profile_name(profile),
+             .color_profile = raster_profile(decoded.image.metadata, profile),
              .source_profile_fingerprint = decoded.image.metadata.source_profile_fingerprint});
     }
 
@@ -1096,7 +1122,7 @@ WorkerResult execute_raster_job_native(const NativeJobIo io, const WorkerJob &jo
          .stride = static_cast<std::size_t>(width) * 4U,
          .page_count = decoded.image.metadata.page_count.value_or(1U),
          .color_model = source_color_model(profile),
-         .color_profile = source_profile_name(profile),
+         .color_profile = raster_profile(decoded.image.metadata, profile),
          .source_profile_fingerprint = decoded.image.metadata.source_profile_fingerprint});
 #else
     const auto &image = decoded.image.rgba8;
@@ -1112,7 +1138,7 @@ WorkerResult execute_raster_job_native(const NativeJobIo io, const WorkerJob &jo
          .stride = static_cast<std::size_t>(image.bytesPerLine()),
          .page_count = decoded.image.metadata.page_count.value_or(1U),
          .color_model = source_color_model(profile),
-         .color_profile = source_profile_name(profile),
+         .color_profile = raster_profile(decoded.image.metadata, profile),
          .source_profile_fingerprint = decoded.image.metadata.source_profile_fingerprint});
 #endif
 }

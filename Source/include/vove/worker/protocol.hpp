@@ -1,5 +1,7 @@
 #pragma once
 
+#include "vove/color/profile_report.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -15,12 +17,12 @@ using CapabilitySet = std::uint64_t;
 
 inline constexpr std::uint32_t kProtocolMagic = 0x45564F56U;
 inline constexpr std::uint16_t kProtocolMajor = 1;
-inline constexpr std::uint16_t kProtocolMinor = 19;
+inline constexpr std::uint16_t kProtocolMinor = 20;
 inline constexpr std::size_t kProtocolHeaderBytes = 24;
 inline constexpr std::size_t kMaximumPayloadBytes = std::size_t{2} * 1024U * 1024U;
 inline constexpr std::size_t kMaximumFrameBytes = kProtocolHeaderBytes + kMaximumPayloadBytes;
 inline constexpr std::size_t kMaximumBuildIdBytes = 64;
-inline constexpr std::size_t kMaximumProfileNameBytes = 96;
+inline constexpr std::size_t kMaximumProfileNameBytes = color::kProfileReportBytes;
 inline constexpr std::size_t kProfileFingerprintBytes = 64;
 inline constexpr std::size_t kMaximumDiagnosticBytes = 512;
 inline constexpr std::size_t kMaximumPasswordBytes = 512;
@@ -75,6 +77,7 @@ enum class ResultStatus : std::uint8_t {
     source_changed = 14,
     document_password_incorrect = 15,
     memory_limit = 16,
+    profile_only = 17,
 };
 
 enum class ColorModel : std::uint8_t {
@@ -104,6 +107,9 @@ enum class SourceFormatHint : std::uint8_t {
     // XCF is decoded by the embedded KImageFormats reader; no external editor is launched.
     xcf = 6,
     gif_animation = 7,
+    // PDF/CDR grid requests can defer private document ICC streams until selection.
+    catalog_preview = 8,
+    eps_profile = 9,
 };
 
 enum class DecodeErrorCode : std::uint8_t {

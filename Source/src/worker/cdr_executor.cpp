@@ -479,7 +479,8 @@ WorkerResult execute_cdr_job_native(const NativeJobIo io, const WorkerJob &job) 
             break;
         }
         case handlers::PublishingContainer::unknown:
-            extracted = handlers::cdr::extract_cdr_embedded_previews(source);
+            extracted = handlers::cdr::extract_cdr_embedded_previews(
+                source, {.read_document_color = job.source_format_hint != SourceFormatHint::catalog_preview});
             break;
         }
     }
@@ -532,6 +533,16 @@ WorkerResult execute_cdr_job_native(const NativeJobIo io, const WorkerJob &job) 
         return failure(job, ResultStatus::internal_error, "document thumbnail output write failed");
     }
 
+    if (extracted.container != handlers::cdr::CdrContainer::unknown) {
+        // The PNG's ICC describes the stored preview, never the source design.
+        best->profile_name.clear();
+        best->profile_fingerprint.clear();
+        const auto &document = extracted.document_color;
+        best->color_model = document.model.empty() ? ColorModel::unknown
+                                                   : source_color_model(document.model);
+        if (job.source_format_hint != SourceFormatHint::catalog_preview)
+            best->profile_name = color::encode_profiles(document.profiles);
+    }
     return {.job_id = job.job_id,
             .status = ResultStatus::success,
             .width = best->width,

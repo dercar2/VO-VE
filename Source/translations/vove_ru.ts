@@ -763,12 +763,24 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>Смешанная</translation>
     </message>
     <message>
-        <source>No document profile</source>
-        <translation>Профиль документа не задан</translation>
+        <source>No single document profile</source>
+        <translation>Нет единого профиля</translation>
+    </message>
+    <message>
+        <source>Page output: </source>
+        <translation>Вывод страницы: </translation>
+    </message>
+    <message>
+        <source>Output: </source>
+        <translation>Вывод: </translation>
+    </message>
+    <message>
+        <source>Profile not embedded</source>
+        <translation>Профиль не встроен</translation>
     </message>
     <message>
         <source>Document profile unavailable</source>
-        <translation>Профиль документа не определён</translation>
+        <translation>Профиль не определён</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="713"/>

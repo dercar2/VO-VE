@@ -336,11 +336,11 @@ struct ReadFailure {
             return failure(source_error(read_failure.code),
                            "PSD additional-layer record is unavailable");
         }
-        const auto valid_signature =
-            std::equal(kResourceSignature.cbegin(), kResourceSignature.cend(), record.cbegin()) ||
+        const auto large_signature =
             std::equal(kLargeResourceSignature.cbegin(), kLargeResourceSignature.cend(),
                        record.cbegin());
-        if (!valid_signature) {
+        if (!large_signature &&
+            !std::equal(kResourceSignature.cbegin(), kResourceSignature.cend(), record.cbegin())) {
             return failure(PsdDecodeErrorCode::malformed_input,
                            "PSD additional-layer signature is invalid");
         }
@@ -353,7 +353,8 @@ struct ReadFailure {
                        key.begin())) {
             merged_transparency = true;
         }
-        const auto wide_length = large && large_tag_length(key);
+        // Photoshop also writes newer 8B64 blocks (e.g. cinf) outside the legacy key list.
+        const auto wide_length = large && (large_signature || large_tag_length(key));
         const auto record_size = wide_length ? 16U : 12U;
         if (end - cursor < record_size) {
             return failure(PsdDecodeErrorCode::truncated_input,

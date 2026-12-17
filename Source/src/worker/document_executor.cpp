@@ -1,5 +1,6 @@
 #include "document_executor.hpp"
 
+#include "eps_profile.hpp"
 #include "mupdf_adapter.h"
 #include "vove/cache/qoi_codec.hpp"
 #include "vove/preview/rgba_scaler.hpp"
@@ -466,6 +467,30 @@ struct EmbeddedPreviewRequest {
 } // namespace
 
 WorkerResult execute_document_job_native(const NativeJobIo io, const WorkerJob &job) {
+    const auto eps_profile = [&](ColorModel &model) -> std::string {
+        model = ColorModel::unknown;
+        if (job.source_format_hint == SourceFormatHint::catalog_preview)
+            return {};
+        using Model = handlers::document::EpsProfile::Model;
+        auto opened = handlers::raster::make_native_source(io.source, job.limits.maximum_input_bytes);
+        if (!opened.ok() || !opened.source)
+            return color::encode_profiles({});
+        auto profile = handlers::document::eps_profile(*opened.source);
+        switch (profile.model) {
+        case Model::unknown: return color::encode_profiles({});
+        case Model::gray: model = ColorModel::grayscale; break;
+        case Model::rgb: model = ColorModel::rgb; break;
+        case Model::cmyk: model = ColorModel::cmyk; break;
+        case Model::lab: model = ColorModel::lab; break;
+        }
+        return color::encode_profiles({.source = color::SourceProfile::embedded,
+                                       .name = std::move(profile.name)});
+    };
+    if (job.source_format_hint == SourceFormatHint::eps_profile) {
+        auto result = failure(job, ResultStatus::profile_only, {});
+        result.color_profile_utf8 = eps_profile(result.color_model);
+        return result;
+    }
     SourceFile source(io.source);
     if (source.get() == nullptr) {
         return failure(job, ResultStatus::source_unavailable,
@@ -517,13 +542,15 @@ WorkerResult execute_document_job_native(const NativeJobIo io, const WorkerJob &
             return failure(job, ResultStatus::internal_error,
                            "embedded preview output write failed");
         }
+        ColorModel model{};
+        auto profile = eps_profile(model);
         return {.job_id = job.job_id,
                 .status = ResultStatus::success,
                 .width = postscript.width,
                 .height = postscript.height,
-                .color_model = ColorModel::grayscale,
+                .color_model = model,
                 .provenance = PreviewProvenance::embedded_preview,
-                .color_profile_utf8 = {},
+                .color_profile_utf8 = std::move(profile),
                 .source_profile_fingerprint = {},
                 .page_index = 0,
                 .page_count = 1,
@@ -536,7 +563,8 @@ WorkerResult execute_document_job_native(const NativeJobIo io, const WorkerJob &
     const vove_mupdf_request request{.maximum_input_bytes = job.limits.maximum_input_bytes,
                                      .memory_limit_bytes = job.limits.memory_limit_bytes,
                                      .page_index = job.page_index,
-                                     .canonical_edge = job.limits.canonical_edge};
+                                     .canonical_edge = job.limits.canonical_edge,
+                                     .catalog_preview = job.source_format_hint == SourceFormatHint::catalog_preview};
     const bool binary_eps = header.starts_with(kBinaryEpsSignature);
     if (binary_eps) {
         std::vector<unsigned char> tiff;
@@ -578,16 +606,35 @@ WorkerResult execute_document_job_native(const NativeJobIo io, const WorkerJob &
         return failure(job, ResultStatus::internal_error, "document thumbnail output write failed");
     }
 
-    auto profile = std::string(rendered.color_profile);
-    if (profile.size() > kMaximumProfileNameBytes) {
-        profile.resize(kMaximumProfileNameBytes);
+    color::ProfileReport report;
+    switch (rendered.source_role) {
+    case VOVE_SOURCE_ABSENT: report.source = color::SourceProfile::absent; break;
+    case VOVE_SOURCE_ICC:
+        report.source = color::SourceProfile::embedded;
+        report.name = rendered.color_profile;
+        break;
+    case VOVE_SOURCE_OBJECTS: report.source = color::SourceProfile::per_object; break;
+    case VOVE_SOURCE_UNKNOWN:
+    case VOVE_SOURCE_DEFERRED: break;
     }
+    report.objects = rendered.object_profiles;
+    switch (rendered.output_role) {
+    case VOVE_OUTPUT_NONE: break;
+    case VOVE_OUTPUT_DOCUMENT: report.output = color::OutputProfile::document; break;
+    case VOVE_OUTPUT_PAGE: report.output = color::OutputProfile::page; break;
+    case VOVE_OUTPUT_NAMED: report.output = color::OutputProfile::condition; break;
+    case VOVE_OUTPUT_UNKNOWN: report.output = color::OutputProfile::unavailable; break;
+    }
+    report.destination = rendered.output_profile;
+    auto model = map_color_model(rendered.color_model);
+    auto profile = binary_eps ? eps_profile(model)
+                   : rendered.source_role == VOVE_SOURCE_DEFERRED ? std::string{}
+                                                                  : color::encode_profiles(report);
     const auto result = WorkerResult{.job_id = job.job_id,
                                      .status = ResultStatus::success,
                                      .width = rendered.width,
                                      .height = rendered.height,
-                                     .color_model = binary_eps ? ColorModel::unknown
-                                                               : map_color_model(rendered.color_model),
+                                     .color_model = model,
                                      .provenance = binary_eps ? PreviewProvenance::embedded_preview
                                                               : PreviewProvenance::primary_render,
                                      .color_profile_utf8 = std::move(profile),

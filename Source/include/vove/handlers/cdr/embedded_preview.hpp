@@ -1,5 +1,7 @@
 #pragma once
 
+#include "vove/color/profile_report.hpp"
+
 #include "vove/handlers/raster/native_source.hpp"
 #include "vove/handlers/raster/signature_probe.hpp"
 
@@ -31,6 +33,7 @@ struct CdrPreviewLimits {
     std::uint64_t maximum_central_directory_bytes{kMaximumCdrCentralDirectoryBytes};
     std::uint64_t maximum_compressed_preview_bytes{kMaximumCdrCompressedPreviewBytes};
     std::uint64_t maximum_total_preview_bytes{kMaximumCdrPreviewBytes};
+    bool read_document_color{};
 };
 
 struct CdrEmbeddedCandidate {
@@ -45,6 +48,10 @@ struct CdrPreviewResult {
     CdrContainer container{CdrContainer::unknown};
     std::vector<CdrEmbeddedCandidate> candidates;
     std::string diagnostic;
+    struct DocumentColor {
+        std::string model{};
+        color::ProfileReport profiles{};
+    } document_color{};
 
     [[nodiscard]] bool ok() const noexcept {
         return status == CdrPreviewStatus::success && !candidates.empty();

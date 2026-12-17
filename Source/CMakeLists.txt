@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(VO_VE VERSION 1.1.2 LANGUAGES C CXX)
+project(VO_VE VERSION 1.1.3 LANGUAGES C CXX)
 
 option(VOVE_BUILD_TESTS "Build headless core tests" ON)
 option(VOVE_BUILD_BENCHMARKS "Build headless benchmarks" ON)
@@ -302,6 +302,11 @@ target_compile_features(vove-archive-preview PUBLIC cxx_std_20)
 target_link_libraries(vove-archive-preview PUBLIC vove::raster_base PRIVATE vove-miniz-inflate)
 vove_enable_warnings(vove-archive-preview)
 
+add_library(vove-pugixml STATIC third_party/pugixml/pugixml.cpp)
+target_include_directories(vove-pugixml SYSTEM PUBLIC third_party/pugixml)
+target_compile_definitions(vove-pugixml PUBLIC PUGIXML_NO_XPATH PUGIXML_NO_EXCEPTIONS)
+target_compile_features(vove-pugixml PUBLIC cxx_std_20)
+
 add_library(vove-cdr-preview STATIC
     src/handlers/cdr/embedded_preview.cpp
 )
@@ -311,7 +316,7 @@ target_include_directories(vove-cdr-preview PUBLIC
     $<INSTALL_INTERFACE:include>)
 target_compile_features(vove-cdr-preview PUBLIC cxx_std_20)
 target_link_libraries(vove-cdr-preview PUBLIC
-    vove::raster_base vove::archive_preview)
+    vove::raster_base vove::archive_preview PRIVATE vove-pugixml vove::color)
 vove_enable_warnings(vove-cdr-preview)
 
 add_library(vove-dxf-preview STATIC
@@ -1726,11 +1731,6 @@ if(VOVE_BUILD_QT_APP)
         vove_enable_warnings(vove-raw-corpus-bench)
     endif()
 
-    add_library(vove-pugixml STATIC third_party/pugixml/pugixml.cpp)
-    target_include_directories(vove-pugixml SYSTEM PUBLIC third_party/pugixml)
-    target_compile_definitions(vove-pugixml PUBLIC PUGIXML_NO_XPATH PUGIXML_NO_EXCEPTIONS)
-    target_compile_features(vove-pugixml PUBLIC cxx_std_20)
-
     add_library(vove-publishing-preview STATIC
         src/handlers/indesign/embedded_preview.cpp
         src/handlers/affinity/embedded_preview.cpp)
@@ -1884,12 +1884,19 @@ if(VOVE_BUILD_QT_APP)
         set_target_properties(vove-mupdf-third PROPERTIES
             IMPORTED_LOCATION "${VOVE_MUPDF_THIRD_LIBRARY}")
 
+        # Modern Illustrator stores the editable document in a Zstandard stream.
+        add_library(vove-zstd-decode STATIC third_party/zstd/zstddeclib.c)
+        target_include_directories(vove-zstd-decode SYSTEM PUBLIC third_party/zstd)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
+            target_compile_options(vove-zstd-decode PRIVATE -Os -ffunction-sections -fdata-sections)
+        endif()
         add_library(vove-mupdf-adapter STATIC
+            src/handlers/document/illustrator_profile.c
             src/handlers/document/mupdf_adapter.c)
         target_include_directories(vove-mupdf-adapter PUBLIC
             ${CMAKE_CURRENT_SOURCE_DIR}/src/handlers/document)
         target_link_libraries(vove-mupdf-adapter PUBLIC
-            vove-mupdf vove-mupdf-third)
+            vove-mupdf vove-mupdf-third PRIVATE vove-zstd-decode)
         set_target_properties(vove-mupdf-adapter PROPERTIES
             C_STANDARD 11
             C_STANDARD_REQUIRED ON
@@ -1897,13 +1904,22 @@ if(VOVE_BUILD_QT_APP)
         add_dependencies(vove-mupdf-adapter vove-verify-mupdf-contour)
         vove_enable_warnings(vove-mupdf-adapter)
 
+        add_library(vove-eps-profile STATIC src/handlers/document/eps_profile.cpp)
+        target_include_directories(vove-eps-profile PUBLIC src/handlers/document)
+        # Reuse the document worker's pinned MuPDF color engine, not a second LCMS.
+        target_include_directories(vove-eps-profile SYSTEM PUBLIC
+            "${VOVE_MUPDF_SOURCE_ROOT}/thirdparty/lcms2/include")
+        target_link_libraries(vove-eps-profile PUBLIC vove::raster_base vove-mupdf-third)
+        target_compile_definitions(vove-eps-profile PUBLIC LCMS2MT_PREFIX=lcms2mt_)
+        target_compile_features(vove-eps-profile PUBLIC cxx_std_20)
+        vove_enable_warnings(vove-eps-profile)
         add_library(vove-document-executor STATIC
             src/worker/document_executor.cpp)
         target_include_directories(vove-document-executor PUBLIC
             ${CMAKE_CURRENT_SOURCE_DIR}/src/worker)
         target_link_libraries(vove-document-executor
             PUBLIC vove::worker_protocol
-            PRIVATE vove::qoi_codec vove::preview vove-mupdf-adapter)
+            PRIVATE vove::qoi_codec vove::preview vove-mupdf-adapter vove-eps-profile)
         target_compile_features(vove-document-executor PUBLIC cxx_std_20)
         vove_enable_warnings(vove-document-executor)
 
@@ -1952,7 +1968,7 @@ if(VOVE_BUILD_QT_APP)
 
         if(BUILD_TESTING AND VOVE_BUILD_TESTS)
             add_executable(vove-mupdf-adapter-tests tests/handlers/mupdf_adapter_test.c)
-            target_link_libraries(vove-mupdf-adapter-tests PRIVATE vove-mupdf vove-mupdf-third)
+            target_link_libraries(vove-mupdf-adapter-tests PRIVATE vove-mupdf-adapter)
             set_target_properties(vove-mupdf-adapter-tests PROPERTIES
                 C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF LINKER_LANGUAGE CXX)
             add_dependencies(vove-mupdf-adapter-tests vove-verify-mupdf-contour)
@@ -1963,6 +1979,10 @@ if(VOVE_BUILD_QT_APP)
             add_test(NAME vove-mupdf-adapter-tests COMMAND vove-mupdf-adapter-tests)
             set_tests_properties(vove-mupdf-adapter-tests PROPERTIES
                 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+            add_executable(vove-eps-profile-tests tests/handlers/eps_profile_test.cpp)
+            target_link_libraries(vove-eps-profile-tests PRIVATE vove-eps-profile)
+            vove_enable_warnings(vove-eps-profile-tests)
+            add_test(NAME vove-eps-profile-tests COMMAND vove-eps-profile-tests)
             add_executable(vove-document-executor-tests
                 tests/worker/document_executor_test.cpp)
             target_include_directories(vove-document-executor-tests PRIVATE
@@ -2240,6 +2260,12 @@ if(VOVE_BUILD_QT_APP)
             COMMAND vove-worker-thumbnail-renderer-tests)
         set_tests_properties(vove-worker-thumbnail-renderer-tests PROPERTIES
             WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+        if(WIN32)
+            # A focused CTest run starts the workers directly, without the UI helper.
+            add_dependencies(vove-worker-thumbnail-renderer-tests vove-preview-helper)
+            set_tests_properties(vove-worker-thumbnail-renderer-tests PROPERTIES
+                FIXTURES_REQUIRED vove-build-worker-runtime)
+        endif()
         vove_set_qt_test_runtime(vove-worker-thumbnail-renderer-tests)
         vove_set_qt_image_plugins(vove-worker-thumbnail-renderer-tests)
     endif()

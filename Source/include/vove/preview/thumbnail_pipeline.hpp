@@ -13,17 +13,17 @@
 namespace vove::preview {
 
 inline constexpr std::string_view kRasterThumbnailHandlerId = "raster.qt";
-inline constexpr std::uint32_t kRasterThumbnailHandlerVersion = 7;
+inline constexpr std::uint32_t kRasterThumbnailHandlerVersion = 8;
 inline constexpr std::string_view kPsdCompositeHandlerId = "raster.psd.composite";
-inline constexpr std::uint32_t kPsdCompositeHandlerVersion = 2;
+inline constexpr std::uint32_t kPsdCompositeHandlerVersion = 3;
 inline constexpr std::string_view kRawEmbeddedPreviewHandlerId = "raster.raw.embedded-preview";
 inline constexpr std::uint32_t kRawEmbeddedPreviewHandlerVersion = 1;
 inline constexpr std::string_view kMuPdfThumbnailHandlerId = "document.mupdf.pdf";
-inline constexpr std::uint32_t kMuPdfThumbnailHandlerVersion = 2;
+inline constexpr std::uint32_t kMuPdfThumbnailHandlerVersion = 3;
 inline constexpr std::string_view kPostScriptPreviewHandlerId = "document.postscript.preview";
-inline constexpr std::uint32_t kPostScriptPreviewHandlerVersion = 3;
+inline constexpr std::uint32_t kPostScriptPreviewHandlerVersion = 4;
 inline constexpr std::string_view kCdrEmbeddedPreviewHandlerId = "document.cdr.embedded-preview";
-inline constexpr std::uint32_t kCdrEmbeddedPreviewHandlerVersion = 1;
+inline constexpr std::uint32_t kCdrEmbeddedPreviewHandlerVersion = 2;
 inline constexpr std::string_view kInDesignPreviewHandlerId = "document.indesign.embedded-preview";
 inline constexpr std::uint32_t kInDesignPreviewHandlerVersion = 1;
 inline constexpr std::string_view kIdmlPreviewHandlerId = "document.idml.embedded-preview";
@@ -37,7 +37,7 @@ inline constexpr std::uint32_t kSvgThumbnailHandlerVersion = 1;
 inline constexpr std::string_view kHpglThumbnailHandlerId = "document.hp2xx.hpgl";
 inline constexpr std::uint32_t kHpglThumbnailHandlerVersion = 1;
 inline constexpr std::string_view kXcfThumbnailHandlerId = "document.kimageformats.xcf";
-inline constexpr std::uint32_t kXcfThumbnailHandlerVersion = 2;
+inline constexpr std::uint32_t kXcfThumbnailHandlerVersion = 3;
 inline constexpr std::string_view kDxfPreviewHandlerId = "document.dxf";
 inline constexpr std::uint32_t kDxfPreviewHandlerVersion = 2;
 inline constexpr std::uint32_t kThumbnailRenderPolicyVersion = 1;
@@ -89,6 +89,8 @@ struct ThumbnailPipelineRequest {
     bool allow_offline_fallback{true};
     bool selected_view{};
     bool extended_limits{};
+    // Internal request only: the pipeline already owns validated same-tier pixels.
+    bool eps_profile_only{};
 };
 
 struct RenderedThumbnail {
@@ -156,7 +158,8 @@ class ThumbnailPipeline final {
   private:
     [[nodiscard]] ThumbnailPipelineResult
     render_and_publish(const ThumbnailPipelineRequest &request, const cache::CacheKey &key,
-                       const cache::CacheLocatorKey &locator, bool allow_persistent_cache);
+                       const cache::CacheLocatorKey &locator, bool allow_persistent_cache,
+                       const cache::ArtifactData *eps_pixels = nullptr);
 
     cache::PersistentThumbnailCache &cache_;
     ThumbnailRenderer renderer_;

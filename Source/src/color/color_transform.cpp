@@ -2,6 +2,7 @@
 
 #include <lcms2.h>
 
+#include <algorithm>
 #include <array>
 #include <exception>
 #include <list>
@@ -109,7 +110,7 @@ constexpr cmsUInt32Number kMaximumProfileNameBytes = 512;
 
 [[nodiscard]] std::string profile_name(cmsHPROFILE profile) {
     const auto required =
-        cmsGetProfileInfoASCII(profile, cmsInfoDescription, "en", "US", nullptr, 0);
+        cmsGetProfileInfoUTF8(profile, cmsInfoDescription, "en", "US", nullptr, 0);
     if (required == 0) {
         return "Unnamed ICC";
     }
@@ -118,17 +119,11 @@ constexpr cmsUInt32Number kMaximumProfileNameBytes = 512;
     }
     std::string value(required, '\0');
     const auto copied =
-        cmsGetProfileInfoASCII(profile, cmsInfoDescription, "en", "US", value.data(), required);
-    if (copied == 0 || copied > required) {
+        cmsGetProfileInfoUTF8(profile, cmsInfoDescription, "en", "US", value.data(), required);
+    if (copied != required || value.back() != '\0') {
         return "Unnamed ICC";
     }
-    value.resize(copied);
-    // LCMS can include padding after the first terminator in its byte count.
-    const auto terminator = value.find('\0');
-    if (terminator == std::string::npos) {
-        return "Unnamed ICC";
-    }
-    value.resize(terminator);
+    value.resize(value.find('\0'));
     return value.empty() ? "Unnamed ICC" : value;
 }
 
@@ -157,6 +152,55 @@ constexpr cmsUInt32Number kMaximumProfileNameBytes = 512;
 [[nodiscard]] bool profile_size_is_valid(const std::span<const std::byte> profile) noexcept {
     return profile.size() <= kMaximumIccProfileBytes &&
            profile.size() <= std::numeric_limits<cmsUInt32Number>::max();
+}
+
+// Little CMS tolerates truncated profiles and skips out-of-range tags. For document
+// identification, check the original directory before relying on the surviving tags.
+[[nodiscard]] bool valid_embedded_layout(const std::span<const std::byte> bytes) noexcept {
+    const auto be32 = [bytes](const std::size_t offset) {
+        std::uint32_t value{};
+        for (const auto byte : bytes.subspan(offset, 4)) {
+            value = (value << 8U) | std::to_integer<std::uint32_t>(byte);
+        }
+        return value;
+    };
+    if (bytes.size() < 132U || !profile_size_is_valid(bytes) || be32(0) != bytes.size() ||
+        be32(36) != cmsMagicNumber) {
+        return false;
+    }
+    struct Range {
+        std::uint32_t begin, end;
+    };
+    std::array<Range, 256> ranges{};
+    const auto count = be32(128);
+    if (count == 0 || count > ranges.size() || count > (bytes.size() - 132U) / 12U) {
+        return false;
+    }
+    const auto table_end = 132U + count * 12U;
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto entry = 132U + i * 12U;
+        const auto offset = be32(entry + 4U);
+        const auto size = be32(entry + 8U);
+        if (offset < table_end || offset % 4U != 0 || offset > bytes.size() || size < 8U ||
+            size > bytes.size() - offset) {
+            return false;
+        }
+        // Little CMS allocates the localized string table before reading its records.
+        if (be32(offset) == cmsSigMultiLocalizedUnicodeType &&
+            (size < 16U || be32(offset + 8U) > (size - 16U) / 12U)) {
+            return false;
+        }
+        // Linked tags (e.g. RGB tone curves) can share an entire data element.
+        const auto end = offset + size;
+        for (const auto &other : std::span(ranges).first(i)) {
+            if (offset < other.end && other.begin < end &&
+                (offset != other.begin || end != other.end)) {
+                return false;
+            }
+        }
+        ranges[i] = {offset, end};
+    }
+    return true;
 }
 
 [[nodiscard]] Profile create_adobe_rgb_1998_profile() {
@@ -384,6 +428,27 @@ constexpr cmsUInt32Number kMaximumProfileNameBytes = 512;
 }
 
 } // namespace
+
+std::string embedded_profile_name(const std::span<const std::byte> bytes, const PixelFormat model) {
+    if (!valid_embedded_layout(bytes)) {
+        return {};
+    }
+    Profile profile(cmsOpenProfileFromMem(bytes.data(), static_cast<cmsUInt32Number>(bytes.size())));
+    if (!profile || cmsGetColorSpace(profile.get()) != expected_space(model)) {
+        return {};
+    }
+    for (const auto tag : {cmsSigProfileDescriptionTag, cmsSigProfileDescriptionMLTag}) {
+        if (cmsIsTag(profile.get(), tag) && !cmsReadTag(profile.get(), tag)) {
+            return {};
+        }
+    }
+    auto name = profile_name(profile.get());
+    if (std::any_of(name.begin(), name.end(),
+                    [](const unsigned char c) { return c < 32U || c == 127U; })) {
+        return "ICC profile";
+    }
+    return name;
+}
 
 TransformResult to_srgb_rgba8(const TransformRequest &request) {
     try {
