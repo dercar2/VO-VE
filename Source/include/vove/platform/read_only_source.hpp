@@ -94,6 +94,8 @@ struct SourceOpenResult {
 struct DirectoryRevisionResult {
     std::string revision_utf8;
     SourceOpenError error;
+    // A verified directory without an operation-grade identity may still be browsed.
+    bool listing_only{};
 
     [[nodiscard]] explicit operator bool() const noexcept {
         return !revision_utf8.empty() && !error;

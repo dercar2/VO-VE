@@ -59,7 +59,6 @@ enum { VOVE_PDF_AUDIT_MAX_NAMES = 8 };
 struct vove_audit_name {
     char label[sizeof(((struct vove_mupdf_result *)0)->color_profile)];
     unsigned char digest[16];
-    int is_icc;
 };
 
 struct vove_color_audit_device {
@@ -102,17 +101,14 @@ static void copy_profile_label(char *out, size_t capacity, const char *name) {
     out[written] = '\0';
 }
 
-static void audit_name(struct vove_color_audit_device *audit, const char *name,
-                       const unsigned char *digest) {
+static void audit_icc(struct vove_color_audit_device *audit, const char *name,
+                      const unsigned char digest[16]) {
     char label[sizeof(audit->names[0].label)];
     if (name == NULL || name[0] == '\0')
         return;
-    if (digest != NULL) {
-        for (size_t index = 0; index < audit->name_count; ++index) {
-            if (audit->names[index].is_icc &&
-                memcmp(audit->names[index].digest, digest, sizeof(audit->names[index].digest)) == 0)
-                return;
-        }
+    for (size_t index = 0; index < audit->name_count; ++index) {
+        if (memcmp(audit->names[index].digest, digest, sizeof(audit->names[index].digest)) == 0)
+            return;
     }
     copy_profile_label(label, sizeof(label), name);
     for (size_t index = 0; index < audit->name_count; ++index) {
@@ -125,10 +121,7 @@ static void audit_name(struct vove_color_audit_device *audit, const char *name,
     }
     struct vove_audit_name *entry = &audit->names[audit->name_count++];
     copy_text(entry->label, sizeof(entry->label), label);
-    if (digest != NULL) {
-        entry->is_icc = 1;
-        memcpy(entry->digest, digest, sizeof(entry->digest));
-    }
+    memcpy(entry->digest, digest, sizeof(entry->digest));
 }
 
 static void format_object_profiles(char *out, size_t capacity,
@@ -183,9 +176,9 @@ static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *
         audit->color_spaces |= VOVE_COLOR_LAB;
         break;
     case FZ_COLORSPACE_SEPARATION:
+        // Separation and DeviceN describe inks, not embedded object profiles.
         audit->color_spaces |= VOVE_COLOR_SEPARATION;
-        audit_name(audit, fz_colorspace_name(ctx, space), NULL);
-        break;
+        return;
     case FZ_COLORSPACE_NONE:
     case FZ_COLORSPACE_INDEXED:
         break;
@@ -197,7 +190,7 @@ static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *
         unsigned char digest[16];
         fz_colorspace_digest(ctx, space, digest);
         if (audit->document_profile == NULL || memcmp(audit->document_digest, digest, sizeof(digest)) != 0)
-            audit_name(audit, icc_name, digest);
+            audit_icc(audit, icc_name, digest);
     }
 }
 

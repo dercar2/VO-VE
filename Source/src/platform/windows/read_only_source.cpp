@@ -44,6 +44,18 @@ namespace {
     return std::bit_cast<HANDLE>(object);
 }
 
+// FAT drivers may reject FileAttributeTagInfo and provide no ChangeTime, even at
+// the volume root. Check the same open handle, never a second lookup by path.
+[[nodiscard]] bool readable_fat_object(HANDLE handle, DWORD error, bool directory) noexcept {
+    if (!windows_detail::identity_fallback_is_usable(error) || GetFileType(handle) != FILE_TYPE_DISK)
+        return false;
+    FILE_BASIC_INFO basic{};
+    return GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic)) &&
+           (basic.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 &&
+           ((basic.FileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) == directory &&
+           windows_detail::is_fat_volume(handle);
+}
+
 struct SourceRevisionQuery {
     std::string value;
     DWORD error{};
@@ -220,11 +232,12 @@ SourceOpenResult open_read_only_source(const std::filesystem::path &path,
     FILE_ATTRIBUTE_TAG_INFO tag{};
     if (GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag, sizeof(tag)) == FALSE) {
         const auto error = GetLastError();
-        static_cast<void>(CloseHandle(handle));
-        result.error = windows_error(error);
-        return result;
-    }
-    if ((tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        if (!readable_fat_object(handle, error, false)) {
+            static_cast<void>(CloseHandle(handle));
+            result.error = windows_error(error);
+            return result;
+        }
+    } else if ((tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
         static_cast<void>(CloseHandle(handle));
         result.error = {.kind = SourceOpenErrorKind::not_regular_file,
                         .platform_code = 0,
@@ -288,6 +301,7 @@ DirectoryRevisionResult query_directory_revision(const std::filesystem::path &pa
     if (GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &attributes,
                                      sizeof(attributes)) == FALSE) {
         const auto error = GetLastError();
+        result.listing_only = readable_fat_object(handle, error, true);
         static_cast<void>(CloseHandle(handle));
         result.error = windows_error(error);
         return result;
@@ -309,6 +323,9 @@ DirectoryRevisionResult query_directory_revision(const std::filesystem::path &pa
     }
     const auto identity = windows_detail::query_file_identity(handle, basic.ChangeTime);
     result.revision_utf8 = windows_detail::preferred_revision(identity);
+    if (result.revision_utf8.empty() && windows_detail::identity_fallback_is_usable(identity.error)) {
+        result.listing_only = windows_detail::is_fat_volume(handle);
+    }
     static_cast<void>(CloseHandle(handle));
     if (result.revision_utf8.empty()) {
         result.error =

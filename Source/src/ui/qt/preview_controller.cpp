@@ -1393,11 +1393,24 @@ void PreviewController::update_selected_preview(const QModelIndex &index) {
     notifyStatus();
 }
 
-void PreviewController::update_selected_color_summary(const QModelIndex &index, const bool current) {
+void PreviewController::update_selected_color_summary(const QModelIndex &index, bool current) {
     using Status = preview::helper_protocol::ResponseStatus;
+    // A larger render can exceed its budget even when the tile proved the source ICC.
+    // Never use page zero for another page, or reuse evidence after source revocation.
+    if (current && selectedPageIndex_ == 0 &&
+        (selectedPreview_->status == Status::processing_timed_out ||
+         selectedPreview_->status == Status::memory_limit ||
+         selectedPreview_->status == Status::too_large)) {
+        const auto *entry = views_.model->entry_at(index);
+        if (entry && verifiedPage(strictRevalidatedPreviews_, *entry, 0)) current = false;
+    }
     const auto status = current ? QVariant(static_cast<int>(selectedPreview_->status))
                                 : index.data(DirectoryListModel::PreviewStatusRole);
     const auto result = static_cast<Status>(status.toInt());
+    if ((current || selectedPageIndex_ == 0) && result == Status::color_profile_required) {
+        selectedColorSummary_ = QCoreApplication::translate("MainWindow", "Document profile unavailable");
+        return;
+    }
     if ((!current && selectedPageIndex_ != 0) || !status.isValid() ||
         (result != Status::success_cached && result != Status::success_offline_cached &&
          result != Status::success_decoded)) {

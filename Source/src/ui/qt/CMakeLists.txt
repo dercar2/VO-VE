@@ -1562,12 +1562,15 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     set_tests_properties(vove-page-jump-tests PROPERTIES TIMEOUT 90 LABELS ui-focused
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_TEST_PAGE_JUMP_ONLY=1")
     add_test(NAME vove-gif-animation-ui-tests COMMAND vove-preview-pane-tests)
+    add_test(NAME vove-raster-footer-tests COMMAND vove-preview-pane-tests)
+    set_tests_properties(vove-raster-footer-tests PROPERTIES TIMEOUT 90 LABELS ui-focused
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_TEST_RASTER_FOOTER_ONLY=1")
     set_tests_properties(vove-gif-animation-ui-tests PROPERTIES TIMEOUT 90
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_TEST_GIF_UI_ONLY=1")
     if(WIN32)
-        set_tests_properties(vove-gif-animation-ui-tests PROPERTIES
+        set_tests_properties(vove-gif-animation-ui-tests vove-raster-footer-tests PROPERTIES
             FIXTURES_REQUIRED vove-gif-runtime-access)
-        set_tests_properties(vove-gif-animation-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(vove-gif-animation-ui-tests vove-raster-footer-tests PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
     endif()
     set_tests_properties(vove-preview-pane-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

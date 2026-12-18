@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.1.3",
+  "version": "1.1.4",
   "generator": {
     "path": "scripts/generate_installer_artwork.py",
     "sha256": "87c4791ca714d903f7757b0394a636570a940b10f69f6f118454cf3c3d6618e4"
@@ -26,13 +26,13 @@
   "files": [
     {
       "path": "installer-background-en.png",
-      "bytes": 156035,
-      "sha256": "263fffc363dbed3c831f91f073f90e24f3baa2baa047d6aad14e4e41c5484a30"
+      "bytes": 155723,
+      "sha256": "24015252496b234b3bf7cb5e62e1de526cf047a93f0bd960a73c59ba4d28732a"
     },
     {
       "path": "installer-background-ru.png",
-      "bytes": 173883,
-      "sha256": "1afdadae9e30912d611d53ee35b62382021537d4d262f90304af9097b3ac6484"
+      "bytes": 173578,
+      "sha256": "fe76f38b5c6e1aceb51f4b30fff68dde94d377ea5a93cc8628007da9252fceb5"
     },
     {
       "path": "installer-download-disabled-en.png",

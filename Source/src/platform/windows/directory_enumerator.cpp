@@ -204,7 +204,7 @@ FileIdEnumeration enumerate_file_ids(const catalog::CatalogRequest &request,
 }
 
 EnumerationResult enumerate_find_first(const catalog::CatalogRequest &request,
-                                       const EntryCallback &on_entry) {
+                                       const EntryCallback &on_entry, bool listing_only) {
     const auto pattern = request.path / L"*";
     WIN32_FIND_DATAW data{};
     auto handle = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch,
@@ -243,8 +243,9 @@ EnumerationResult enumerate_find_first(const catalog::CatalogRequest &request,
             entry.name_utf8 = wide_to_utf8(name);
             const auto path = request.path / data.cFileName;
             entry.path_utf8 = path_utf8(path);
-            entry.source_revision_utf8 =
-                source_revision_for_path(path, is_directory, birth_revision(data.ftCreationTime));
+            const auto birth = birth_revision(data.ftCreationTime);
+            entry.source_revision_utf8 = listing_only ? birth
+                : source_revision_for_path(path, is_directory, birth);
             entry.id = stable_entry_id(entry.path_utf8);
             entry.size_bytes = is_directory
                                    ? 0
@@ -527,7 +528,14 @@ EnumerationResult enumerate_directory(const catalog::CatalogRequest &request,
     if (file_ids.supported) {
         return std::move(file_ids.result);
     }
-    return enumerate_find_first(request, on_entry);
+    return enumerate_find_first(request, on_entry, false);
+}
+
+EnumerationResult enumerate_listing_only(const catalog::CatalogRequest &request,
+                                         const EntryCallback &on_entry) {
+    // FAT directory records already contain the preview stamp. Never promote it to a
+    // mutation identity by reopening each child of an unverified parent.
+    return enumerate_find_first(request, on_entry, true);
 }
 
 EntryQueryResult query_entry(const std::filesystem::path &path) {

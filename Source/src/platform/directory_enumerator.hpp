@@ -29,6 +29,10 @@ struct EntryQueryResult {
 [[nodiscard]] EnumerationResult enumerate_directory(const catalog::CatalogRequest &request,
                                                     const EntryCallback &on_entry,
                                                     const ProgressCallback &on_progress = {});
+#ifdef _WIN32
+[[nodiscard]] EnumerationResult enumerate_listing_only(const catalog::CatalogRequest &request,
+                                                       const EntryCallback &on_entry);
+#endif
 [[nodiscard]] EntryQueryResult query_entry(const std::filesystem::path &path);
 
 [[nodiscard]] std::string path_utf8(const std::filesystem::path &path);

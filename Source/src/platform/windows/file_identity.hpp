@@ -93,6 +93,18 @@ inline constexpr bool identity_fallback_is_usable(const DWORD error) noexcept {
            error == ERROR_CALL_NOT_IMPLEMENTED;
 }
 
+inline bool is_fat_volume(const HANDLE handle) noexcept {
+    wchar_t name[32]{};
+    DWORD flags{};
+    if (!GetVolumeInformationByHandleW(handle, nullptr, 0, nullptr, nullptr, &flags,
+                                       name, static_cast<DWORD>(std::size(name))) ||
+        (flags & FILE_SUPPORTS_REPARSE_POINTS) != 0) {
+        return false;
+    }
+    return _wcsicmp(name, L"exFAT") == 0 || _wcsicmp(name, L"FAT32") == 0 ||
+           _wcsicmp(name, L"FAT") == 0;
+}
+
 inline std::string preferred_revision(const WindowsFileIdentity &identity) {
     if (identity.has_strong_identity()) {
         return identity.strong_revision;

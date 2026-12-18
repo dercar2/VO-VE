@@ -334,7 +334,8 @@ void FileCommandController::Impl::poll_external_directory_drop() {
         if (!batch->is_final) {
             continue;
         }
-        if (batch->directory_revision_utf8.empty()) {
+        if (batch->directory_revision_utf8.empty() &&
+            pendingExternalDirectoryDrop_->intent == ExternalDirectoryDropIntent::transfer) {
             fail_external_directory_drop(
                 QCoreApplication::translate("MainWindow", "Only folders can be dragged here"));
             return;

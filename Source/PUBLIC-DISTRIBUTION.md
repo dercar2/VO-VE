@@ -1,7 +1,7 @@
-# VO-VE 1.1.3 Distribution
+# VO-VE 1.1.4 Distribution
 
-Application source commit: 078ef9c81a343769c48d5f161e13e0c2c8e7cbaa.
-Build label: ICC-20261217.
+Application source commit: d885c937e80178bef649287237f852707e56c355.
+Build label: EXFAT-20261218.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

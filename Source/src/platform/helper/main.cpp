@@ -92,7 +92,8 @@ int main() {
         // Recursive roots are validated by the no-follow enumerator, not a following revision probe.
         const auto directory_revision = request.recursive ? platform::DirectoryRevisionResult{}
                                                          : platform::query_directory_revision(request.path);
-        if (!request.recursive && !directory_revision) {
+        if (!request.recursive && !directory_revision &&
+            !(directory_revision.listing_only && request.exact_entry_path.empty())) {
             catalog::CatalogBatch batch;
             batch.generation = request.generation;
             batch.is_final = true;
@@ -142,18 +143,23 @@ int main() {
         }
 
         bool first_recursive_entry = request.recursive;
-        const auto result =
-            platform::detail::enumerate_directory(request, [&](core::DirectoryEntry entry) {
-                entries.push_back(std::move(entry));
-                if (first_recursive_entry) {
-                    first_recursive_entry = false;
-                    return send(false, false);
-                }
-                return entries.size() < catalog::kCatalogBatchSize || send(false, false);
-            }, [&](const std::uint32_t visited) {
-                directories_visited = visited;
+        const auto on_entry = [&](core::DirectoryEntry entry) {
+            entries.push_back(std::move(entry));
+            if (first_recursive_entry) {
+                first_recursive_entry = false;
                 return send(false, false);
-            });
+            }
+            return entries.size() < catalog::kCatalogBatchSize || send(false, false);
+        };
+        const auto on_progress = [&](const std::uint32_t visited) {
+            directories_visited = visited;
+            return send(false, false);
+        };
+        const auto result =
+#ifdef _WIN32
+            directory_revision.listing_only ? platform::detail::enumerate_listing_only(request, on_entry) :
+#endif
+            platform::detail::enumerate_directory(request, on_entry, on_progress);
         if (!transport_ok) {
             return 3;
         }
