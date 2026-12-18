@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(VO_VE VERSION 1.1.4 LANGUAGES C CXX)
+project(VO_VE VERSION 1.1.5 LANGUAGES C CXX)
 
 option(VOVE_BUILD_TESTS "Build headless core tests" ON)
 option(VOVE_BUILD_BENCHMARKS "Build headless benchmarks" ON)
@@ -1894,7 +1894,8 @@ if(VOVE_BUILD_QT_APP)
             src/handlers/document/illustrator_profile.c
             src/handlers/document/mupdf_adapter.c)
         target_include_directories(vove-mupdf-adapter PUBLIC
-            ${CMAKE_CURRENT_SOURCE_DIR}/src/handlers/document)
+            ${CMAKE_CURRENT_SOURCE_DIR}/src/handlers/document
+            ${CMAKE_CURRENT_SOURCE_DIR}/include)
         target_link_libraries(vove-mupdf-adapter PUBLIC
             vove-mupdf vove-mupdf-third PRIVATE vove-zstd-decode)
         set_target_properties(vove-mupdf-adapter PROPERTIES

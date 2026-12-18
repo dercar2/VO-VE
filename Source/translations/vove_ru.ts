@@ -763,8 +763,48 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>Смешанная</translation>
     </message>
     <message>
-        <source>No single document profile</source>
-        <translation>Нет единого профиля</translation>
+        <source>Output ICC: </source>
+        <translation>Выходной ICC: </translation>
+    </message>
+    <message>
+        <source>Page output ICC: </source>
+        <translation>Выходной ICC страницы: </translation>
+    </message>
+    <message>
+        <source>Output ICC not embedded</source>
+        <translation>Выходной ICC не встроен</translation>
+    </message>
+    <message>
+        <source>Output not specified</source>
+        <translation>Вывод не указан</translation>
+    </message>
+    <message>
+        <source>Output undetermined</source>
+        <translation>Вывод не определён</translation>
+    </message>
+    <message>
+        <source>Condition: </source>
+        <translation>Условие печати: </translation>
+    </message>
+    <message>
+        <source>Page condition: </source>
+        <translation>Условие печати страницы: </translation>
+    </message>
+    <message>
+        <source>Spot colors</source>
+        <translation>Плашечные</translation>
+    </message>
+    <message>
+        <source>Vector and text: </source>
+        <translation>Вектор и текст: </translation>
+    </message>
+    <message>
+        <source>Images: </source>
+        <translation>Растр: </translation>
+    </message>
+    <message>
+        <source>Objects: </source>
+        <translation>Объекты: </translation>
     </message>
     <message>
         <source>Page output: </source>

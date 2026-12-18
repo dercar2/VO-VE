@@ -70,9 +70,11 @@ void StatusPresenter::setSelectionSummary(QString summary) {
     render();
 }
 
-void StatusPresenter::setSelectedFile(const std::optional<std::uint64_t> size, QString color_summary) {
+void StatusPresenter::setSelectedFile(const std::optional<std::uint64_t> size, QString color_summary,
+                                      QString color_details) {
     selectedSize_ = size;
     selectedColorSummary_ = std::move(color_summary);
+    selectedColorDetails_ = std::move(color_details);
     render();
 }
 
@@ -151,11 +153,12 @@ void StatusPresenter::renderFileDetails() {
     if (previewSize_) previewSize_->setVisible(single_file);
     if (!fileDetails_) return;
     const auto text = single_file ? selectedColorSummary_ : QString{};
-    if (fileDetails_->text() != text) {
+    if (fileDetails_->text() != text)
         fileDetails_->setText(text);
-        fileDetails_->setToolTip(text.isEmpty() ? QString{} :
-            QStringLiteral("<span>%1</span>").arg(text.toHtmlEscaped()));
-    }
+    // Two pages can share the same output ICC and differ in their source profiles.
+    const auto &tip = selectedColorDetails_.isEmpty() ? text : selectedColorDetails_;
+    fileDetails_->setToolTip(text.isEmpty() ? QString{} :
+        QStringLiteral("<span>%1</span>").arg(tip.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"))));
     fileDetails_->setVisible(!text.isEmpty());
 }
 

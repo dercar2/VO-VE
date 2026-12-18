@@ -763,8 +763,48 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>مختلط</translation>
     </message>
     <message>
-        <source>No single document profile</source>
-        <translation>لا يوجد ملف تعريف موحد للمستند</translation>
+        <source>Output ICC: </source>
+        <translation>ملف ICC للإخراج: </translation>
+    </message>
+    <message>
+        <source>Page output ICC: </source>
+        <translation>ملف ICC لإخراج الصفحة: </translation>
+    </message>
+    <message>
+        <source>Output ICC not embedded</source>
+        <translation>ملف ICC للإخراج غير مضمّن</translation>
+    </message>
+    <message>
+        <source>Output not specified</source>
+        <translation>لم يُحدَّد الإخراج</translation>
+    </message>
+    <message>
+        <source>Output undetermined</source>
+        <translation>تعذّر تحديد الإخراج</translation>
+    </message>
+    <message>
+        <source>Condition: </source>
+        <translation>شرط الإخراج: </translation>
+    </message>
+    <message>
+        <source>Page condition: </source>
+        <translation>شرط إخراج الصفحة: </translation>
+    </message>
+    <message>
+        <source>Spot colors</source>
+        <translation>ألوان موضعية</translation>
+    </message>
+    <message>
+        <source>Vector and text: </source>
+        <translation>الرسومات المتجهة والنص: </translation>
+    </message>
+    <message>
+        <source>Images: </source>
+        <translation>الصور: </translation>
+    </message>
+    <message>
+        <source>Objects: </source>
+        <translation>العناصر: </translation>
     </message>
     <message>
         <source>Page output: </source>

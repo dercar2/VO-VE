@@ -23,6 +23,7 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QStringList>
 #include <QTimer>
 #include <QToolButton>
 #include <QWindow>
@@ -146,8 +147,60 @@ color::ProfileReport preview_profiles(const QString &payload) {
     return color::decode_profiles(payload.toStdString());
 }
 
+QString painted_spaces(unsigned int mask, const std::string &names, const std::string &shared) {
+    QStringList spaces;
+    if (mask & VOVE_COLOR_GRAY) spaces << QStringLiteral("DeviceGray");
+    if (mask & VOVE_COLOR_RGB) spaces << QStringLiteral("DeviceRGB");
+    if (mask & VOVE_COLOR_CMYK) spaces << QStringLiteral("DeviceCMYK");
+    if (mask & VOVE_COLOR_LAB) spaces << QStringLiteral("Lab");
+    if (mask & VOVE_COLOR_CAL_GRAY) spaces << QStringLiteral("CalGray");
+    if (mask & VOVE_COLOR_CAL_RGB) spaces << QStringLiteral("CalRGB");
+    if (mask & VOVE_COLOR_PROCESS_INK) spaces << QStringLiteral("CMYK");
+    if (mask & VOVE_COLOR_SPOT) spaces << QCoreApplication::translate("MainWindow", "Spot colors");
+    if (!names.empty()) spaces << QString::fromStdString(names);
+    if (!shared.empty()) spaces << QString::fromStdString(shared);
+    if ((mask & 0xf0U) && names.empty() && shared.empty()) spaces << QStringLiteral("ICC");
+    return spaces.join(QStringLiteral(", "));
+}
+
+QString pdf_color_summary(const color::ProfileReport &report, QString model, QString &details) {
+    using color::OutputProfile;
+    const auto tr = [](const char *text) { return QCoreApplication::translate("MainWindow", text); };
+    const auto &paint = report.paint;
+    const auto destination = QString::fromStdString(report.destination);
+    QString output;
+    switch (report.output) {
+    case OutputProfile::document: output = tr("Output ICC: ") + destination; break;
+    case OutputProfile::page: output = tr("Page output ICC: ") + destination; break;
+    case OutputProfile::condition: output = tr("Output ICC not embedded"); break;
+    case OutputProfile::none: output = tr("Output not specified"); break;
+    case OutputProfile::unavailable: output = tr("Output undetermined"); break;
+    }
+    if ((paint.vectors | paint.images) & VOVE_COLOR_SPOT) {
+        if (!model.isEmpty()) model += QStringLiteral(" + ");
+        model += tr("Spot colors");
+    }
+    QStringList lines{output};
+    if (report.output == OutputProfile::condition) {
+        auto condition = destination;
+        if (destination == QLatin1String("CGATS TR 001"))
+            condition = QStringLiteral("SWOP (USA), ") + destination;
+        lines << (paint.page ? tr("Page condition: ") : tr("Condition: ")) + condition;
+    }
+    if (paint.kind == 'X') lines << QStringLiteral("Output Intent: PDF/X");
+    if (paint.kind == 'A') lines << QStringLiteral("Output Intent: PDF/A");
+    if (paint.vectors)
+        lines << tr("Vector and text: ") + painted_spaces(paint.vectors, paint.vector_profiles, report.objects);
+    if (paint.images)
+        lines << tr("Images: ") + painted_spaces(paint.images, paint.image_profiles, report.objects);
+    if (!paint.vectors && !paint.images && !report.objects.empty())
+        lines << tr("Objects: ") + QString::fromStdString(report.objects);
+    details = lines.join(QLatin1Char('\n'));
+    return model.isEmpty() ? output : output + QStringLiteral(" · ") + model;
+}
+
 QString color_summary(QString model, const QString &payload,
-                      const preview::helper_protocol::PreviewProvenance provenance) {
+                      const preview::helper_protocol::PreviewProvenance provenance, QString &details) {
     using color::SourceProfile;
     using color::OutputProfile;
     const auto report = preview_profiles(payload);
@@ -167,8 +220,7 @@ QString color_summary(QString model, const QString &payload,
         profile = tr("Profile not embedded");
         break;
     case SourceProfile::per_object:
-        profile = tr("No single document profile");
-        break;
+        return pdf_color_summary(report, localized_color_model(std::move(model)), details);
     case SourceProfile::unavailable:
         if (provenance == preview::helper_protocol::PreviewProvenance::embedded_preview)
             return tr("Document profile unavailable");
@@ -534,6 +586,7 @@ void PreviewController::restoreCatalogState(PreviewCatalogState state) {
     folderMosaicController_.set_allow_offline_fallback(!protected_preview &&
                                                        !restrictOfflineFallback_);
     selectedColorSummary_.clear();
+    selectedColorDetails_.clear();
     selectedCatalogEntryId_ = 0;
     selectedEntryId_ = 0;
     views_.canvas->setPixmap({});
@@ -1217,6 +1270,7 @@ void PreviewController::selectedEntryChanged(const QModelIndex &index) {
     resetSelectedPreview();
     const auto *entry = views_.model->entry_at(index);
     selectedCatalogEntryId_ = entry != nullptr ? static_cast<qulonglong>(entry->id) : 0;
+    selectedColorDetails_.clear();
     views_.modified->set_modified_time(entry != nullptr && entry->kind == core::EntryKind::file
                                            ? std::optional{entry->modified_unix_ns}
                                            : std::nullopt);
@@ -1394,6 +1448,7 @@ void PreviewController::update_selected_preview(const QModelIndex &index) {
 }
 
 void PreviewController::update_selected_color_summary(const QModelIndex &index, bool current) {
+    selectedColorDetails_.clear();
     using Status = preview::helper_protocol::ResponseStatus;
     // A larger render can exceed its budget even when the tile proved the source ICC.
     // Never use page zero for another page, or reuse evidence after source revocation.
@@ -1425,7 +1480,7 @@ void PreviewController::update_selected_color_summary(const QModelIndex &index, 
     const auto provenance = current ? selectedPreview_->provenance
         : static_cast<preview::helper_protocol::PreviewProvenance>(
               index.data(DirectoryListModel::PreviewProvenanceRole).toInt());
-    selectedColorSummary_ = color_summary(model, profile, provenance);
+    selectedColorSummary_ = color_summary(model, profile, provenance, selectedColorDetails_);
 }
 
 void PreviewController::update_preview_support_label(const bool preview_ready) {

@@ -763,8 +763,48 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>混合</translation>
     </message>
     <message>
-        <source>No single document profile</source>
-        <translation>没有统一的文档配置文件</translation>
+        <source>Output ICC: </source>
+        <translation>输出 ICC： </translation>
+    </message>
+    <message>
+        <source>Page output ICC: </source>
+        <translation>页面输出 ICC： </translation>
+    </message>
+    <message>
+        <source>Output ICC not embedded</source>
+        <translation>未嵌入输出 ICC</translation>
+    </message>
+    <message>
+        <source>Output not specified</source>
+        <translation>未指定输出条件</translation>
+    </message>
+    <message>
+        <source>Output undetermined</source>
+        <translation>无法确定输出条件</translation>
+    </message>
+    <message>
+        <source>Condition: </source>
+        <translation>输出条件： </translation>
+    </message>
+    <message>
+        <source>Page condition: </source>
+        <translation>页面输出条件： </translation>
+    </message>
+    <message>
+        <source>Spot colors</source>
+        <translation>专色</translation>
+    </message>
+    <message>
+        <source>Vector and text: </source>
+        <translation>矢量图和文本： </translation>
+    </message>
+    <message>
+        <source>Images: </source>
+        <translation>图像： </translation>
+    </message>
+    <message>
+        <source>Objects: </source>
+        <translation>对象： </translation>
     </message>
     <message>
         <source>Page output: </source>

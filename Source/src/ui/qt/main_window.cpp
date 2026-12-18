@@ -92,7 +92,8 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
         },
         .status_changed = [this] {
             if (status_ && preview_) status_->setSelectedFile(preview_->selectedFileSize(),
-                                                             preview_->selectedColorSummary());
+                                                             preview_->selectedColorSummary(),
+                                                             preview_->selectedColorDetails());
         },
     });
     navigation_ = std::make_unique<NavigationController>(catalog_->model(), NavigationViews{

@@ -1,5 +1,6 @@
 #include "mupdf_adapter.h"
 #include "illustrator_profile.h"
+#include "vove/color/pdf_paint.h"
 
 #include <mupdf/fitz.h>
 #include <mupdf/pdf.h>
@@ -46,25 +47,23 @@ static void discard_message(void *user, const char *message) {
     (void)message;
 }
 
-enum vove_color_space_bits {
-    VOVE_COLOR_GRAY = 1U << 0U,
-    VOVE_COLOR_RGB = 1U << 1U,
-    VOVE_COLOR_CMYK = 1U << 2U,
-    VOVE_COLOR_LAB = 1U << 3U,
-    VOVE_COLOR_SEPARATION = 1U << 4U,
-};
+enum { VECTOR = 1, IMAGE = 2 };
 
 enum { VOVE_PDF_AUDIT_MAX_NAMES = 8 };
 
 struct vove_audit_name {
     char label[sizeof(((struct vove_mupdf_result *)0)->color_profile)];
     unsigned char digest[16];
+    unsigned int usage;
 };
 
 struct vove_color_audit_device {
     fz_device super;
     fz_default_colorspaces *defaults;
     unsigned int color_spaces;
+    unsigned int vector_paint;
+    unsigned int image_paint;
+    unsigned int mask_depth;
     fz_colorspace *document_profile;
     unsigned char document_digest[16];
     size_t name_count;
@@ -101,35 +100,36 @@ static void copy_profile_label(char *out, size_t capacity, const char *name) {
     out[written] = '\0';
 }
 
-static void audit_icc(struct vove_color_audit_device *audit, const char *name,
+static void audit_icc(struct vove_color_audit_device *audit, unsigned int usage, const char *name,
                       const unsigned char digest[16]) {
     char label[sizeof(audit->names[0].label)];
     if (name == NULL || name[0] == '\0')
         return;
     for (size_t index = 0; index < audit->name_count; ++index) {
-        if (memcmp(audit->names[index].digest, digest, sizeof(audit->names[index].digest)) == 0)
+        if (memcmp(audit->names[index].digest, digest, sizeof(audit->names[index].digest)) == 0) {
+            audit->names[index].usage |= usage;
             return;
+        }
     }
     copy_profile_label(label, sizeof(label), name);
-    for (size_t index = 0; index < audit->name_count; ++index) {
-        if (strcmp(audit->names[index].label, label) == 0)
-            return;
-    }
     if (audit->name_count == VOVE_PDF_AUDIT_MAX_NAMES) {
-        audit->omitted_names = 1;
+        audit->omitted_names |= (int)usage;
         return;
     }
     struct vove_audit_name *entry = &audit->names[audit->name_count++];
+    entry->usage = usage;
     copy_text(entry->label, sizeof(entry->label), label);
     memcpy(entry->digest, digest, sizeof(entry->digest));
 }
 
-static void format_object_profiles(char *out, size_t capacity,
+static void format_object_profiles(char *out, size_t capacity, int usage,
                                    const struct vove_color_audit_device *audit) {
-    int omitted = audit->omitted_names;
+    int omitted = usage == 0 ? audit->omitted_names : (usage == audit->omitted_names);
     int added = 0;
     size_t length = 0;
     for (size_t index = 0; index < audit->name_count; ++index) {
+        if (usage && audit->names[index].usage != (unsigned int)usage)
+            continue;
         const char *name = audit->names[index].label;
         const size_t name_length = strlen(name);
         const size_t tail = index + 1U < audit->name_count || omitted ? sizeof(", ...") : 1U;
@@ -144,8 +144,10 @@ static void format_object_profiles(char *out, size_t capacity,
         copy_text(out + length, capacity - length, added ? ", ..." : "...");
 }
 
-static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *space) {
+static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *space, unsigned int usage) {
     struct vove_color_audit_device *audit = (struct vove_color_audit_device *)device;
+    if (audit->mask_depth)
+        return;
     space = fz_base_colorspace(ctx, space);
     if (space == NULL)
         return;
@@ -161,36 +163,58 @@ static void audit_colorspace(fz_context *ctx, fz_device *device, fz_colorspace *
         if (input && input != fz_default_output_intent(ctx, audit->defaults))
             space = input;
     }
+    unsigned int *paint = usage == VECTOR ? &audit->vector_paint : &audit->image_paint;
+    unsigned int model;
     switch (fz_colorspace_type(ctx, space)) {
     case FZ_COLORSPACE_GRAY:
-        audit->color_spaces |= VOVE_COLOR_GRAY;
+        model = VOVE_COLOR_GRAY;
         break;
     case FZ_COLORSPACE_RGB:
     case FZ_COLORSPACE_BGR:
-        audit->color_spaces |= VOVE_COLOR_RGB;
+        model = VOVE_COLOR_RGB;
         break;
     case FZ_COLORSPACE_CMYK:
-        audit->color_spaces |= VOVE_COLOR_CMYK;
+        model = VOVE_COLOR_CMYK;
         break;
     case FZ_COLORSPACE_LAB:
-        audit->color_spaces |= VOVE_COLOR_LAB;
+        model = VOVE_COLOR_LAB;
         break;
     case FZ_COLORSPACE_SEPARATION:
-        // Separation and DeviceN describe inks, not embedded object profiles.
-        audit->color_spaces |= VOVE_COLOR_SEPARATION;
+        // A CMYK alternate is not evidence that process inks were painted.
+        if (fz_colorspace_device_n_has_cmyk(ctx, space)) {
+            audit->color_spaces |= VOVE_COLOR_CMYK;
+            *paint |= VOVE_COLOR_PROCESS_INK;
+        }
+        if (!fz_colorspace_device_n_has_only_cmyk(ctx, space)) {
+            for (int i = 0; i < fz_colorspace_n(ctx, space); ++i) {
+                const char *ink = fz_colorspace_colorant(ctx, space, i);
+                if (ink && strcmp(ink, "None") && strcmp(ink, "All") && strcmp(ink, "Cyan") &&
+                    strcmp(ink, "Magenta") && strcmp(ink, "Yellow") && strcmp(ink, "Black")) {
+                    *paint |= VOVE_COLOR_SPOT;
+                    break;
+                }
+            }
+        }
         return;
     case FZ_COLORSPACE_NONE:
     case FZ_COLORSPACE_INDEXED:
-        break;
+    default:
+        return;
     }
+    audit->color_spaces |= model;
     if (fz_colorspace_is_icc(ctx, space) && !fz_colorspace_is_device(ctx, space)) {
         const char *icc_name = fz_colorspace_name(ctx, space);
-        if (icc_name == NULL || strcmp(icc_name, "CalRGB") == 0 || strcmp(icc_name, "CalGray") == 0)
+        if (icc_name && (strcmp(icc_name, "CalRGB") == 0 || strcmp(icc_name, "CalGray") == 0)) {
+            *paint |= model == VOVE_COLOR_GRAY ? VOVE_COLOR_CAL_GRAY : VOVE_COLOR_CAL_RGB;
             return;
+        }
+        *paint |= model << VOVE_COLOR_ICC_SHIFT;
         unsigned char digest[16];
         fz_colorspace_digest(ctx, space, digest);
         if (audit->document_profile == NULL || memcmp(audit->document_digest, digest, sizeof(digest)) != 0)
-            audit_icc(audit, icc_name, digest);
+            audit_icc(audit, usage, icc_name, digest);
+    } else {
+        *paint |= model;
     }
 }
 
@@ -203,7 +227,7 @@ static void audit_fill_path(fz_context *ctx, fz_device *device, const fz_path *p
     (void)color;
     (void)alpha;
     (void)params;
-    audit_colorspace(ctx, device, space);
+    audit_colorspace(ctx, device, space, VECTOR);
 }
 
 static void audit_stroke_path(fz_context *ctx, fz_device *device, const fz_path *path,
@@ -215,7 +239,7 @@ static void audit_stroke_path(fz_context *ctx, fz_device *device, const fz_path 
     (void)color;
     (void)alpha;
     (void)params;
-    audit_colorspace(ctx, device, space);
+    audit_colorspace(ctx, device, space, VECTOR);
 }
 
 static void audit_fill_text(fz_context *ctx, fz_device *device, const fz_text *text,
@@ -226,7 +250,7 @@ static void audit_fill_text(fz_context *ctx, fz_device *device, const fz_text *t
     (void)color;
     (void)alpha;
     (void)params;
-    audit_colorspace(ctx, device, space);
+    audit_colorspace(ctx, device, space, VECTOR);
 }
 
 static void audit_stroke_text(fz_context *ctx, fz_device *device, const fz_text *text,
@@ -238,7 +262,7 @@ static void audit_stroke_text(fz_context *ctx, fz_device *device, const fz_text 
     (void)color;
     (void)alpha;
     (void)params;
-    audit_colorspace(ctx, device, space);
+    audit_colorspace(ctx, device, space, VECTOR);
 }
 
 static void audit_fill_shade(fz_context *ctx, fz_device *device, fz_shade *shade, fz_matrix matrix,
@@ -246,7 +270,7 @@ static void audit_fill_shade(fz_context *ctx, fz_device *device, fz_shade *shade
     (void)matrix;
     (void)alpha;
     (void)params;
-    audit_colorspace(ctx, device, shade != NULL ? shade->colorspace : NULL);
+    audit_colorspace(ctx, device, shade != NULL ? shade->colorspace : NULL, VECTOR);
 }
 
 static void audit_fill_image(fz_context *ctx, fz_device *device, fz_image *image, fz_matrix matrix,
@@ -254,7 +278,7 @@ static void audit_fill_image(fz_context *ctx, fz_device *device, fz_image *image
     (void)matrix;
     (void)alpha;
     (void)params;
-    audit_colorspace(ctx, device, image != NULL ? image->colorspace : NULL);
+    audit_colorspace(ctx, device, image != NULL ? image->colorspace : NULL, IMAGE);
 }
 
 static void audit_fill_image_mask(fz_context *ctx, fz_device *device, fz_image *image,
@@ -265,7 +289,7 @@ static void audit_fill_image_mask(fz_context *ctx, fz_device *device, fz_image *
     (void)color;
     (void)alpha;
     (void)params;
-    audit_colorspace(ctx, device, space);
+    audit_colorspace(ctx, device, space, IMAGE);
 }
 
 // Follow page and Form XObject defaults, but never count the blending space
@@ -275,6 +299,25 @@ static void audit_defaults(fz_context *ctx, fz_device *device, fz_default_colors
     fz_default_colorspaces *old = audit->defaults;
     audit->defaults = fz_keep_default_colorspaces(ctx, defaults);
     fz_drop_default_colorspaces(ctx, old);
+}
+
+static void audit_begin_mask(fz_context *ctx, fz_device *device, fz_rect area, int luminosity,
+                             fz_colorspace *space, const float *background, fz_color_params params) {
+    (void)ctx;
+    (void)area;
+    (void)luminosity;
+    (void)space;
+    (void)background;
+    (void)params;
+    ++((struct vove_color_audit_device *)device)->mask_depth;
+}
+
+static void audit_end_mask(fz_context *ctx, fz_device *device, fz_function *fn) {
+    (void)ctx;
+    (void)fn;
+    struct vove_color_audit_device *audit = (struct vove_color_audit_device *)device;
+    if (audit->mask_depth)
+        --audit->mask_depth;
 }
 
 static void audit_drop(fz_context *ctx, fz_device *device) {
@@ -292,6 +335,8 @@ static struct vove_color_audit_device *new_color_audit_device(fz_context *ctx) {
     audit->super.fill_shade = audit_fill_shade;
     audit->super.fill_image = audit_fill_image;
     audit->super.fill_image_mask = audit_fill_image_mask;
+    audit->super.begin_mask = audit_begin_mask;
+    audit->super.end_mask = audit_end_mask;
     audit->super.set_default_colorspaces = audit_defaults;
     audit->super.drop_device = audit_drop;
     return audit;
@@ -299,14 +344,8 @@ static struct vove_color_audit_device *new_color_audit_device(fz_context *ctx) {
 
 static enum vove_mupdf_color_model audited_color_model(unsigned int spaces) {
     const unsigned int gray = (unsigned int)VOVE_COLOR_GRAY;
-    const unsigned int cmyk = (unsigned int)VOVE_COLOR_CMYK;
-    const unsigned int separation = (unsigned int)VOVE_COLOR_SEPARATION;
     if ((spaces & ~gray) != 0)
         spaces &= ~gray;
-    if ((spaces & separation) != 0) {
-        spaces &= ~separation;
-        spaces |= cmyk;
-    }
     if (spaces == 0)
         return VOVE_MUPDF_COLOR_UNKNOWN;
     if ((spaces & (spaces - 1U)) != 0)
@@ -315,7 +354,7 @@ static enum vove_mupdf_color_model audited_color_model(unsigned int spaces) {
         return VOVE_MUPDF_COLOR_GRAY;
     if ((spaces & VOVE_COLOR_RGB) != 0)
         return VOVE_MUPDF_COLOR_RGB;
-    if ((spaces & VOVE_COLOR_CMYK) != 0 || (spaces & VOVE_COLOR_SEPARATION) != 0)
+    if ((spaces & VOVE_COLOR_CMYK) != 0)
         return VOVE_MUPDF_COLOR_CMYK;
     if ((spaces & VOVE_COLOR_LAB) != 0)
         return VOVE_MUPDF_COLOR_LAB;
@@ -466,6 +505,7 @@ static void audit_output(fz_context *ctx, pdf_document *pdf, pdf_obj *page,
     if (intents && !pdf_is_array(ctx, intents))
         return;
     const int page_intent = pdf_array_len(ctx, intents) > 0;
+    result->page_intent = page_intent;
     if (!page_intent)
         intents = pdf_dict_getp(ctx, pdf_trailer(ctx, pdf), "Root/OutputIntents");
     const int count = pdf_array_len(ctx, intents);
@@ -476,10 +516,16 @@ static void audit_output(fz_context *ctx, pdf_document *pdf, pdf_obj *page,
         return;
     }
     pdf_obj *profile = NULL;
+    char intent_kind = '-';
     for (int i = 0; i < count; ++i) {
         pdf_obj *intent = pdf_array_get(ctx, intents, i);
         if (!pdf_is_dict(ctx, intent))
             return;
+        const char *subtype = pdf_to_name(ctx, pdf_dict_get(ctx, intent, PDF_NAME(S)));
+        const char kind = !strcmp(subtype, "GTS_PDFX") ? 'X' : !strcmp(subtype, "GTS_PDFA1") ? 'A' : '-';
+        intent_kind = i && intent_kind != kind ? '-' : kind;
+        if (pdf_dict_gets(ctx, intent, "DestOutputProfileRef"))
+            return; // No external profile resolution, even for a known condition.
         pdf_obj *candidate = pdf_dict_get(ctx, intent, PDF_NAME(DestOutputProfile));
         if (!candidate) {
             if (count != 1)
@@ -488,6 +534,7 @@ static void audit_output(fz_context *ctx, pdf_document *pdf, pdf_obj *page,
             if (id && *id && strcmp(id, "Custom") != 0) {
                 copy_profile_label(result->output_profile, sizeof(result->output_profile), id);
                 result->output_role = VOVE_OUTPUT_NAMED;
+                result->intent_kind = intent_kind;
             }
             return;
         }
@@ -502,6 +549,7 @@ static void audit_output(fz_context *ctx, pdf_document *pdf, pdf_obj *page,
         copy_profile_label(result->output_profile, sizeof(result->output_profile),
                            name && *name ? name : "ICC");
         result->output_role = page_intent ? VOVE_OUTPUT_PAGE : VOVE_OUTPUT_DOCUMENT;
+        result->intent_kind = intent_kind;
     }
     fz_drop_colorspace(ctx, target);
 }
@@ -665,7 +713,15 @@ void vove_mupdf_render_pdf(FILE *source, const struct vove_mupdf_request *reques
                                        name && *name ? name : "ICC");
                     result->source_role = VOVE_SOURCE_ICC;
                 }
-                format_object_profiles(result->object_profiles, sizeof(result->object_profiles), audit);
+                const int pdf_page = result->source_role == VOVE_SOURCE_OBJECTS;
+                format_object_profiles(result->object_profiles, sizeof(result->object_profiles),
+                                       pdf_page ? VECTOR | IMAGE : 0, audit);
+                if (pdf_page) {
+                    result->vector_paint = audit->vector_paint;
+                    result->image_paint = audit->image_paint;
+                    format_object_profiles(result->vector_profiles, sizeof(result->vector_profiles), VECTOR, audit);
+                    format_object_profiles(result->image_profiles, sizeof(result->image_profiles), IMAGE, audit);
+                }
                 result->status = VOVE_MUPDF_SUCCESS;
                 result->width = (uint32_t)width;
                 result->height = (uint32_t)height;

@@ -618,6 +618,11 @@ WorkerResult execute_document_job_native(const NativeJobIo io, const WorkerJob &
     case VOVE_SOURCE_DEFERRED: break;
     }
     report.objects = rendered.object_profiles;
+    if (report.source == color::SourceProfile::per_object) {
+        report.paint = {rendered.vector_paint, rendered.image_paint,
+                        rendered.intent_kind ? rendered.intent_kind : '-',
+                        rendered.page_intent != 0, rendered.vector_profiles, rendered.image_profiles};
+    }
     switch (rendered.output_role) {
     case VOVE_OUTPUT_NONE: break;
     case VOVE_OUTPUT_DOCUMENT: report.output = color::OutputProfile::document; break;

@@ -48,6 +48,12 @@ struct vove_mupdf_result {
     enum vove_source_profile source_role;
     enum vove_output_profile output_role;
     char object_profiles[161];
+    char vector_profiles[161];
+    char image_profiles[161];
+    unsigned int vector_paint;
+    unsigned int image_paint;
+    char intent_kind;
+    int page_intent;
     char output_profile[97];
     char diagnostic[513];
 };

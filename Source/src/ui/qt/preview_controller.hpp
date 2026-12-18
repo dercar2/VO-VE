@@ -162,6 +162,7 @@ class PreviewController final : public QObject {
     [[nodiscard]] const QString &selectedColorSummary() const noexcept {
         return selectedColorSummary_;
     }
+    [[nodiscard]] const QString &selectedColorDetails() const noexcept { return selectedColorDetails_; }
     [[nodiscard]] bool forcedPreviewActive() const noexcept {
         return selectedPreviewExtended_;
     }
@@ -227,6 +228,7 @@ class PreviewController final : public QObject {
     QImage folderPlaceholder_;
     qint64 selectedMosaicKey_{};
     QString selectedColorSummary_;
+    QString selectedColorDetails_;
     qulonglong selectedCatalogEntryId_{};
     qulonglong selectedEntryId_{};
     std::uint32_t selectedPageIndex_{};
