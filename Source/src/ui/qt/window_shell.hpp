@@ -30,6 +30,7 @@ class CatalogToolButton;
 class CatalogView;
 class DirectoryTreeView;
 class FavoritesView;
+class FileDetailsLabel;
 class NavigationButton;
 class PageButton;
 class PageIndicator;
@@ -56,6 +57,7 @@ struct ViewerWidgets {
     AddressField *pathEdit{};
     PlacesHeaderButton *copyAddressButton{};
     QAction *chooseFolderAction{};
+    QAction *newWindowAction{};
     QWidget *favoritesHeader{};
     PlacesHeaderButton *addFavoriteButton{};
     QWidget *trashFavoriteDock{};
@@ -80,7 +82,7 @@ struct ViewerWidgets {
     QLabel *previewFormat{};
     QLabel *previewSupport{};
     QLabel *status{};
-    QLabel *fileDetails{};
+    FileDetailsLabel *fileDetails{};
     NavigationButton *backButton{};
     NavigationButton *forwardButton{};
     NavigationButton *historyButton{};
@@ -144,7 +146,7 @@ struct WindowShellCallbacks {
 class WindowShell final : public QObject {
   public:
     explicit WindowShell(QMainWindow &window, WindowShellCallbacks callbacks = {},
-                         const QString &translation_directory = {});
+                         const QString &translation_directory = {}, const WindowShell *origin = nullptr);
     ~WindowShell() override;
     [[nodiscard]] const ViewerWidgets &widgets() const noexcept { return widgets_; }
     [[nodiscard]] AppTheme theme() const noexcept { return theme_; }
@@ -170,7 +172,7 @@ class WindowShell final : public QObject {
     QMainWindow &window_;
     ViewerWidgets widgets_;
     WindowShellCallbacks callbacks_;
-    std::unique_ptr<TranslationManager> translations_;
+    std::shared_ptr<TranslationManager> translations_;
     AppTheme theme_{AppTheme::blue};
     AppLanguage language_{AppLanguage::english};
     double mainShare_{0.60};

@@ -479,11 +479,7 @@ void FileCommandController::Impl::set_create_directory_in_flight(const bool in_f
 OperationAvailability FileCommandController::Impl::operation_availability() const {
     const auto view = catalog();
     return {
-        .mutation_busy = renameInFlight_ || deleteInFlight_ || transferInFlight_ ||
-            createDirectoryInFlight_ || fileOperationService_.busy() ||
-            batchRenameCoordinator_.busy() || permanentDeleteCoordinator_.busy() ||
-            trashCoordinator_.busy() || fileTransferCoordinator_.busy() ||
-            directoryTransferService_.busy() || objectTransferQueue_.busy(),
+        .mutation_busy = mutation_in_flight() || backend_busy() || peer_occupied(),
         .pending_rename = pendingRenameOperation_.has_value(),
         .external_drop_pending = pendingExternalDirectoryDrop_.has_value() ||
                                  pendingExternalTransferDrop_.has_value(),
@@ -545,7 +541,7 @@ bool FileCommandController::Impl::can_close() const {
     return !mutation_in_flight() && !backend_busy();
 }
 bool FileCommandController::Impl::trash_cleanup_allowed() const {
-    return !deleteInFlight_ && !trashCoordinator_.busy();
+    return !peer_occupied() && !deleteInFlight_ && !trashCoordinator_.busy();
 }
 bool FileCommandController::Impl::readers_idle() const { return ports_.readers_idle(); }
 bool FileCommandController::Impl::recovery_pending() const {
@@ -612,6 +608,7 @@ void FileCommandController::Impl::update_rename_action() {
 }
 
 bool FileCommandController::Impl::refresh_or_recover() {
+    if (peer_occupied()) return ports_.show_peer_recovery && ports_.show_peer_recovery();
     return show_unfinished_operation_dialog();
 }
 
@@ -742,6 +739,16 @@ FileCommandController::FileCommandController(FileCommandPorts ports, FileCommand
 FileCommandController::~FileCommandController() = default;
 OperationAvailability FileCommandController::availability() const { return impl_->operation_availability(); }
 bool FileCommandController::busy() const { return mutation_in_flight() || impl_->backend_busy(); }
+// GUI-thread state only. Never consult another window's availability here:
+// it would recurse, and a live journal must not be interpreted as recovery.
+bool FileCommandController::owns_operation() const {
+    return busy() || recovery_pending() || journal_blocked() || impl_->pendingRenameOperation_ ||
+           impl_->pendingDirectoryTransferBatch_ || impl_->pendingTransferPreparation_ ||
+           impl_->pendingCreateDirectoryPreparation_ || impl_->pendingDirectoryPreparation_ ||
+           impl_->pendingExternalTransferDrop_ || impl_->trashConfirmationInProgress_ ||
+           (impl_->pendingExternalDirectoryDrop_ &&
+            impl_->pendingExternalDirectoryDrop_->intent == ExternalDirectoryDropIntent::transfer);
+}
 bool FileCommandController::mutation_in_flight() const { return impl_->mutation_in_flight(); }
 bool FileCommandController::catalog_tools_busy() const { return impl_->catalog_tools_busy(); }
 bool FileCommandController::input_preparation_pending() const {
@@ -762,7 +769,7 @@ bool FileCommandController::can_paste_objects() const {
            !state.trash_confirmation && !impl_->pendingDirectoryPreparation_;
 }
 bool FileCommandController::drop_transfer_allowed() const {
-    return !busy() && !recovery_pending() && !journal_blocked();
+    return !impl_->peer_occupied() && !busy() && !recovery_pending() && !journal_blocked();
 }
 bool FileCommandController::external_drop_validation_allowed() const {
     return !impl_->renameEditor_.dialog && !input_preparation_pending() && impl_->dropProbeSource_.idle();
@@ -772,7 +779,9 @@ bool FileCommandController::refresh_or_recover() { return impl_->refresh_or_reco
 CurrentOperationJournalState FileCommandController::refresh_current_operation_journal_state() { return impl_->refresh_current_operation_journal_state(); }
 void FileCommandController::update_actions() { impl_->update_rename_action(); }
 void FileCommandController::load_recovery_state() { impl_->load_recovery_state(); }
-bool FileCommandController::save_recovery_state() { return impl_->persist_directory_transfer_recovery_state(); }
+bool FileCommandController::save_recovery_state() {
+    return !impl_->peer_occupied() && impl_->persist_directory_transfer_recovery_state();
+}
 const std::filesystem::path &FileCommandController::journal_path() const { return impl_->currentOperationJournalPath_; }
 const std::filesystem::path &FileCommandController::trash_manifest_directory() const { return impl_->trashManifestDirectory_; }
 QString FileCommandController::status() const { return impl_->operationStatus_; }

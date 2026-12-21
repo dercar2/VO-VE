@@ -59,6 +59,7 @@ RecoveryChoice show_recovery_actions(QWidget *owner, const QStringList &report,
 } // namespace
 
 CurrentOperationJournalState FileCommandController::Impl::refresh_current_operation_journal_state() {
+    if (peer_occupied()) return CurrentOperationJournalState::blocked;
     const auto loaded_operation =
         fileops::CurrentOperationJournalStore(currentOperationJournalPath_).read();
     const auto delete_recovery =
@@ -669,6 +670,7 @@ void FileCommandController::Impl::forget_directory_transfer_recovery_state() {
 }
 
 bool FileCommandController::Impl::show_unfinished_operation_dialog() {
+    if (peer_occupied()) return false;
     if (recoveryDialogOpen_) return true;
     if (mutation_in_flight() || backend_busy()) {
         operationStatus_ =

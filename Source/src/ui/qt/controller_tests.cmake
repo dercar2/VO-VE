@@ -47,6 +47,7 @@ vove_register_focused_controller_test(vove-directory-transfer-settings-tests)
 # No models, MainWindow, preview processes or file-command workflows are linked here.
 set(vove_window_shell_test_sources
     window_shell.cpp
+    file_details_label.cpp
     places_header_button.cpp
     catalog_tool_button.cpp
     create_folder_button.cpp
@@ -150,7 +151,7 @@ vove_register_focused_controller_test(vove-preview-controller-tests)
 set_tests_properties(vove-preview-controller-tests PROPERTIES TIMEOUT 90)
 
 # Status tests require no catalog/backend implementation.
-set(vove_status_presenter_test_sources status_presenter.cpp operation_notice.cpp)
+set(vove_status_presenter_test_sources status_presenter.cpp file_details_label.cpp operation_notice.cpp)
 add_executable(vove-status-presenter-tests
     "${PROJECT_SOURCE_DIR}/tests/ui/status_presenter_test.cpp"
     ${vove_status_presenter_test_sources})

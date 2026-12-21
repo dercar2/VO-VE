@@ -1,4 +1,5 @@
 #include "status_presenter.hpp"
+#include "file_details_label.hpp"
 
 #include "operation_notice.hpp"
 
@@ -47,7 +48,7 @@ QString format_drag_status(const DragStatusMessage &message) {
 
 } // namespace
 
-StatusPresenter::StatusPresenter(QLabel &status, QLabel &file_details, QLabel &preview_size,
+StatusPresenter::StatusPresenter(QLabel &status, FileDetailsLabel &file_details, QLabel &preview_size,
                                  OperationNotice *notice, QObject *parent)
     : QObject(parent), status_(&status), fileDetails_(&file_details), previewSize_(&preview_size), notice_(notice),
       operationStatusPulseTimer_(this) {
@@ -153,12 +154,7 @@ void StatusPresenter::renderFileDetails() {
     if (previewSize_) previewSize_->setVisible(single_file);
     if (!fileDetails_) return;
     const auto text = single_file ? selectedColorSummary_ : QString{};
-    if (fileDetails_->text() != text)
-        fileDetails_->setText(text);
-    // Two pages can share the same output ICC and differ in their source profiles.
-    const auto &tip = selectedColorDetails_.isEmpty() ? text : selectedColorDetails_;
-    fileDetails_->setToolTip(text.isEmpty() ? QString{} :
-        QStringLiteral("<span>%1</span>").arg(tip.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"))));
+    fileDetails_->setDetails(text, selectedColorDetails_);
     fileDetails_->setVisible(!text.isEmpty());
 }
 

@@ -82,6 +82,8 @@ struct FileCommandPorts {
     std::function<void()> stop_animation;
     std::function<void()> stop_preview_readers;
     std::function<bool()> readers_idle;
+    std::function<bool()> peer_occupied{};
+    std::function<bool()> show_peer_recovery{};
     std::function<void()> suspend_preview_dispatch;
     std::function<void(int delay_ms)> resume_preview_dispatch;
     std::function<void(const QString &path)> mark_preview_unverified;
@@ -145,6 +147,7 @@ class FileCommandController final : public QObject {
     [[nodiscard]] bool automatic_refresh_blocked() const;
     [[nodiscard]] bool recovery_pending() const;
     [[nodiscard]] bool journal_blocked() const;
+    [[nodiscard]] bool owns_operation() const;
     [[nodiscard]] bool readers_idle() const;
     [[nodiscard]] bool can_paste_objects() const;
     // Target/mode/authentication checks remain in DropRouter. Global search is a valid

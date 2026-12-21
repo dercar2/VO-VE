@@ -244,9 +244,9 @@ void DropRouter::scroll_drag_target() {
     bar->setValue(bar->value() + step);
     if (!view || dragScrollView_ != view) return;
     const auto hover = dragScrollHover_;
-    const auto target = target_at(view, false, dragScrollPosition_, state, hover.internal, false);
+    const auto target = target_at(view, false, dragScrollPosition_, state, hover.local, false);
     const auto available = target.pin ? hover.can_pin :
-        target.transfer && !(hover.internal && state.global_search && target.trash);
+        target.transfer && !(hover.search_source && target.trash);
     if (available) show_target_feedback(target, hover.count, hover.shift, hover.internal);
     else clear_target_feedback();
 }
@@ -311,28 +311,42 @@ bool DropRouter::eventFilter(QObject *watched, QEvent *event) {
         drop->accept();
         return true;
     }
-    const auto from_view = [drop](const QAbstractItemView *view) {
-        return trusted_internal_drop_source(drop->source(), view, view ? view->viewport() : nullptr);
+    const QObject *source = drop->source();
+#ifdef VOVE_TEST_ALLOW_SYNTHETIC_INTERNAL_DRAG
+    if (!source) source = mime->property("testDragSource").value<QObject *>();
+#endif
+    const auto from_view = [source](const QAbstractItemView *view) {
+        return trusted_internal_drop_source(source, view, view ? view->viewport() : nullptr);
     };
     if (from_view(views_.favorites) || from_view(views_.trash_favorite)) return reject();
     const auto has_tree = mime->hasFormat(QString::fromLatin1(directoryTreeDragMime));
-    auto catalog_source = from_view(views_.catalog);
-    auto tree_source = from_view(views_.tree);
+    auto *origin = this;
+    if (source && (has_private || has_tree) && callbacks_.peer_source)
+        if (auto *peer = callbacks_.peer_source(source)) origin = peer;
+    auto catalog_source = from_view(origin->views_.catalog);
+    auto tree_source = from_view(origin->views_.tree);
 #ifdef VOVE_TEST_ALLOW_SYNTHETIC_INTERNAL_DRAG
-    catalog_source = catalog_source || drop->source() == nullptr;
-    tree_source = tree_source || drop->source() == nullptr;
+    catalog_source = catalog_source || source == nullptr;
+    tree_source = tree_source || source == nullptr;
 #endif
     QList<core::DirectoryEntry> entries;
-    const auto internal = has_private && catalog_source && model_.decode_internal_drag(mime, entries);
+    const auto internal = has_private && catalog_source && origin->model_.decode_internal_drag(mime, entries);
     const auto tree_drag = !has_private && has_tree && tree_source;
     if ((has_private && !internal) || (has_tree && !tree_drag)) return reject();
-    if (internal && state.global_search && (!views_.catalog || !views_.catalog->dragEnabled() ||
-        !std::ranges::all_of(entries, [this](const auto &entry) {
-            const auto *current = model_.entry_for_id(entry.id);
+    const auto local = internal && origin == this;
+    if (origin != this && !origin->callbacks_.state) return reject();
+    const auto source_state = origin == this ? state : origin->callbacks_.state();
+    const auto search_source = internal && source_state.global_search;
+    if (internal && (!local || search_source) &&
+        (!origin->views_.catalog || !origin->views_.catalog->dragEnabled() ||
+        !std::ranges::all_of(entries, [origin](const auto &entry) {
+            const auto *current = origin->model_.entry_for_id(entry.id);
             return current && same_snapshot(*current, entry);
         }))) return reject();
     const auto position = drop->position().toPoint();
-    const auto target = target_at(target_view, header, position, state, internal, tree_drag);
+    const auto same_grid = local || (internal && !search_source && !source_state.recursive_view &&
+        PlacesController::same_directory_path(source_state.current_path, state.current_path));
+    const auto target = target_at(target_view, header, position, state, same_grid, tree_drag);
     QStringList paths;
     if (internal) for (const auto &entry : entries) paths.push_back(QString::fromUtf8(entry.path_utf8));
     else {
@@ -346,19 +360,23 @@ bool DropRouter::eventFilter(QObject *watched, QEvent *event) {
         }
         paths = externalPaths_;
     }
-    const auto validate_available = callbacks_.can_validate_external && callbacks_.can_validate_external();
-    const auto transfer_available = callbacks_.can_transfer && callbacks_.can_transfer();
-    const auto recovery = callbacks_.recovery_pending && callbacks_.recovery_pending();
-    const auto needs_validation = !internal || state.global_search;
+    // Global results must be revalidated against the original search generation.
+    const auto &commands = internal ? origin->callbacks_ : callbacks_;
+    const auto validate_available = commands.can_validate_external && commands.can_validate_external();
+    const auto transfer_available = commands.can_transfer && commands.can_transfer() &&
+        (origin == this || (callbacks_.can_transfer && callbacks_.can_transfer()));
+    const auto recovery = commands.recovery_pending && commands.recovery_pending();
+    const auto needs_validation = !internal || search_source;
     const auto can_validate = !needs_validation || validate_available;
     const auto can_pin = (!internal || directories_only(entries)) && (tree_drag || can_validate);
     const auto can_transfer = transfer_available && can_validate && (!internal || objects_only(entries));
     const auto available = !paths.isEmpty() && (target.pin ? can_pin :
-        target.transfer && can_transfer && !(internal && state.global_search && target.trash));
+        target.transfer && can_transfer && !(search_source && target.trash));
     auto *scroll_view = !is_drop && !recovery && !paths.isEmpty() && can_transfer &&
         (catalog || (!tree_drag && (tree || favorites))) ? target_view : nullptr;
     const auto shift = drop->modifiers().testFlag(Qt::ShiftModifier);
-    const ScrollHover hover{static_cast<int>(paths.size()), internal, needs_validation, can_pin, shift};
+    const ScrollHover hover{static_cast<int>(paths.size()), internal, needs_validation, can_pin, shift,
+                            same_grid, search_source};
     const auto accept_hover = [drop](const bool scrolling) {
         drop->setDropAction(Qt::CopyAction);
         if (scrolling) static_cast<QDragMoveEvent *>(drop)->accept(QRect{});
@@ -393,17 +411,19 @@ bool DropRouter::eventFilter(QObject *watched, QEvent *event) {
     clear_feedback();
     bool accepted{};
     if (target.pin) {
-        if (tree_drag || (internal && !state.global_search)) {
+        if (tree_drag || (internal && !search_source)) {
             if (callbacks_.pin_requested) { callbacks_.pin_requested(paths); accepted = true; }
         } else if (callbacks_.begin_external_directory_validation)
             accepted = callbacks_.begin_external_directory_validation(paths);
-    } else if (internal && !state.global_search) {
+    } else if (internal && !search_source) {
         if (target.trash) {
-            if (callbacks_.trash_requested) accepted = callbacks_.trash_requested(entries);
-        } else if (callbacks_.transfer_requested) accepted = callbacks_.transfer_requested(entries, target.path, kind);
-    } else if (callbacks_.begin_external_transfer_validation)
-        accepted = callbacks_.begin_external_transfer_validation(paths, target.path, kind, target.trash,
-            internal && state.global_search ? entries : QList<core::DirectoryEntry>{});
+            if (commands.trash_requested) accepted = commands.trash_requested(entries);
+        } else if (!local && callbacks_.receive_objects) {
+            accepted = callbacks_.receive_objects(entries, target.path, kind);
+        } else if (commands.transfer_requested) accepted = commands.transfer_requested(entries, target.path, kind);
+    } else if (commands.begin_external_transfer_validation)
+        accepted = commands.begin_external_transfer_validation(paths, target.path, kind, target.trash,
+            search_source ? entries : QList<core::DirectoryEntry>{});
     if (accepted) { drop->setDropAction(Qt::CopyAction); drop->accept(); }
     else drop->ignore();
     return true;

@@ -172,7 +172,7 @@ bool FileCommandController::Impl::begin_external_directory_drop(const ExternalDi
     if (paths.isEmpty() || pendingExternalDirectoryDrop_ || pendingExternalTransferDrop_ ||
         pendingDirectoryPreparation_ || !dropProbeSource_.idle() ||
         (intent == ExternalDirectoryDropIntent::open && paths.size() != 1) ||
-        (intent == ExternalDirectoryDropIntent::transfer && transfer_destination.isEmpty())) {
+        (intent == ExternalDirectoryDropIntent::transfer && (transfer_destination.isEmpty() || peer_occupied()))) {
         return false;
     }
 
@@ -206,7 +206,7 @@ bool FileCommandController::Impl::begin_external_transfer_drop(QStringList paths
                                               const bool trash_target,
                                               const bool clipboard_copy,
                                               QList<core::DirectoryEntry> search_entries) {
-    if (paths.isEmpty() ||
+    if (peer_occupied() || paths.isEmpty() ||
         static_cast<std::size_t>(paths.size()) > fileops::kMaximumFileTransferItems ||
         (!search_entries.isEmpty() && search_entries.size() != paths.size()) ||
         (!trash_target && destination_directory.trimmed().isEmpty()) ||

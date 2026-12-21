@@ -659,6 +659,10 @@ preview</source>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="6723"/>
+        <source>New window</source>
+        <translation>Новое окно</translation>
+    </message>
+    <message>
         <source>Choose folder</source>
         <translation>Выбрать папку</translation>
     </message>

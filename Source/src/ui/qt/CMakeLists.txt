@@ -79,6 +79,7 @@ set(vove_window_components
     drop_router.cpp
     trash_controller.cpp
     status_presenter.cpp
+    file_details_label.cpp
     navigation_history.cpp
     navigation_history.hpp
     selection_command.cpp
@@ -1455,7 +1456,8 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     set_tests_properties(vove-object-recovery-ui-tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_OBJECT_RECOVERY_ONLY=1" TIMEOUT 45)
     if(WIN32)
-        set_tests_properties(vove-object-recovery-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(vove-object-recovery-ui-tests vove-windows-f5-recovery-ui-tests
+            vove-directory-archive-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
     endif()
     add_test(NAME vove-search-dnd-ui-tests COMMAND vove-qt-shell-tests)
@@ -1469,10 +1471,13 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     set_tests_properties(vove-folder-rename-ui-tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_RENAME_CLIPBOARD_ONLY=1" TIMEOUT 120)
     add_test(NAME vove-clipboard-ui-tests COMMAND vove-qt-shell-tests)
+    add_test(NAME vove-multi-window-ui-tests COMMAND vove-qt-shell-tests)
+    set_tests_properties(vove-multi-window-ui-tests PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_MULTI_WINDOW_ONLY=1" TIMEOUT 90 LABELS "ui-focused")
     set_tests_properties(vove-clipboard-ui-tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;VOVE_RENAME_CLIPBOARD_ONLY=2" TIMEOUT 120)
     if(WIN32)
-        set_tests_properties(vove-folder-rename-ui-tests vove-clipboard-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
+        set_tests_properties(vove-folder-rename-ui-tests vove-clipboard-ui-tests vove-multi-window-ui-tests PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
     endif()
     set_tests_properties(vove-mixed-transfer-ui-tests PROPERTIES

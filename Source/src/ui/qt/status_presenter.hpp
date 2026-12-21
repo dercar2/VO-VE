@@ -17,6 +17,7 @@ class QLabel;
 namespace vove::ui {
 
 class OperationNotice;
+class FileDetailsLabel;
 
 struct TrashStatusSummary {
     bool available{};
@@ -55,7 +56,7 @@ struct DragStatusMessage {
 // activity updates must never resurrect it or decide whether a command is allowed.
 class StatusPresenter final : public QObject {
   public:
-    explicit StatusPresenter(QLabel &status, QLabel &file_details, QLabel &preview_size,
+    explicit StatusPresenter(QLabel &status, FileDetailsLabel &file_details, QLabel &preview_size,
                              OperationNotice *notice = nullptr, QObject *parent = nullptr);
     ~StatusPresenter() override;
 
@@ -88,7 +89,7 @@ class StatusPresenter final : public QObject {
     void renderFileDetails();
 
     QPointer<QLabel> status_;
-    QPointer<QLabel> fileDetails_;
+    QPointer<FileDetailsLabel> fileDetails_;
     QPointer<QLabel> previewSize_;
     QPointer<OperationNotice> notice_;
     CatalogStatusSnapshot catalog_;

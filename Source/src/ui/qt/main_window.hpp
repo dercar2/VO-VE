@@ -17,6 +17,7 @@ class CatalogController;
 class DirectoryItemDelegate;
 class DropRouter;
 class FileCommandController;
+class MainWindow;
 class NavigationController;
 class PlacesController;
 class PreviewController;
@@ -28,6 +29,19 @@ struct FileCommandActionState;
 struct FileSelectionActionState;
 struct ViewerStyle;
 
+// Non-owning, most recently activated first. Windows outlive their opener.
+class WindowSession final {
+  public:
+    [[nodiscard]] MainWindow *current() const;
+    bool deliver(const QStringList &paths);
+    void shutdown();
+
+  private:
+    friend class MainWindow;
+    QList<MainWindow *> windows_;
+    QString journalOverride_;
+};
+
 class MainWindow final : public QMainWindow {
   public:
     explicit MainWindow(QString initial_path = {}, QWidget *parent = nullptr,
@@ -35,11 +49,13 @@ class MainWindow final : public QMainWindow {
                         fileops::FileOperationServiceOptions file_operation_options = {},
                         const QString &batch_journal_override = {},
                         fileops::FileTransferServiceOptions file_transfer_options = {},
-                        QString global_search_helper_override = {});
+                        QString global_search_helper_override = {}, MainWindow *origin = nullptr);
     ~MainWindow() override;
 
     void open_external_path(const QString &path, bool select_file = false);
     void open_external_paths(const QStringList &paths);
+    [[nodiscard]] std::shared_ptr<WindowSession> session() const { return session_; }
+    MainWindow *new_window();
 
     // UI-thread boundary for future read-only commands, including print composition.
     [[nodiscard]] SelectionSnapshot selection_snapshot() const;
@@ -47,6 +63,7 @@ class MainWindow final : public QMainWindow {
 
   protected:
     void closeEvent(QCloseEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
   private:
     void connect_commands();
@@ -59,13 +76,19 @@ class MainWindow final : public QMainWindow {
     void apply_selection_presentation(const FileSelectionActionState &state);
     void schedule_settings_save();
     [[nodiscard]] WindowSettingsSnapshot capture_settings() const;
-    void restore_settings();
+    void restore_settings(const MainWindow *origin);
+    void share_preferences();
+    void sync_external_applications();
+    bool peer_occupied() const;
+    void notify_peers();
+    void detach_window();
     void show_settings_dialog();
     void show_update_dialog();
     void show_components_dialog();
     void open_external_items_in_parent(const QStringList &paths);
     void refresh_after_rename(const QStringList &paths);
 
+    std::shared_ptr<WindowSession> session_;
     WindowSettingsSnapshot preferences_;
     std::unique_ptr<WindowSettings> settings_;
     std::unique_ptr<WindowShell> shell_;
@@ -81,6 +104,9 @@ class MainWindow final : public QMainWindow {
     std::unique_ptr<DropRouter> drops_;
     bool restoringSettings_{};
     bool shuttingDown_{};
+    bool occupied_{};
+    bool peerUpdatePending_{};
+    bool readersSuspended_{};
     // Last displayed flags only. Command handlers always validate against FileCommands.
     bool presentedTrashView_{};
     bool presentedSelectionMutationEnabled_{};

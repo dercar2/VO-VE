@@ -1,4 +1,5 @@
 #include "window_shell.hpp"
+#include "file_details_label.hpp"
 #include "catalog_tool_button.hpp"
 #include "create_folder_button.hpp"
 #include "drag_views.hpp"
@@ -62,26 +63,6 @@ constexpr int trashFavoriteKind = 1;
 bool is_trash_favorite(const QListWidgetItem *item) {
     return item && item->data(favoriteKindRole).toInt() == trashFavoriteKind;
 }
-
-class FileDetailsLabel final : public QLabel {
-  public:
-    explicit FileDetailsLabel(QWidget *parent) : QLabel(parent) {
-        setObjectName(QStringLiteral("fileDetailsStatus"));
-        setTextFormat(Qt::PlainText);
-        setAlignment(Qt::AlignRight | Qt::AlignVCenter | Qt::AlignAbsolute);
-    }
-
-    QSize minimumSizeHint() const override { return {0, QLabel::minimumSizeHint().height()}; }
-
-  protected:
-    void paintEvent(QPaintEvent *) override {
-        const auto area = contentsRect();
-        QPainter painter(this);
-        painter.setPen(palette().color(foregroundRole()));
-        painter.drawText(area, static_cast<int>(alignment()) | Qt::TextSingleLine,
-                         fontMetrics().elidedText(text(), Qt::ElideRight, area.width()));
-    }
-};
 
 struct ThemeColors {
     QString window;
@@ -439,6 +420,10 @@ void WindowShell::build_ui() {
     widgets_.logoButton->setFocusPolicy(Qt::StrongFocus);
     widgets_.mainMenu = new QMenu(widgets_.logoButton);
     widgets_.mainMenu->setObjectName(QStringLiteral("mainMenu"));
+    widgets_.newWindowAction = widgets_.mainMenu->addAction(QString());
+    widgets_.newWindowAction->setObjectName(QStringLiteral("newWindowAction"));
+    widgets_.newWindowAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_N));
+    window_.addAction(widgets_.newWindowAction);
     widgets_.languageMenu = widgets_.mainMenu->addMenu(QString());
     widgets_.languageMenu->setObjectName(QStringLiteral("languageMenu"));
     widgets_.languageMenu->menuAction()->setObjectName(QStringLiteral("languageMenuAction"));
@@ -932,6 +917,7 @@ void WindowShell::retranslate() {
     const auto trash_row_height = std::max(24, widgets_.trashFavorite->sizeHintForRow(0));
     widgets_.trashFavorite->setFixedHeight(trash_row_height);
     widgets_.chooseFolderAction->setText(QCoreApplication::translate("MainWindow", "Choose folder"));
+    widgets_.newWindowAction->setText(QCoreApplication::translate("MainWindow", "New window"));
     widgets_.chooseFolderAction->setToolTip(widgets_.chooseFolderAction->text());
     const auto add_favorite_text =
         QCoreApplication::translate("MainWindow", "Add current folder to Favorites");
@@ -1090,8 +1076,11 @@ void WindowShell::apply_theme(const AppTheme theme) {
     palette.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#182126")));
     palette.setColor(QPalette::Mid, QColor(colors.border));
     palette.setColor(QPalette::PlaceholderText, QColor(colors.muted));
-    qApp->setPalette(palette);
-    qApp->setStyleSheet(theme_style_sheet(colors));
+    const auto stylesheet = theme_style_sheet(colors);
+    if (qApp->styleSheet() != stylesheet) {
+        qApp->setPalette(palette);
+        qApp->setStyleSheet(stylesheet);
+    }
     // Installing the first style sheet restores platform popup fonts in Qt.
     apply_interface_font(language_);
     widgets_.favorites->set_drop_target_theme(QColor(colors.hover), QColor(QStringLiteral("#F5A623")));
@@ -1108,9 +1097,9 @@ void WindowShell::apply_theme(const AppTheme theme) {
     widgets_.listView->viewport()->update();
 }
 WindowShell::WindowShell(QMainWindow &window, WindowShellCallbacks callbacks,
-                         const QString &translation_directory)
+                         const QString &translation_directory, const WindowShell *origin)
     : QObject(&window), window_(window), callbacks_(std::move(callbacks)),
-      translations_(std::make_unique<TranslationManager>(translation_directory)) {
+      translations_(origin ? origin->translations_ : std::make_shared<TranslationManager>(translation_directory)) {
     install_main_menu_dialog_frames(&window_);
     build_ui();
     window_.installEventFilter(this);

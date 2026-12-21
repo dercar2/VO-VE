@@ -1,7 +1,7 @@
-# VO-VE 1.1.5 Distribution
+# VO-VE 1.2.0 Distribution
 
-Application source commit: 21f61af25ed90c8ef9a5ab188337599da27d63cf.
-Build label: PDF-ICC-20261218.
+Application source commit: da6d2bf78985eeb7a4230f578931d78b8e84845b.
+Build label: MULTIWINDOW-20261221.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

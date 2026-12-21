@@ -264,6 +264,7 @@ class FileCommandController::Impl final : public QObject {
     bool automatic_refresh_blocked() const;
     bool backend_busy() const;
     bool can_close() const;
+    bool peer_occupied() const { return ports_.peer_occupied && ports_.peer_occupied(); }
     bool trash_cleanup_allowed() const;
     bool readers_idle() const;
     bool recovery_pending() const;

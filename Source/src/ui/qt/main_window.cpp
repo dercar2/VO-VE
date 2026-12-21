@@ -46,12 +46,14 @@
 #include <QLabel>
 #include <QSettings>
 #include <QScrollBar>
+#include <QScreen>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QTimer>
 #include <QToolButton>
 
+#include <algorithm>
 #include <utility>
 
 namespace vove::ui {
@@ -64,14 +66,17 @@ QString application_version() {
 
 MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_helper_override,
     fileops::FileOperationServiceOptions file_operation_options, const QString &batch_journal_override,
-    fileops::FileTransferServiceOptions file_transfer_options, QString global_search_helper_override)
-    : QMainWindow(parent), settings_(std::make_unique<WindowSettings>()) {
+    fileops::FileTransferServiceOptions file_transfer_options, QString global_search_helper_override,
+    MainWindow *origin)
+    : QMainWindow(parent), session_(origin ? origin->session_ : std::make_shared<WindowSession>()),
+      settings_(std::make_unique<WindowSettings>()) {
+    if (!origin) session_->journalOverride_ = batch_journal_override;
     install_main_menu_dialog_frames(this);
     shell_ = std::make_unique<WindowShell>(*this, WindowShellCallbacks{
-        .preferences_changed = [this] { schedule_settings_save(); },
+        .preferences_changed = [this] { share_preferences(); schedule_settings_save(); },
         .language_changed = [this](AppLanguage) { retranslate_modules(); },
         .style_changed = [this](const ViewerStyle &style) { apply_style(style); },
-    });
+    }, QString{}, origin ? origin->shell_.get() : nullptr);
     const auto &w = shell_->widgets();
     catalog_ = std::make_unique<CatalogController>(std::move(global_search_helper_override));
     delegate_ = std::make_unique<DirectoryItemDelegate>();
@@ -118,6 +123,17 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
         .message = [this](const QString &text) { status_->setOperationMessage(text); },
     });
     FileCommandPorts ports;
+    ports.peer_occupied = [this] { return peer_occupied(); };
+    ports.show_peer_recovery = [this] {
+        for (auto *peer : std::as_const(session_->windows_)) {
+            if (peer == this || peer->commands_->busy() ||
+                !(peer->commands_->recovery_pending() || peer->commands_->journal_blocked())) continue;
+            peer->open_external_paths({});
+            peer->commands_->show_unfinished_operation_dialog();
+            return true;
+        }
+        return false;
+    };
     ports.dialog_owner = this;
     ports.selection = [this] { return selection_ ? selection_->selection_snapshot() : SelectionSnapshot{}; };
     ports.selection_for_actions = [this] { return selection_ ? selection_->action_summary() : SelectionActionSummary{}; };
@@ -156,12 +172,34 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
         return trash_ ? trash_->operation_items(manifest) : std::size_t{};
     };
     ports.begin_preview_generation = [this](bool clear) { preview_->startGeneration(clear); };
-    ports.clear_pending_mosaics = [this] { preview_->cancelFolderPreviews(); };
+    ports.clear_pending_mosaics = [this] {
+        for (auto *window : std::as_const(session_->windows_)) window->preview_->cancelFolderPreviews();
+    };
     ports.stop_animation = [this] { preview_->stopSelectedAnimation(); };
     ports.stop_preview_readers = [this] { preview_->pauseReaders(); };
-    ports.readers_idle = [this] { return preview_->readersIdle(); };
-    ports.suspend_preview_dispatch = [this] { preview_->suspendDispatch(); };
-    ports.resume_preview_dispatch = [this](int delay) { preview_->resume(delay); };
+    ports.readers_idle = [this] {
+        if (!preview_->readersIdle()) return false;
+        if (readersSuspended_)
+            for (auto *peer : std::as_const(session_->windows_))
+                if (peer != this && !peer->preview_->readersIdle()) return false;
+        return true;
+    };
+    ports.suspend_preview_dispatch = [this] {
+        preview_->suspendDispatch();
+        if (readersSuspended_) return;
+        readersSuspended_ = true;
+        for (auto *peer : std::as_const(session_->windows_)) {
+            if (peer == this) continue;
+            peer->preview_->suspendDispatch();
+            if (!peer->preview_->readersIdle()) peer->preview_->startGeneration(false);
+        }
+    };
+    ports.resume_preview_dispatch = [this](int delay) {
+        preview_->resume(delay);
+        if (!std::exchange(readersSuspended_, false)) return;
+        for (auto *peer : std::as_const(session_->windows_))
+            if (peer != this) peer->preview_->resume(delay);
+    };
     ports.mark_preview_unverified = [this](const QString &path) { preview_->markPreviewUnverified(path); };
     ports.mark_all_previews_unverified = [this] { preview_->markAllPreviewsUnverified(); };
     ports.status_changed = [this](const QString &text) { status_->setOperationMessage(text); };
@@ -176,10 +214,23 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
     ports.reveal_paths = [this](const QStringList &paths) { navigation_->reveal_after_refresh(paths); };
     ports.refresh_after_rename = [this](const QString &path) { refresh_after_rename({path}); };
     ports.refresh_after_batch_rename = [this](const QStringList &paths) { refresh_after_rename(paths); };
-    ports.load_trash_catalog = [this](bool discover) { if (trash_) trash_->load(discover); };
+    ports.load_trash_catalog = [this](bool discover) {
+        if (trash_) trash_->load(discover);
+        for (auto *peer : std::as_const(session_->windows_))
+            if (peer != this) peer->trash_->load(false);
+    };
     ports.mark_saved_search_dirty = [this] { catalog_->mark_saved_search_dirty(); };
     ports.observe_search_path = [this](const QString &path) { catalog_->observe_search_path(path); };
-    ports.reconcile_search_move = [this](const QStringList &paths) { catalog_->reconcile_search_move(paths); };
+    ports.reconcile_search_move = [this](const QStringList &paths) {
+        catalog_->reconcile_search_move(paths);
+        for (auto *peer : std::as_const(session_->windows_)) {
+            if (peer == this) continue;
+            if (peer->catalog_->search_active()) peer->catalog_->reconcile_search_move(paths);
+            else if (peer->catalog_->ordinary_view() && std::ranges::any_of(paths, [peer](const QString &path) {
+                return PlacesController::same_directory_path(peer->catalog_->path(), QFileInfo(path).path());
+            })) peer->catalog_->request_recheck();
+        }
+    };
     ports.schedule_search = [this] { catalog_->schedule_search(); };
     ports.open_path = [this](const QString &path, bool history) { navigation_->open(path, history); };
     ports.open_external_paths = [this](const QStringList &paths) { open_external_paths(paths); };
@@ -188,7 +239,7 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
     commands_ = std::make_unique<FileCommandController>(std::move(ports), FileCommandOptions{
         .file_operations = std::move(file_operation_options),
         .file_transfers = std::move(file_transfer_options),
-        .journal_override = batch_journal_override,
+        .journal_override = session_->journalOverride_,
         .transfer_probes = {},
         .drop_probes = {},
     }, this);
@@ -209,7 +260,7 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
         .force_preview_requested = [this](qulonglong id) { preview_->forcePreview(id); },
         .extended_preview_active = [this] { return preview_->forcedPreviewActive(); },
         .native_open_allowed = [this] { return !shuttingDown_; },
-        .external_applications_changed = [this] { schedule_settings_save(); },
+        .external_applications_changed = [this] { sync_external_applications(); schedule_settings_save(); },
         .trash_menu_requested = [this](QPoint point) { trash_->show_context_menu(point); },
         .refresh_command_actions = [this] { refresh_selection_presentation(); },
         .selection_summary_changed = [this](QString text) { status_->setSelectionSummary(std::move(text)); },
@@ -224,7 +275,11 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
             if (command == PlacesCommand::show_trash) trash_->show(); else trash_->cleanup();
         },
         .can_empty_trash = [this] { return trash_ && trash_->can_cleanup(); },
-        .favorites_changed = [this] { schedule_settings_save(); },
+        .favorites_changed = [this] {
+            for (auto *peer : std::as_const(session_->windows_))
+                if (peer != this) peer->places_->restore_favorites(places_->favorite_places());
+            schedule_settings_save();
+        },
     });
     trash_ = std::make_unique<TrashController>(*catalog_, *commands_, TrashViews{
         this, w.listView, w.favorites, w.trashFavorite}, TrashCallbacks{
@@ -264,14 +319,36 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
             setProperty("dragStatusActive", status_->dragStatusActive());
         },
         .open_external_paths = [this](QStringList paths) { open_external_paths(paths); },
+        .peer_source = [this](const QObject *source) -> DropRouter * {
+            for (auto *peer : std::as_const(session_->windows_)) {
+                if (peer == this) continue;
+                const auto &views = peer->shell_->widgets();
+                if (trusted_internal_drop_source(source, views.listView, views.listView->viewport()) ||
+                    trusted_internal_drop_source(source, views.directoryTree, views.directoryTree->viewport()))
+                    return peer->drops_.get();
+            }
+            return nullptr;
+        },
+        .receive_objects = [this](const QList<core::DirectoryEntry> &entries, const QString &destination,
+                                  fileops::FileTransferKind kind) {
+            return commands_->start_object_transfer(entries, destination, kind);
+        },
     });
     QObject *owners[]{catalog_.get(), preview_.get(), navigation_.get(), selection_.get(),
                       places_.get(), trash_.get(), drops_.get(), status_.get()};
     for (auto *owner : owners) owner->setParent(this);
     connect_commands();
     settings_->set_save_provider([this] { return capture_settings(); });
-    restore_settings();
-    static_cast<void>(commands_->refresh_current_operation_journal_state());
+    restore_settings(origin);
+    for (auto *peer : std::as_const(session_->windows_)) {
+        peer->occupied_ = peer->commands_->owns_operation();
+        if (peer->readersSuspended_) preview_->suspendDispatch();
+    }
+    session_->windows_.append(this);
+    if (!origin) {
+        commands_->load_recovery_state();
+        static_cast<void>(commands_->refresh_current_operation_journal_state());
+    }
     if (initial_path.isEmpty()) initial_path = preferences_.last_path;
     if (initial_path.isEmpty()) initial_path = QDir::homePath();
     navigation_->open(initial_path);
@@ -283,6 +360,7 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
 
 MainWindow::~MainWindow() {
     shuttingDown_ = true;
+    detach_window();
     settings_.reset();
     catalog_->stop();
     drops_.reset();
@@ -299,8 +377,97 @@ MainWindow::~MainWindow() {
     shell_.reset();
 }
 
+MainWindow *WindowSession::current() const {
+    return windows_.isEmpty() ? nullptr : windows_.front();
+}
+
+bool WindowSession::deliver(const QStringList &paths) {
+    auto *target = current();
+    if (!target) return false;
+    if (paths.isEmpty()) target->new_window();
+    else target->open_external_paths(paths);
+    return true;
+}
+
+void WindowSession::shutdown() {
+    while (auto *window = current()) delete window;
+}
+
+MainWindow *MainWindow::new_window() {
+    auto *window = new MainWindow(navigation_->path(), nullptr, {}, {}, {}, {}, {}, this);
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    if (!window->isMaximized() && !window->isFullScreen()) {
+        auto bounds = screen()->availableGeometry();
+        auto rect = window->geometry();
+        rect.moveTopLeft(geometry().topLeft() + QPoint(24, 24));
+        if (rect.right() > bounds.right()) rect.moveLeft(bounds.left());
+        if (rect.bottom() > bounds.bottom()) rect.moveTop(bounds.top());
+        window->move(rect.topLeft());
+    }
+    window->open_external_paths({});
+    return window;
+}
+
+void MainWindow::changeEvent(QEvent *event) {
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::ActivationChange && isActiveWindow() && session_ &&
+        session_->windows_.removeOne(this)) session_->windows_.prepend(this);
+}
+
+void MainWindow::detach_window() {
+    if (!session_->windows_.removeOne(this)) return;
+    if (auto *next = session_->current(); next && commands_ &&
+        (commands_->recovery_pending() || commands_->journal_blocked())) {
+        next->commands_->load_recovery_state();
+        static_cast<void>(next->commands_->refresh_current_operation_journal_state());
+    }
+    for (auto *peer : std::as_const(session_->windows_)) {
+        if (readersSuspended_) peer->preview_->resume(0);
+        if (occupied_) peer->commands_->update_actions();
+    }
+}
+
+bool MainWindow::peer_occupied() const {
+    for (auto *peer : std::as_const(session_->windows_))
+        if (peer != this && peer->commands_->owns_operation()) return true;
+    return false;
+}
+
+void MainWindow::notify_peers() {
+    if (!commands_ || shuttingDown_ || peerUpdatePending_ || session_->windows_.size() < 2) return;
+    // Refresh buttons after callbacks finish, not in the middle of a multi-step move.
+    // Commands themselves always check live state synchronously.
+    peerUpdatePending_ = true;
+    QTimer::singleShot(0, this, [this] {
+        peerUpdatePending_ = false;
+        const auto occupied = commands_->owns_operation();
+        if (std::exchange(occupied_, occupied) == occupied) return;
+        for (auto *peer : std::as_const(session_->windows_)) {
+            if (peer == this) continue;
+            peer->commands_->update_actions();
+            if (!occupied) peer->preview_->scheduleIfIdle();
+        }
+    });
+}
+
+void MainWindow::share_preferences() {
+    if (restoringSettings_ || shuttingDown_ || !shell_) return;
+    for (auto *peer : std::as_const(session_->windows_)) {
+        if (peer == this) continue;
+        if (peer->shell_->language() != shell_->language())
+            static_cast<void>(peer->shell_->apply_language(shell_->language()));
+        if (peer->shell_->theme() != shell_->theme()) peer->shell_->apply_theme(shell_->theme());
+    }
+}
+
+void MainWindow::sync_external_applications() {
+    for (auto *peer : std::as_const(session_->windows_))
+        if (peer != this) peer->selection_->set_registry_data(selection_->external_applications());
+}
+
 void MainWindow::connect_commands() {
     const auto &w = shell_->widgets();
+    connect(w.newWindowAction, &QAction::triggered, this, [this] { new_window(); });
     connect(w.pathEdit, &QLineEdit::returnPressed, this, [this] { navigation_->open(shell_->widgets().pathEdit->text()); });
     connect(w.chooseFolderAction, &QAction::triggered, this, [this] {
         navigation_->choose_directory(shell_->widgets().chooseFolderAction->text());
@@ -381,6 +548,7 @@ void MainWindow::apply_selection_presentation(const FileSelectionActionState &st
     if (selection_) selection_->apply_clipboard_actions(state.selection, presentedTrashView_);
 }
 void MainWindow::apply_command_actions(const FileCommandActionState &state) {
+    notify_peers();
     presentedTrashView_ = state.availability.trash_view;
     presentedSelectionMutationEnabled_ = state.availability.selection_mutation_allowed();
     apply_selection_presentation(state);
@@ -403,10 +571,15 @@ WindowSettingsSnapshot MainWindow::capture_settings() const {
 void MainWindow::schedule_settings_save() {
     if (settings_ && !restoringSettings_ && !shuttingDown_) settings_->schedule_save();
 }
-void MainWindow::restore_settings() {
+void MainWindow::restore_settings(const MainWindow *origin) {
     restoringSettings_ = true;
-    QSettings stored;
-    preferences_ = WindowSettings::load(stored);
+    if (origin) {
+        preferences_ = origin->capture_settings();
+        preferences_.filter.clear();
+    } else {
+        QSettings stored;
+        preferences_ = WindowSettings::load(stored);
+    }
     selection_->set_registry_data(preferences_.external_applications);
     shell_->restore_presentation(preferences_);
     QList<FavoritePlace> favorites;
@@ -416,7 +589,6 @@ void MainWindow::restore_settings() {
     preview_->setCacheMaximumBytes(preferences_.cache_maximum_bytes);
     trash_->set_maximum_bytes(preferences_.trash_maximum_bytes);
     commands_->set_trash_maximum_bytes(preferences_.trash_maximum_bytes);
-    commands_->load_recovery_state();
     catalog_->apply_thumbnail_extent(shell_->widgets().sizeSlider->value());
     catalog_->apply_filter();
     catalog_->apply_sort();
@@ -537,7 +709,9 @@ void MainWindow::show_settings_dialog() {
                 complete({reply.success, reply.bytes});
             }) != 0;
         },
-        .cache_cleared = [this] { preview_->cacheCleared(); },
+        .cache_cleared = [this] {
+            for (auto *window : std::as_const(session_->windows_)) window->preview_->cacheCleared();
+        },
         .empty_trash = [this] { trash_->cleanup(); },
         .check_updates = [this] { show_update_dialog(); },
     };
@@ -547,25 +721,32 @@ void MainWindow::show_settings_dialog() {
     for (const auto &root : result->search_roots) encoded.push_back(root.toUtf8().toStdString());
     QStringList roots;
     for (const auto &root : search::normalize_allowed_roots(encoded)) roots.push_back(QString::fromUtf8(root));
-    catalog_->set_search_roots(std::move(roots));
-    preferences_.cache_maximum_bytes = result->cache_maximum_bytes;
-    preview_->setCacheMaximumBytes(preferences_.cache_maximum_bytes);
-    preferences_.trash_maximum_bytes = result->trash_maximum_bytes;
-    trash_->set_maximum_bytes(preferences_.trash_maximum_bytes);
-    commands_->set_trash_maximum_bytes(preferences_.trash_maximum_bytes);
+    for (auto *window : std::as_const(session_->windows_)) {
+        const auto roots_changed = roots != window->catalog_->search_roots();
+        window->catalog_->set_search_roots(roots);
+        window->preferences_.cache_maximum_bytes = result->cache_maximum_bytes;
+        window->preview_->setCacheMaximumBytes(result->cache_maximum_bytes);
+        window->preferences_.trash_maximum_bytes = result->trash_maximum_bytes;
+        window->trash_->set_maximum_bytes(result->trash_maximum_bytes);
+        window->commands_->set_trash_maximum_bytes(result->trash_maximum_bytes);
+        if ((roots_changed || window == this) && window->catalog_->search_active() &&
+            !window->shell_->widgets().globalSearchEdit->text().trimmed().isEmpty())
+            window->catalog_->start_search();
+    }
     const auto applications = selection_->external_applications();
     for (const auto &application : applications)
         if (!result->retained_application_paths.contains(application.path))
             static_cast<void>(selection_->remove_external_application(application.path));
     schedule_settings_save();
-    if (catalog_->search_active() && !shell_->widgets().globalSearchEdit->text().trimmed().isEmpty()) catalog_->start_search();
 }
 void MainWindow::closeEvent(QCloseEvent *event) {
     if (!commands_->can_close()) { event->ignore(); return; }
     navigation_->save();
     settings_->save_now();
-    static_cast<void>(commands_->save_recovery_state());
+    if (session_->windows_.size() == 1 || commands_->owns_operation())
+        static_cast<void>(commands_->save_recovery_state());
     QMainWindow::closeEvent(event);
+    if (event->isAccepted() && testAttribute(Qt::WA_DeleteOnClose)) detach_window();
 }
 
 } // namespace vove::ui

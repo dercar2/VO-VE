@@ -90,6 +90,7 @@ int main(int argc, char *argv[]) {
     }
 
     QLocalServer::removeServer(name);
+    int active_connections{};
     QLocalServer server;
     server.setSocketOptions(QLocalServer::UserAccessOption);
     server.setMaxPendingConnections(kMaximumLaunchClients);
@@ -101,14 +102,15 @@ int main(int argc, char *argv[]) {
 
     startup_lock.unlock();
     vove::ui::follow_system_application_icon(application, true);
-    vove::ui::MainWindow window(request->initial_directory);
+    auto *window = new vove::ui::MainWindow(request->initial_directory);
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    const auto windows = window->session();
     diagnostic.record("window.constructed");
     if (!request->paths.isEmpty()) {
-        window.open_external_paths(request->paths);
+        window->open_external_paths(request->paths);
     }
-    int active_connections{};
     QObject::connect(
-        &server, &QLocalServer::newConnection, &window, [&server, &window, &active_connections] {
+        &server, &QLocalServer::newConnection, &server, [&server, windows, &active_connections] {
             while (auto *socket = server.nextPendingConnection()) {
                 if (active_connections >= kMaximumLaunchClients) {
                     socket->disconnectFromServer();
@@ -116,7 +118,7 @@ int main(int argc, char *argv[]) {
                     continue;
                 }
                 ++active_connections;
-                QObject::connect(socket, &QObject::destroyed, &window,
+                QObject::connect(socket, &QObject::destroyed, &server,
                                  [&active_connections] { --active_connections; });
                 socket->setReadBufferSize(vove::ui::kMaximumLaunchFrameBytes + 1);
                 auto decoder = std::make_shared<vove::ui::LaunchFrameDecoder>();
@@ -125,7 +127,7 @@ int main(int argc, char *argv[]) {
                     *processed = true;
                     socket->disconnectFromServer();
                 };
-                const auto receive = [socket, decoder, processed, reject, &window] {
+                const auto receive = [socket, decoder, processed, reject, windows] {
                     if (*processed) {
                         return;
                     }
@@ -143,12 +145,15 @@ int main(int argc, char *argv[]) {
                         return;
                     }
                     *processed = true;
-                    window.open_external_paths(decoder->request()->paths);
+                    if (!windows->deliver(decoder->request()->paths)) {
+                        reject();
+                        return;
+                    }
                     socket->write(&vove::ui::kLaunchAckByte, 1);
                     socket->flush();
                     socket->disconnectFromServer();
                 };
-                QObject::connect(socket, &QLocalSocket::readyRead, &window, receive);
+                QObject::connect(socket, &QLocalSocket::readyRead, socket, receive);
                 QObject::connect(socket, &QLocalSocket::disconnected, socket,
                                  &QLocalSocket::deleteLater);
                 QTimer::singleShot(2'000, socket, [socket, processed] {
@@ -160,17 +165,19 @@ int main(int argc, char *argv[]) {
                 receive();
             }
         });
-    window.show();
+    window->show();
     diagnostic.record("window.shown");
     std::unique_ptr<QTimer> heartbeat;
     if (diagnostic.active()) {
         heartbeat = std::make_unique<QTimer>();
         heartbeat->setInterval(2'000);
-        QObject::connect(heartbeat.get(), &QTimer::timeout, &window,
+        QObject::connect(heartbeat.get(), &QTimer::timeout, &application,
                          [&diagnostic] { diagnostic.heartbeat(); });
         heartbeat->start();
     }
     const auto exit_code = application.exec();
+    server.close();
+    windows->shutdown();
     const auto exit_text = std::to_string(exit_code);
     diagnostic.record("application.exit", {{"code", exit_text}});
     diagnostic.shutdown();

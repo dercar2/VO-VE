@@ -36,6 +36,7 @@ struct DropState {
     bool global_search{};
     bool recursive_view{};
 };
+class DropRouter;
 struct DropCallbacks {
     std::function<DropState()> state{};
     std::function<bool()> can_transfer{};
@@ -50,6 +51,8 @@ struct DropCallbacks {
     std::function<bool(QList<core::DirectoryEntry>)> trash_requested{};
     std::function<void(std::optional<DragStatusMessage>)> drag_status_changed{};
     std::function<void(QStringList)> open_external_paths{};
+    std::function<DropRouter *(const QObject *)> peer_source{};
+    std::function<bool(const QList<core::DirectoryEntry> &, const QString &, fileops::FileTransferKind)> receive_objects{};
 };
 
 // Wiring: remove only DnD clauses of MainWindow::eventFilter and its cursor/status,
@@ -87,6 +90,8 @@ class DropRouter final : public QObject {
         bool needs_validation{};
         bool can_pin{};
         bool shift{};
+        bool local{};
+        bool search_source{};
     };
 
     [[nodiscard]] static QString tr(const char *text);
