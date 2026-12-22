@@ -98,8 +98,7 @@ QString preview_status_text(const preview::helper_protocol::ResponseStatus statu
     case Status::queue_busy:
         return QCoreApplication::translate("MainWindow", "Preview is waiting for the queue");
     case Status::color_profile_required:
-        return QCoreApplication::translate("MainWindow",
-                                           "CMYK: no color profile is specified in the file");
+        return QCoreApplication::translate("MainWindow", "A color profile is required for preview");
     case Status::password_required:
         return QCoreApplication::translate("MainWindow", "The document is password-protected");
     case Status::document_password_incorrect:
@@ -165,73 +164,67 @@ QString painted_spaces(unsigned int mask, const std::string &names, const std::s
 
 QString pdf_color_summary(const color::ProfileReport &report, QString model, QString &details) {
     using color::OutputProfile;
-    const auto tr = [](const char *text) { return QCoreApplication::translate("MainWindow", text); };
     const auto &paint = report.paint;
     const auto destination = QString::fromStdString(report.destination);
     QString output;
     switch (report.output) {
-    case OutputProfile::document: output = tr("Output ICC: ") + destination; break;
-    case OutputProfile::page: output = tr("Page output ICC: ") + destination; break;
-    case OutputProfile::condition: output = tr("Output ICC not embedded"); break;
-    case OutputProfile::none: output = tr("Output not specified"); break;
-    case OutputProfile::unavailable: output = tr("Output undetermined"); break;
+    case OutputProfile::document: output = QCoreApplication::translate("MainWindow", "Output ICC: ") + destination; break;
+    case OutputProfile::page: output = QCoreApplication::translate("MainWindow", "Page output ICC: ") + destination; break;
+    case OutputProfile::condition: output = QCoreApplication::translate("MainWindow", "Output ICC not embedded"); break;
+    case OutputProfile::none: output = QCoreApplication::translate("MainWindow", "Output not specified"); break;
+    case OutputProfile::unavailable: output = QCoreApplication::translate("MainWindow", "Output undetermined"); break;
     }
     if ((paint.vectors | paint.images) & VOVE_COLOR_SPOT) {
         if (!model.isEmpty()) model += QStringLiteral(" + ");
-        model += tr("Spot colors");
+        model += QCoreApplication::translate("MainWindow", "Spot colors");
     }
     QStringList lines{output};
     if (report.output == OutputProfile::condition) {
         auto condition = destination;
         if (destination == QLatin1String("CGATS TR 001"))
             condition = QStringLiteral("SWOP (USA), ") + destination;
-        lines << (paint.page ? tr("Page condition: ") : tr("Condition: ")) + condition;
+        lines << (paint.page ? QCoreApplication::translate("MainWindow", "Page condition: ") : QCoreApplication::translate("MainWindow", "Condition: ")) + condition;
     }
     if (paint.kind == 'X') lines << QStringLiteral("Output Intent: PDF/X");
     if (paint.kind == 'A') lines << QStringLiteral("Output Intent: PDF/A");
     if (paint.vectors)
-        lines << tr("Vector and text: ") + painted_spaces(paint.vectors, paint.vector_profiles, report.objects);
+        lines << QCoreApplication::translate("MainWindow", "Vector and text: ") + painted_spaces(paint.vectors, paint.vector_profiles, report.objects);
     if (paint.images)
-        lines << tr("Images: ") + painted_spaces(paint.images, paint.image_profiles, report.objects);
+        lines << QCoreApplication::translate("MainWindow", "Images: ") + painted_spaces(paint.images, paint.image_profiles, report.objects);
     if (!paint.vectors && !paint.images && !report.objects.empty())
-        lines << tr("Objects: ") + QString::fromStdString(report.objects);
+        lines << QCoreApplication::translate("MainWindow", "Objects: ") + QString::fromStdString(report.objects);
     details = lines.join(QLatin1Char('\n'));
     return model.isEmpty() ? output : output + QStringLiteral(" · ") + model;
 }
 
-QString color_summary(QString model, const QString &payload,
+QString color_summary(QString model, const color::ProfileReport &report,
                       const preview::helper_protocol::PreviewProvenance provenance, QString &details) {
     using color::SourceProfile;
     using color::OutputProfile;
-    const auto report = preview_profiles(payload);
-    const auto tr = [](const char *text) { return QCoreApplication::translate("MainWindow", text); };
-    if (model.isEmpty() && payload.isEmpty() &&
-        provenance != preview::helper_protocol::PreviewProvenance::embedded_preview)
-        return {};
     QString profile;
     switch (report.source) {
     case SourceProfile::approximate:
-        return tr("CMYK without profile · approximate colors");
+        return QCoreApplication::translate("MainWindow", "CMYK without profile · approximate colors");
     case SourceProfile::embedded:
         profile = QString::fromStdString(report.name);
         break;
     case SourceProfile::fallback:
     case SourceProfile::absent:
-        profile = tr("Profile not embedded");
+        profile = QCoreApplication::translate("MainWindow", "Profile not embedded");
         break;
     case SourceProfile::per_object:
         return pdf_color_summary(report, localized_color_model(std::move(model)), details);
     case SourceProfile::unavailable:
         if (provenance == preview::helper_protocol::PreviewProvenance::embedded_preview)
-            return tr("Document profile unavailable");
-        profile = tr("Document profile unavailable");
+            return QCoreApplication::translate("MainWindow", "Document profile unavailable");
+        profile = QCoreApplication::translate("MainWindow", "Document profile unavailable");
         break;
     }
     if (!report.objects.empty())
         profile += QStringLiteral(" (") + QString::fromStdString(report.objects) + QLatin1Char(')');
     if (report.output == OutputProfile::document || report.output == OutputProfile::page) {
         profile += QStringLiteral(" · ");
-        profile += report.output == OutputProfile::page ? tr("Page output: ") : tr("Output: ");
+        profile += report.output == OutputProfile::page ? QCoreApplication::translate("MainWindow", "Page output: ") : QCoreApplication::translate("MainWindow", "Output: ");
         profile += QString::fromStdString(report.destination);
     }
     model = localized_color_model(std::move(model));
@@ -575,6 +568,7 @@ PreviewCatalogState PreviewController::takeCatalogState() {
 }
 
 void PreviewController::restoreCatalogState(PreviewCatalogState state) {
+    pageColors_.clear();
     offlineEligiblePreviews_ = std::move(state.offline_previews);
     strictRevalidatedPreviews_ = std::move(state.revalidated_previews);
     previewRuntimeState_ = state.runtime;
@@ -788,6 +782,8 @@ void PreviewController::startGeneration(const bool clear_previews) {
     pendingPreviewEdges_.clear();
     completedPreviewEdges_.clear();
     if (clear_previews) {
+        pageColors_.clear();
+        strictRevalidatedPreviews_.clear();
         offlineEligiblePreviews_.clear();
         views_.model->clear_previews();
     }
@@ -858,12 +854,16 @@ void PreviewController::enterBlockedState() {
     restrictOfflineFallback_ = true;
     strictRevalidatedPreviews_.clear();
     offlineEligiblePreviews_.clear();
+    pageColors_.clear();
+    selectedColorSummary_.clear();
+    selectedColorDetails_.clear();
     views_.model->clear_previews();
     selectedPreview_.reset();
     views_.canvas->clear();
     views_.password->hide();
     update_page_navigation(0, 0);
     update_preview_support_label(false);
+    notifyStatus();
 }
 
 void PreviewController::leaveProtectedState() {
@@ -888,6 +888,8 @@ bool PreviewController::offlineCacheAllowed(const core::DirectoryEntry &entry,
 void PreviewController::updateVerifiedPages(const PreviewReply &reply) {
     using Status = preview::helper_protocol::ResponseStatus;
     if (revokes_preview(reply.status)) {
+        for (const auto &key : pageColors_.keys())
+            if (key.first == reply.entry_id) pageColors_.remove(key);
         offlineEligiblePreviews_.remove(reply.entry_id);
         strictRevalidatedPreviews_.remove(reply.entry_id);
         return;
@@ -1189,6 +1191,12 @@ void PreviewController::handle_preview_reply(PreviewReply reply) {
         return;
     }
     updateVerifiedPages(reply);
+    if (reply.entry_id == selectedEntryId_ && revokes_preview(reply.status)) {
+        resetSelectedPreview();
+        selectedColorSummary_.clear();
+        selectedColorDetails_.clear();
+        notifyStatus();
+    }
     if (!reply.image.isNull()) replace_pending(*views_.model, reply.entry_id);
     publish_thumbnail(reply);
 
@@ -1448,28 +1456,53 @@ void PreviewController::update_selected_preview(const QModelIndex &index) {
 }
 
 void PreviewController::update_selected_color_summary(const QModelIndex &index, bool current) {
+    selectedColorSummary_.clear();
     selectedColorDetails_.clear();
+    colorResolved_ = false;
     using Status = preview::helper_protocol::ResponseStatus;
+    const auto *entry = views_.model->entry_at(index);
+    if (!entry || previewRuntimeState_ == PreviewRuntimeState::blocked) return;
+    const auto key = qMakePair(selectedEntryId_, selectedPageIndex_);
+    const auto *known = pageColors_.object(key);
+    if (known && (!same_source(known->source, *entry) ||
+                  known->path != QString::fromUtf8(entry->path_utf8) ||
+                  !offlineCacheAllowed(*entry, selectedPageIndex_))) {
+        pageColors_.remove(key);
+        known = nullptr;
+    }
+    const auto show_known = [&] {
+        selectedColorSummary_ = color_summary(known->model, preview_profiles(known->payload), known->provenance,
+                                               selectedColorDetails_);
+        colorResolved_ = true;
+    };
     // A larger render can exceed its budget even when the tile proved the source ICC.
     // Never use page zero for another page, or reuse evidence after source revocation.
-    if (current && selectedPageIndex_ == 0 &&
+    if (current &&
         (selectedPreview_->status == Status::processing_timed_out ||
          selectedPreview_->status == Status::memory_limit ||
          selectedPreview_->status == Status::too_large)) {
-        const auto *entry = views_.model->entry_at(index);
-        if (entry && verifiedPage(strictRevalidatedPreviews_, *entry, 0)) current = false;
+        if (verifiedPage(strictRevalidatedPreviews_, *entry, selectedPageIndex_)) {
+            if (known) return show_known();
+            if (selectedPageIndex_ == 0) current = false;
+        }
+    }
+    if (!current && selectedPageIndex_ != 0) {
+        if (known) show_known();
+        return;
     }
     const auto status = current ? QVariant(static_cast<int>(selectedPreview_->status))
                                 : index.data(DirectoryListModel::PreviewStatusRole);
     const auto result = static_cast<Status>(status.toInt());
-    if ((current || selectedPageIndex_ == 0) && result == Status::color_profile_required) {
-        selectedColorSummary_ = QCoreApplication::translate("MainWindow", "Document profile unavailable");
+    if (status.isValid() && result == Status::color_profile_required) {
+        if (known) return show_known();
+        colorResolved_ = true;
+        selectedColorSummary_ = preview_status_text(result);
         return;
     }
-    if ((!current && selectedPageIndex_ != 0) || !status.isValid() ||
+    if (!status.isValid() ||
         (result != Status::success_cached && result != Status::success_offline_cached &&
          result != Status::success_decoded)) {
-        selectedColorSummary_.clear();
+        if (!status.isValid() && known) show_known();
         return;
     }
     const auto model = current ? selectedPreview_->source_color_model
@@ -1480,7 +1513,25 @@ void PreviewController::update_selected_color_summary(const QModelIndex &index, 
     const auto provenance = current ? selectedPreview_->provenance
         : static_cast<preview::helper_protocol::PreviewProvenance>(
               index.data(DirectoryListModel::PreviewProvenanceRole).toInt());
-    selectedColorSummary_ = color_summary(model, profile, provenance, selectedColorDetails_);
+    const auto report = preview_profiles(profile);
+    const bool confirmed = report.source != color::SourceProfile::unavailable;
+    if (!confirmed && known) return show_known();
+    // An empty catalog payload means deferred work, not a negative ICC result.
+    if (profile.isEmpty()) {
+        selectedColorSummary_ = localized_color_model(model);
+        return;
+    }
+    colorResolved_ = true;
+    if (confirmed && (!known || known->payload != profile || known->model != model) &&
+        result != Status::success_offline_cached &&
+        verifiedPage(strictRevalidatedPreviews_, *entry, selectedPageIndex_) &&
+        !documentPasswords_.contains(QString::fromUtf8(entry->path_utf8))) {
+        pageColors_.insert(key, new PageColor{
+            QString::fromUtf8(entry->path_utf8),
+            {entry->size_bytes, entry->modified_unix_ns, QString::fromUtf8(entry->source_revision_utf8), 0},
+            model, profile, provenance});
+    }
+    selectedColorSummary_ = color_summary(model, report, provenance, selectedColorDetails_);
 }
 
 void PreviewController::update_preview_support_label(const bool preview_ready) {
@@ -1552,6 +1603,7 @@ void PreviewController::stopSelectedAnimation() {
 }
 
 void PreviewController::resetSelectedPreview(const bool clear_image) {
+    const bool waiting = pendingColorRequest() != 0;
     folderDetailTimer_->stop();
     stopSelectedAnimation();
     selectedPreviewExtended_ = false;
@@ -1569,6 +1621,7 @@ void PreviewController::resetSelectedPreview(const bool clear_image) {
         generation_bit | ((selectedPreviewGeneration_ + 1U) & (generation_bit - 1U));
     selectedPreviewRequest_ = 0;
     selectedPreviewPendingEdge_ = 0;
+    if (waiting) notifyStatus();
     if (clear_image) {
         selectedPreview_.reset();
         if (views_.canvas != nullptr) {
@@ -1729,6 +1782,7 @@ void PreviewController::ensureSelectedPreview(const bool extended_limits) {
         views_.canvas->setText(
             QCoreApplication::translate("MainWindow", "Failed to queue the page"));
     }
+    notifyStatus();
 }
 
 void PreviewController::requestSelectedPage(const std::uint32_t page_index) {
@@ -1762,6 +1816,7 @@ void PreviewController::handle_selected_page_reply(PreviewReply reply) {
     selectedPreviewPendingEdge_ = 0;
     const auto *entry = views_.model->entry_for_id(reply.entry_id);
     if (entry == nullptr) {
+        notifyStatus();
         return;
     }
     if (!same_source(reply, *entry)) {
@@ -1798,6 +1853,7 @@ void PreviewController::handle_selected_page_reply(PreviewReply reply) {
     }
     if (!extended_attempt &&
         (reply.status == Status::cancelled || reply.status == Status::queue_busy)) {
+        notifyStatus();
         previewTimer_->start();
         return;
     }

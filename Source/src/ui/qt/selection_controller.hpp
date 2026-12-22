@@ -8,6 +8,7 @@
 #include "selection_action_summary.hpp"
 #include "vove/fileops/file_transfer_coordinator.hpp"
 
+#include <QCoreApplication>
 #include <QObject>
 #include <QPointer>
 #include <functional>
@@ -63,6 +64,8 @@ struct SelectionCallbacks {
 // set_registry_data is a quiet restore; register/remove emit external_applications_changed.
 // selection_summary_changed wires directly to StatusPresenter::setSelectionSummary.
 class SelectionController final : public QObject {
+    Q_DECLARE_TR_FUNCTIONS(MainWindow)
+
   public:
     SelectionController(QListView &view, DirectoryListModel &model, SelectionActions actions,
                         SelectionCallbacks callbacks, QObject *parent = nullptr,
@@ -95,7 +98,6 @@ class SelectionController final : public QObject {
     void show_catalog_context_menu(const QPoint &position);
 
   private:
-    [[nodiscard]] static QString tr(const char *text);
     [[nodiscard]] OperationAvailability availability() const;
     [[nodiscard]] QString selection_status_text(const SelectionActionSummary &summary) const;
     void refresh_selection_actions();

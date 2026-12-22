@@ -389,6 +389,19 @@ ThumbnailPipelineResult ThumbnailPipeline::fetch(const ThumbnailPipelineRequest 
         hit_key = profiled_key(key);
         // A previous attempt may have saved the new artifact but failed to bind it.
         cached = cache_.lookup(hit_key, request.access_unix_ns);
+        // A smaller pane can use an already inspected larger preview. Only selection
+        // pays for these local lookups, and only after the exact source was resolved.
+        if (cached.kind == cache::CacheLookupKind::miss) {
+            for (auto edge = key.canonical_edge * 2U; edge <= cache::kMaxArtifactDimension; edge *= 2U) {
+                auto larger = key;
+                larger.canonical_edge = edge;
+                auto ready = lookup_preview(cache_, larger, request.access_unix_ns);
+                if (!ready.thumbnail || !ready.thumbnail->artifact ||
+                    ready.thumbnail->artifact->color_identity.source_profile_name.empty()) continue;
+                auto result = use_cached(ready);
+                if (result.ok()) return result;
+            }
+        }
     }
 
     const auto fetch_tier = [&] {

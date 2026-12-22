@@ -160,6 +160,7 @@ void CatalogController::notify() {
 }
 void CatalogController::sync_preview_context() {
     if (!preview_) return;
+    views_.delegate->set_search_paths_visible(search_active());
     const auto mode = search_active() ? PreviewCatalogMode::global_search
         : recursive_active() ? PreviewCatalogMode::recursive
         : trash_active() ? PreviewCatalogMode::trash : PreviewCatalogMode::directory;

@@ -63,7 +63,7 @@ class StatusPresenter final : public QObject {
     void setCatalogSnapshot(CatalogStatusSnapshot snapshot);
     void setSelectionSummary(QString summary);
     void setSelectedFile(std::optional<std::uint64_t> size, QString color_summary = {},
-                         QString color_details = {});
+                         QString color_details = {}, qulonglong pending_color_request = 0);
     void setOperationMessage(QString message);
     void setOperationActivity(OperationStatusActivity activity);
     void setDragStatus(std::optional<DragStatusMessage> message);
@@ -101,6 +101,7 @@ class StatusPresenter final : public QObject {
     std::optional<std::uint64_t> selectedSize_;
     QString selectedColorSummary_;
     QString selectedColorDetails_;
+    qulonglong pendingColorRequest_{};
     QColor muted_{QStringLiteral("#5DA9B5")};
     QColor operationAccent_{QStringLiteral("#F5A623")};
     QTimer operationStatusPulseTimer_;

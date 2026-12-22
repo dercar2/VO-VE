@@ -302,11 +302,6 @@ show_settings_dialog(QWidget *owner, const SettingsDialogData &data,
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Close,
                                          Qt::Horizontal, &dialog);
     buttons->setContentsMargins(12, 0, 12, 0);
-    auto *check_updates = new QPushButton(ui_text(UiTextId::check_updates), &dialog);
-    check_updates->setObjectName(QStringLiteral("settingsCheckUpdates"));
-    check_updates->setAutoDefault(false);
-    buttons->addButton(check_updates, QDialogButtonBox::ActionRole);
-    QObject::connect(check_updates, &QPushButton::clicked, owner, actions.check_updates);
     buttons->button(QDialogButtonBox::Save)->setText(ui_text(UiTextId::save));
     buttons->button(QDialogButtonBox::Close)->setText(ui_text(UiTextId::close));
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,

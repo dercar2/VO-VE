@@ -746,6 +746,11 @@ void WindowShell::build_ui() {
     widgets_.chooseFolderAction = widgets_.pathEdit->addAction(QIcon(), QLineEdit::TrailingPosition);
     widgets_.chooseFolderAction->setObjectName(QStringLiteral("chooseFolderAction"));
     directory_header_layout->addWidget(widgets_.pathEdit, 1);
+    widgets_.newWindowButton =
+        new PlacesHeaderButton(PlacesHeaderButton::Glyph::new_window, widgets_.directoryHeader);
+    widgets_.newWindowButton->setObjectName(QStringLiteral("newWindowButton"));
+    directory_header_layout->addWidget(widgets_.newWindowButton);
+    connect(widgets_.newWindowButton, &QToolButton::clicked, widgets_.newWindowAction, &QAction::trigger);
 
     widgets_.directoryTree = new DirectoryTreeView(tree_panel);
     widgets_.directoryTree->setObjectName(QStringLiteral("directoryTree"));
@@ -901,8 +906,7 @@ void WindowShell::retranslate() {
         std::max({widgets_.pathEdit->sizeHint().height(), widgets_.favoritesTitle->sizeHint().height(),
                   widgets_.addFavoriteButton->height(), widgets_.copyAddressButton->height()}) +
         7;
-    // Both headers follow the same direction as their views. Align the plus with the
-    // Favorites list/scrollbar boundary and keep the path field's trailing inset.
+    // Mirror both headers and align the plus with the Favorites scrollbar boundary.
     const auto set_header_insets = [](QWidget *header, const int leading, const int trailing) {
         const auto rtl = header->isRightToLeft();
         header->layout()->setContentsMargins(rtl ? trailing : leading, 3,
@@ -911,7 +915,7 @@ void WindowShell::retranslate() {
     const auto rail_width = widgets_.favoritesScrollBar->sizeHint().width();
     const auto half_add_width = (widgets_.addFavoriteButton->width() + 1) / 2;
     set_header_insets(widgets_.favoritesHeader, 8, std::max(0, rail_width - half_add_width));
-    set_header_insets(widgets_.directoryHeader, 8, window_.style()->pixelMetric(QStyle::PM_ScrollBarExtent));
+    set_header_insets(widgets_.directoryHeader, 8, 8);
     widgets_.favoritesHeader->setFixedHeight(header_height);
     widgets_.directoryHeader->setFixedHeight(header_height);
     const auto trash_row_height = std::max(24, widgets_.trashFavorite->sizeHintForRow(0));
@@ -942,6 +946,7 @@ void WindowShell::retranslate() {
         button->setAccessibleName(text);
     };
     set_tool_text(widgets_.copyAddressButton, QCoreApplication::translate("MainWindow", "Copy full path"));
+    set_tool_text(widgets_.newWindowButton, widgets_.newWindowAction->text());
     set_tool_text(widgets_.backButton, QCoreApplication::translate("MainWindow", "Back"));
     set_tool_text(widgets_.forwardButton, QCoreApplication::translate("MainWindow", "Forward"));
     set_tool_text(widgets_.historyButton, QCoreApplication::translate("MainWindow", "Navigation history"));
@@ -1043,6 +1048,7 @@ void WindowShell::apply_artwork_icons() {
     widgets_.refreshButton->set_theme(theme_);
     widgets_.addFavoriteButton->set_theme(theme_);
     widgets_.copyAddressButton->set_theme(theme_);
+    widgets_.newWindowButton->set_theme(theme_);
     widgets_.logoButton->setIcon(authored_logo(theme_));
     apply_thumbnail_scale_theme({widgets_.sizeSlider->parentWidget(), widgets_.smallerThumbnailsButton, widgets_.sizeSlider,
                                  widgets_.largerThumbnailsButton},

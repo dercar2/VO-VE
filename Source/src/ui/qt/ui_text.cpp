@@ -7,11 +7,7 @@
 namespace vove::ui {
 namespace {
 
-using TextTable = std::array<const char *, 90>;
-
-static_assert(static_cast<int>(UiTextId::confirm_external_link) + 1 == 90);
-
-constexpr TextTable english{
+constexpr std::array english{
     QT_TRANSLATE_NOOP("UiText", "Main menu"), QT_TRANSLATE_NOOP("UiText", "Language"),
     QT_TRANSLATE_NOOP("UiText", "Settings…"), QT_TRANSLATE_NOOP("UiText", "Check for updates…"),
     QT_TRANSLATE_NOOP("UiText", "About VO-VE"), QT_TRANSLATE_NOOP("UiText", "Components…"),
@@ -84,8 +80,9 @@ constexpr TextTable english{
     QT_TRANSLATE_NOOP("UiText", "No newer published version is available on GitHub."),
     QT_TRANSLATE_NOOP("UiText", "A newer GitHub release is available."),
     QT_TRANSLATE_NOOP("UiText", "No published GitHub release is available yet."),
-    QT_TRANSLATE_NOOP("UiText", "Open repository"),
     QT_TRANSLATE_NOOP("UiText", "Open this page in the default browser?")};
+
+static_assert(static_cast<std::size_t>(UiTextId::confirm_external_link) + 1 == english.size());
 
 } // namespace
 

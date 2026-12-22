@@ -24,9 +24,7 @@ class UpdateDialog final : public QDialog {
     void start_check();
     void apply_result(const UpdateCheckResult &result);
     void confirm_release_page();
-    void confirm_repository_page();
 
-    ReleaseConfiguration configuration_;
     QString current_version_;
     UpdateChecker *checker_{};
     QLabel *availableValue_{};
@@ -34,9 +32,7 @@ class UpdateDialog final : public QDialog {
     QLabel *notesLabel_{};
     QPushButton *checkButton_{};
     QPushButton *releaseButton_{};
-    QPushButton *repositoryButton_{};
     QUrl releaseUrl_;
-    QUrl repositoryUrl_;
 };
 
 } // namespace vove::ui::updates

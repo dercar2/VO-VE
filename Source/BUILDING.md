@@ -1,7 +1,7 @@
 # Building VO-VE
 
-Generated from clean tracked WORK at commit da6d2bf78985eeb7a4230f578931d78b8e84845b.
-Build label: MULTIWINDOW-20261221
+Generated from clean tracked WORK at commit 52b1140068b3f5cf013a6a31d6b4ba56f3a5c6f1.
+Build label: PANEL-20261222
 In the public tag archive, this snapshot is the Source/ directory.
 See PUBLIC-DISTRIBUTION.md (added during release assembly) for pinned supplement URLs
 and SHA-256 digests. LICENSE, THIRD_PARTY_NOTES.md and dependency notices accompany the source.

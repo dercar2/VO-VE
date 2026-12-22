@@ -529,28 +529,8 @@ preview</source>
         <translation>قص</translation>
     </message>
     <message>
-        <source>Delete empty network folders one at a time</source>
-        <translation>احذف مجلدات الشبكة الفارغة واحدًا تلو الآخر</translation>
-    </message>
-    <message>
-        <source>Delete this folder if it is empty?</source>
-        <translation>هل تريد حذف هذا المجلد إذا كان فارغًا؟</translation>
-    </message>
-    <message>
-        <source>Folder: %1&#10;On a network drive, only an empty folder can be deleted. This cannot be undone.</source>
-        <translation>المجلد: %1&#10;لا يمكن حذف سوى المجلدات الفارغة على محرك الشبكة. لا يمكن التراجع عن هذا الإجراء.</translation>
-    </message>
-    <message>
-        <source>I understand that the folder will be deleted permanently</source>
-        <translation>أفهم أن المجلد سيُحذف نهائيًا</translation>
-    </message>
-    <message>
         <source>Empty folder deleted</source>
         <translation>حُذف المجلد الفارغ</translation>
-    </message>
-    <message>
-        <source>Folder was not deleted. Only empty network folders can be deleted</source>
-        <translation>لم يُحذف المجلد. لا يمكن حذف سوى مجلدات الشبكة الفارغة</translation>
     </message>
     <message>
         <source>Paste</source>
@@ -718,8 +698,8 @@ preview</source>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="653"/>
-        <source>CMYK: no color profile is specified in the file</source>
-        <translation>CMYK: لا يحدد الملف ملف تعريف ألوان</translation>
+        <source>A color profile is required for preview</source>
+        <translation>تتطلب المعاينة ملف تعريف ألوان</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="656"/>
@@ -1338,56 +1318,16 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>بانتظار نتيجة عملية الملفات…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2833"/>
-        <source>Recovering VO-VE Trash operation…</source>
-        <translation>جارٍ استرداد عملية سلة VO-VE…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2837"/>
-        <source>Failed to start VO-VE Trash recovery</source>
-        <translation>تعذّر بدء استرداد سلة VO-VE</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2848"/>
-        <source>Recovering copy or move…</source>
-        <translation>جارٍ استرداد النسخ أو النقل…</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="2852"/>
         <location filename="../src/ui/qt/main_window.cpp" line="6278"/>
         <source>Failed to start transfer recovery</source>
         <translation>تعذّر بدء استرداد النقل</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2858"/>
-        <source>Recovering safe deletion…</source>
-        <translation>جارٍ استرداد الحذف الآمن…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2862"/>
-        <source>Failed to start deletion recovery</source>
-        <translation>تعذّر بدء استرداد الحذف</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2868"/>
-        <source>Recovering batch rename…</source>
-        <translation>جارٍ استرداد إعادة التسمية الدفعية…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2872"/>
-        <source>Failed to start name recovery</source>
-        <translation>تعذّر بدء استرداد الأسماء</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="2878"/>
         <location filename="../src/ui/qt/main_window.cpp" line="4923"/>
         <source>Checking rename result…</source>
         <translation>جارٍ التحقق من نتيجة إعادة التسمية…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2882"/>
-        <source>Failed to start result verification</source>
-        <translation>تعذّر بدء التحقق من النتيجة</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="3119"/>
@@ -1774,11 +1714,6 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>جارٍ التحقق من العناصر لسلة VO-VE…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="4553"/>
-        <source>VO-VE Trash is unavailable for this resource</source>
-        <translation>سلة VO-VE غير متاحة لهذا المورد</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="4588"/>
         <source>Objects: %1 · folders: %2 · files: %3</source>
         <translation>العناصر: %1 · المجلدات: %2 · الملفات: %3</translation>
@@ -1787,11 +1722,6 @@ The file does not contain a recognized embedded thumbnail</source>
         <location filename="../src/ui/qt/main_window.cpp" line="4599"/>
         <source>Total size: %1</source>
         <translation>الحجم الإجمالي: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="4749"/>
-        <source>VO-VE Trash is unavailable for network folders on Windows</source>
-        <translation>سلة VO-VE غير متاحة لمجلدات الشبكة على Windows</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="4756"/>
@@ -1803,15 +1733,6 @@ The file does not contain a recognized embedded thumbnail</source>
         <location filename="../src/ui/qt/main_window.cpp" line="4757"/>
         <source>Delete files: %1</source>
         <translation>حذف الملفات: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="4761"/>
-        <source>Path: %1
-Total size: %2
-Trash is not guaranteed on a network resource. This deletion cannot be undone.</source>
-        <translation>المسار: %1
-الحجم الإجمالي: %2
-لا تتوفر سلة مهملات مضمونة على مورد الشبكة. لا يمكن التراجع عن هذا الحذف.</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="4768"/>
@@ -2083,11 +2004,6 @@ Trash is not guaranteed on a network resource. This deletion cannot be undone.</
         <translation>توقفت عملية سلة VO-VE مؤقتًا. اضغط F5 للاسترداد</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="5208"/>
-        <source>VO-VE Trash supports local files on a fixed NTFS drive</source>
-        <translation>تدعم سلة VO-VE الملفات المحلية على محرك NTFS ثابت</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="5211"/>
         <source>VO-VE Trash is unavailable for this file or filesystem</source>
         <translation>سلة VO-VE غير متاحة لهذا الملف أو نظام الملفات</translation>
@@ -2309,11 +2225,6 @@ To: %3</source>
         <translation>لم تُحذف البيانات غير المكتملة: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="5504"/>
-        <source>. Your choice was saved; press F5 to retry</source>
-        <translation>. تم حفظ اختيارك؛ اضغط F5 لإعادة المحاولة</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="5506"/>
         <source>. Failed to update the recovery state</source>
         <translation>. تعذّر تحديث حالة الاسترداد</translation>
@@ -2342,11 +2253,6 @@ To: %3</source>
         <location filename="../src/ui/qt/main_window.cpp" line="5564"/>
         <source>. Check the network and press F5</source>
         <translation>. افحص الشبكة واضغط F5</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="5565"/>
-        <source>. Incomplete data was kept</source>
-        <translation>. احتُفظ بالبيانات غير المكتملة</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="5580"/>
@@ -2402,31 +2308,6 @@ Actions apply to the complete deletion operation</source>
         <translation>سلة VO-VE: جارٍ تحضير الاستعادة…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6232"/>
-        <source>Failed to continue safe deletion</source>
-        <translation>تعذّر متابعة الحذف الآمن</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6239"/>
-        <source>Incomplete folder transfer</source>
-        <translation>نقل مجلد غير مكتمل</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6240"/>
-        <source>Hidden data was kept. Continue the transfer now, leave it until the next launch, or delete it after another check?</source>
-        <translation>احتُفظ بالبيانات المخفية. هل تريد متابعة النقل الآن، أم تركها حتى التشغيل التالي، أم حذفها بعد فحص آخر؟</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6245"/>
-        <source>Continue</source>
-        <translation>متابعة</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6247"/>
-        <source>Continue later</source>
-        <translation>المتابعة لاحقًا</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="6250"/>
         <source>Delete incomplete data</source>
         <translation>حذف البيانات غير المكتملة</translation>
@@ -2440,24 +2321,8 @@ Actions apply to the complete deletion operation</source>
         <translation>لم يتم العثور على بيانات الاسترداد. أُغلِق الطابور المحلي.</translation>
     </message>
     <message>
-        <source>Choose what to do with this unfinished folder transfer.</source>
-        <translation>اختر إجراءً لنقل المجلدات غير المكتمل.</translation>
-    </message>
-    <message>
-        <source>Archive local operation without continuing</source>
-        <translation>أرشفة العملية المحلية دون متابعتها</translation>
-    </message>
-    <message>
-        <source>Save the local recovery record and unlock file commands? No files will be moved or deleted. Hidden transfer data will stay in place.</source>
-        <translation>هل تريد حفظ سجل الاسترداد المحلي وإتاحة أوامر الملفات؟ لن تُنقل أي ملفات أو تُحذف، وستبقى بيانات النقل المخفية في مكانها.</translation>
-    </message>
-    <message>
         <source>Could not archive the local recovery record. Check the unfinished operation.</source>
         <translation>تعذرت أرشفة سجل الاسترداد المحلي. تحقق من العملية غير المكتملة.</translation>
-    </message>
-    <message>
-        <source>Local operation archived. Transfer outcome is unknown; no files were changed.</source>
-        <translation>أُرشفت العملية المحلية. نتيجة النقل غير معروفة، ولم تُغيّر الأرشفة أي ملفات.</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="6265"/>
@@ -2665,11 +2530,6 @@ Actions apply to the complete deletion operation</source>
         <translation>عرض الملفات من جميع المجلدات الفرعية</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="7813"/>
-        <source>Resume interrupted operation (F5)</source>
-        <translation>استئناف العملية المتوقفة (F5)</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="7814"/>
         <source>Refresh folder and previews (F5)</source>
         <translation>تحديث المجلد والمعاينات (F5)</translation>
@@ -2861,11 +2721,6 @@ Actions apply to the complete deletion operation</source>
         <location filename="../src/ui/qt/main_window.cpp" line="9019"/>
         <source>Change password</source>
         <translation>تغيير كلمة المرور</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="9673"/>
-        <source>Wait for the current folder transfer to finish</source>
-        <translation>انتظر حتى يكتمل نقل المجلد الحالي</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/ui/qt/main_window.cpp" line="989"/>
@@ -3086,7 +2941,7 @@ Stage: %2</source>
         <location filename="../src/ui/qt/translation_manager.cpp" line="12"/>
         <location filename="../src/ui/qt/translation_manager.cpp" line="19"/>
         <source>VOVE_TRANSLATION_PACK_COMPLETE</source>
-        <translation>ar|4d9aa42eb8919d20e9fcd27e2e188716bba29cc680dc12fef2fdf4295b88d354</translation>
+        <translation>ar|5546b96ab73e810d4b281f5cf4db0510ff6c7c80503e8ad14447ef5d9d7c613d</translation>
     </message>
 </context>
 <context>
@@ -3576,11 +3431,6 @@ Stage: %2</source>
         <translation>لا يوجد إصدار منشور على GitHub حتى الآن.</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/ui_text.cpp" line="88"/>
-        <source>Open repository</source>
-        <translation>فتح المستودع</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/ui_text.cpp" line="89"/>
         <source>Open this page in the default browser?</source>
         <translation>هل تريد فتح هذه الصفحة في المتصفح الافتراضي؟</translation>
@@ -3643,12 +3493,9 @@ Stage: %2</source>
     <message><source>Trash cancellation stopped at item %1: %2</source><translation>توقف إلغاء عملية سلة المهملات عند العنصر %1: %2</translation></message>
     <message><source>Trash records do not match or could not be saved. Recovery is still required.</source><translation>سجلات سلة المهملات غير متطابقة أو تعذر حفظها. لا يزال الاسترداد مطلوبًا.</translation></message>
     <message><source>Cancel checks where the recorded items are. Confirmed moves stay in Trash. If verification fails, the operation stays paused. Copy its details for support; do not delete hidden files or reset the record.</source><translation>يتحقق الإلغاء من مواقع العناصر المسجلة. تبقى العناصر التي تأكد نقلها في سلة المهملات. إذا فشل التحقق، تظل العملية متوقفة مؤقتًا. انسخ التفاصيل للدعم ولا تحذف الملفات المخفية أو تعيد ضبط السجل.</translation></message>
-    <message><source>Copy Trash recovery details</source><translation>نسخ تفاصيل استرداد سلة المهملات</translation></message>
-    <message><source>Details copied</source><translation>نُسخت التفاصيل</translation></message>
     <message><source>Retry</source><translation>إعادة المحاولة</translation></message>
     <message><source>Close</source><translation>إغلاق</translation></message>
     <message><source>Finish stopping</source><translation>إتمام الإيقاف</translation></message>
-    <message><source>Stop and leave files as they are…</source><translation>إيقاف العملية وترك الملفات كما هي…</translation></message>
     <message><source>Retry will check whether unfinished data can be safely removed.</source><translation>ستتحقق إعادة المحاولة مما إذا كان يمكن حذف البيانات غير المكتملة بأمان.</translation></message>
     <message><source>Record location after stopping: %1</source><translation>موقع السجل بعد الإيقاف: %1</translation></message>
     <message><source>Stop processing the remaining queue? Original files, destinations and hidden partial copies will stay where they are. You do not need to do anything else to use VO-VE.</source><translation>هل تريد إيقاف معالجة بقية قائمة الانتظار؟ ستبقى الملفات الأصلية والوجهات والنسخ الجزئية المخفية في أماكنها. لا يلزم أي إجراء آخر لاستخدام VO-VE.</translation></message>
@@ -3656,23 +3503,13 @@ Stage: %2</source>
     <message><source>Operation stopped. Files were left as they are; the previous result is unknown. Record: %1</source><translation>توقفت العملية. بقيت الملفات كما هي والنتيجة السابقة غير معروفة. السجل: %1</translation></message>
     <message><source>Stopping leaves original files, destinations and hidden partial copies in place. The outcome remains unknown. You do not need to do anything else to use VO-VE.</source><translation>ستبقى الملفات الأصلية والوجهات والنسخ الجزئية المخفية في أماكنها. النتيجة غير معروفة. لا يلزم أي إجراء آخر لاستخدام VO-VE.</translation></message>
     <message><source>The record cannot be safely read. No action was taken. Copy its location for support.</source><translation>تعذرت قراءة السجل بأمان. لم يُتخذ أي إجراء. انسخ موقعه لإرساله إلى الدعم.</translation></message>
-    <message><source>Copy records folder path</source><translation>نسخ مسار مجلد السجلات</translation></message>
-    <message><source>Path copied</source><translation>نُسخ المسار</translation></message>
     <message><source>Transfer paused: %1. Press F5 to choose an action.</source><translation>توقف النقل مؤقتًا: %1. اضغط F5 لاختيار إجراء.</translation></message>
     <message><source>Unfinished operation…</source><translation>عملية غير مكتملة…</translation></message>
     <message><source>Trash permissions differ from the recorded state</source><translation>أذونات سلة المحذوفات تختلف عن الحالة المسجلة</translation></message>
     <message><source>Trash records do not match; recovery is required</source><translation>سجلات سلة المحذوفات غير متطابقة؛ يلزم الاسترداد</translation></message>
     <message><source>Remaining moves cancelled. Kept in Trash: %1</source><translation>أُلغي النقل المتبقي. العناصر المحفوظة في السلة: %1</translation></message>
     <message><source>Recorded moves to Trash: %1 of %2</source><translation>العناصر المسجلة في السلة: %1 من %2</translation></message>
-    <message><source>Already moved items stay in Trash. Remaining source files stay in place.</source><translation>تبقى العناصر المنقولة في سلة المحذوفات، وتبقى ملفات المصدر المتبقية في مكانها.</translation></message>
     <message><source>This operation can be retried; cancelling it here is not supported.</source><translation>يمكن إعادة محاولة الاسترداد لهذه العملية، لكن إلغاءها هنا غير مدعوم.</translation></message>
-    <message><source>Retry recovery</source><translation>إعادة محاولة الاسترداد</translation></message>
-    <message><source>Cancel remaining moves</source><translation>إلغاء النقل المتبقي</translation></message>
-    <message><source>Archive unfinished transfer</source><translation>أرشفة النقل غير المكتمل</translation></message>
-    <message><source>Finish archiving</source><translation>إكمال الأرشفة</translation></message>
-    <message><source>Archiving stops further recovery, not the files. Sources, destinations and partial copies stay in place. The unfinished result remains unknown; a local receipt preserves the operation records.</source><translation>توقف الأرشفة الاسترداد اللاحق ولا تحذف الملفات. تبقى المصادر والوجهات والنسخ الجزئية في أماكنها. تظل نتيجة الجزء غير المكتمل غير معروفة، وتُحفظ سجلات العملية في إيصال محلي.</translation></message>
-    <message><source>Unfinished transfer archived; files and partial copies were kept. Receipt: %1</source><translation>تمت أرشفة النقل غير المكتمل مع حفظ الملفات والنسخ الجزئية. الإيصال: %1</translation></message>
-    <message><source>Transfer paused: %1. Press F5 or open Unfinished operation… to choose an action.</source><translation>تم إيقاف النقل مؤقتًا: %1. اضغط F5 أو افتح «عملية غير مكتملة…» لاختيار إجراء.</translation></message>
     <message><source>The operation could not be started. Its record was kept.</source><translation>تعذر بدء العملية. تم الاحتفاظ بسجلها.</translation></message>
 </context>
 </TS>

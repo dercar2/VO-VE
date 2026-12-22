@@ -12,6 +12,12 @@ Windows Qt 6.10.3 is distributed under its GPLv3 open-source option; its third-p
 LLVM-MinGW runtime and Rust components retain the licenses identified in the release supplements.
 Distribution-provided Linux shared libraries are not bundled into the DEB.
 
+Windows Setup alone embeds VO-VE Setup Text (Regular and Bold), modified Latin/Cyrillic
+subsets of LINE Seed JP by LY Corporation. Both subsets remain under the
+[SIL Open Font License 1.1](packaging/windows/artwork/installer-OFL.txt). Setup uses them
+privately, not as installed system fonts. The pinned source hashes and generated files
+are recorded in `packaging/windows/artwork/installer-artwork-manifest.json`.
+
 GIF animation uses the existing Qt image handler inside the isolated raster worker.
 Windows includes `imageformats/qgif.dll` from the same Qt build; this is covered by the
 Qt licensing terms and corresponding Qt source, not a separate animation library.

@@ -16,6 +16,7 @@ class DirectoryItemDelegate final : public QStyledItemDelegate {
     explicit DirectoryItemDelegate(QObject *parent = nullptr);
 
     void set_thumbnail_extent(int extent);
+    void set_search_paths_visible(bool visible) { searchPathsVisible_ = visible; }
     [[nodiscard]] int thumbnail_extent() const noexcept;
     void set_placeholder_theme(AppTheme theme);
     [[nodiscard]] const QImage &folder_placeholder() const { return folderPlaceholder_; }
@@ -44,6 +45,7 @@ class DirectoryItemDelegate final : public QStyledItemDelegate {
     [[nodiscard]] QRect page_badge_rect(const QStyleOptionViewItem &option,
                                         const QModelIndex &index) const;
     QPointer<CatalogNameTip> nameTip_;
+    bool searchPathsVisible_{};
     int extent_{160};
     QColor folderFrameColor_{QStringLiteral("#F1E4BB")};
     QColor folderTextColor_{QStringLiteral("#5EA5B6")};

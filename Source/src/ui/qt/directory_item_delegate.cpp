@@ -9,6 +9,7 @@
 #include <QAbstractItemView>
 #include <QColor>
 #include <QCoreApplication>
+#include <QDir>
 #include <QFileInfo>
 #include <QFontMetrics>
 #include <QHelpEvent>
@@ -41,8 +42,9 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
         reveal_.setDuration(180);
         reveal_.setEasingCurve(QEasingCurve::OutCubic);
         connect(&reveal_, &QVariantAnimation::valueChanged, this, [this](const QVariant &width) {
-            resize(width.toInt(), height());
+            setGeometry(revealX(width.toInt()), y(), width.toInt(), height());
         });
+        connect(&pathPan_, &QVariantAnimation::valueChanged, this, [this] { update(); });
         gap_.setSingleShot(true);
         gap_.setInterval(150);
         connect(&gap_, &QTimer::timeout, this, &CatalogNameTip::reset);
@@ -66,6 +68,7 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
         const bool animate = !isVisible() && (!gap_.isActive() || current_ == index);
         gap_.stop();
         reveal_.stop();
+        pathPan_.stop();
         current_ = index;
         QStyleOptionViewItem option;
         option.initFrom(view_);
@@ -79,29 +82,48 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
         setFont(option.font);
         setPalette(option.palette);
         setAccessibleName(text);
+        const auto path = delegate_->searchPathsVisible_
+            ? QDir::toNativeSeparators(index.data(DirectoryListModel::EntryPathRole).toString())
+            : QString{};
+        setAccessibleDescription(path);
         // Keep the grid's text box (including its vertical centering) inside the frame.
         constexpr QPoint inset(5, 2);
         const auto origin = anchor - inset;
-        const int room = std::max(1, parentWidget()->width() - anchor.x() - inset.x() - 2);
+        anchorX_ = origin.x();
+        const int maxWidth = parentWidget()->width() - 2 * inset.x() - 2;
+        const int room = std::max(1, maxWidth - (path.isEmpty() ? anchorX_ : 0));
         const QFontMetrics metrics(option.font);
         const int natural = metrics.horizontalAdvance(text) + 2;
-        textRect_ = QRect(inset, QSize(std::min(room, natural), caption.height()));
+        textRect_ = QRect(inset, QSize(natural, caption.height()));
         flags_ = captionAlignment;
-        if (natural > room) {
+        pathRect_ = {};
+        if (!path.isEmpty()) {
+            pathFont_ = option.font;
+            if (pathFont_.pointSizeF() > 0)
+                pathFont_.setPointSizeF(pathFont_.pointSizeF() * 0.9);
+            else
+                pathFont_.setPixelSize(std::max(1, qRound(pathFont_.pixelSize() * 0.9)));
+            const QFontMetrics pathMetrics(pathFont_);
+            pathRect_ = QRect(inset.x(), dividerY() + 1 + pathPadding,
+                              pathMetrics.horizontalAdvance(path) + 2, pathMetrics.height() + 2);
+            flags_ |= Qt::TextSingleLine;
+        } else if (natural > room) {
+            textRect_.setWidth(room);
             flags_ |= Qt::TextWrapAnywhere;
             const int wrapped = metrics.boundingRect(textRect_, flags_, text).height();
             textRect_.setHeight(caption.height() + std::max(0, wrapped - metrics.height()));
         }
-        const int full = textRect_.width() + 2 * inset.x();
-        const int high = textRect_.height() + 2 * inset.y();
+        const int full = std::min(room, std::max(textRect_.width(), pathRect_.width())) + 2 * inset.x();
+        const int high = pathRect_.isEmpty() ? textRect_.bottom() + 1 + inset.y()
+                                             : pathRect_.bottom() + 1 + pathPadding;
         int start = full;
         if (animate) {
             const auto base = directory ? text : QFileInfo(text).completeBaseName();
             start = std::min({full, caption.width() + 2 * inset.x(),
                               inset.x() + metrics.horizontalAdvance(base) + 2});
         }
-        move(origin.x(), std::clamp(origin.y(), 0, std::max(0, parentWidget()->height() - high)));
-        resize(start, high);
+        const int top = std::clamp(origin.y(), 0, std::max(0, parentWidget()->height() - high));
+        setGeometry(revealX(start), top, start, high);
         show();
         raise();
         update();
@@ -110,12 +132,28 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
             reveal_.setEndValue(full);
             reveal_.start();
         }
+        // An address wider than the whole window gets one readable pass, not a third row.
+        const int overflow = pathRect_.width() - room;
+        if (overflow > 0) {
+            constexpr int pauseMs = 850;
+            const int duration = pauseMs + overflow * 10;
+            pathPan_.setDuration(duration);
+            pathPan_.setKeyValues({{0, 0}, {qreal(pauseMs) / duration, 0}, {1, overflow}});
+            pathPan_.start();
+        }
     }
 
   private:
+    int revealX(int width) const {
+        // Grow right from the caption, then slide left only at the window edge.
+        return pathRect_.isEmpty() ? anchorX_
+            : std::max(0, std::min(anchorX_, parentWidget()->width() - width - 2));
+    }
+
     void reset() {
         gap_.stop();
         reveal_.stop();
+        pathPan_.stop();
         current_ = QPersistentModelIndex{};
         hide();
     }
@@ -134,6 +172,7 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
                 // Crossing the spacing between adjacent tiles is still one hover.
                 hide();
                 reveal_.stop();
+                pathPan_.stop();
                 gap_.start();
             }
         } else if (type == QEvent::Leave || type == QEvent::Hide || type == QEvent::Resize ||
@@ -144,15 +183,40 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
         return false;
     }
 
+    int dividerY() const { return textRect_.bottom() + 1 + textRect_.top(); }
+
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
         painter.fillRect(rect(), palette().text());
-        painter.fillRect(rect().adjusted(2, 1, -1, -1), palette().base());
+        painter.fillRect(rect().adjusted(accentWidth, 1, -1, -1), palette().base());
         painter.setPen(ink_);
-        painter.drawText(textRect_, flags_, accessibleName());
-        painter.fillRect(0, 0, 2, height(), QColor(255, 127, 0));
+        const int limit = std::max(1, parentWidget()->width() - 2 * textRect_.left() - 2);
+        if (textRect_.width() > limit && !pathRect_.isEmpty()) {
+            painter.save();
+            painter.translate(textRect_.topLeft());
+            painter.scale(qreal(limit) / textRect_.width(), 1);
+            painter.drawText(QRect(QPoint(), textRect_.size()), flags_, accessibleName());
+            painter.restore();
+        } else {
+            painter.drawText(textRect_, flags_, accessibleName());
+        }
+        const int split = pathRect_.isEmpty() ? height() : dividerY() + 1;
+        painter.fillRect(0, 0, accentWidth, split, QColor(255, 127, 0));
+        if (!pathRect_.isEmpty()) {
+            auto rule = palette().text().color();
+            rule.setAlpha(42);
+            painter.fillRect(accentWidth, dividerY(), width() - accentWidth - 1, 1, rule);
+            painter.fillRect(0, split, accentWidth, height() - split, QColor("#5BA9B3"));
+            painter.setFont(pathFont_);
+            painter.setPen(palette().text().color());
+            painter.setClipRect(rect().adjusted(pathRect_.left(), 0, -pathRect_.left(), 0));
+            const int offset = pathRect_.width() > limit ? pathPan_.currentValue().toInt() : 0;
+            painter.drawText(pathRect_.translated(-offset, 0), flags_, accessibleDescription());
+        }
     }
 
+    static constexpr int accentWidth = 2;
+    static constexpr int pathPadding = 5;
     int flags_ = captionAlignment;
     QColor ink_;
     QPointer<QAbstractItemView> view_;
@@ -160,7 +224,11 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
     QPersistentModelIndex current_;
     QTimer gap_;
     QVariantAnimation reveal_{this};
+    QVariantAnimation pathPan_{this};
+    int anchorX_{};
     QRect textRect_;
+    QRect pathRect_;
+    QFont pathFont_;
 };
 
 bool DirectoryItemDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view,

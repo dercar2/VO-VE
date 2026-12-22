@@ -98,7 +98,8 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
         .status_changed = [this] {
             if (status_ && preview_) status_->setSelectedFile(preview_->selectedFileSize(),
                                                              preview_->selectedColorSummary(),
-                                                             preview_->selectedColorDetails());
+                                                             preview_->selectedColorDetails(),
+                                                             preview_->pendingColorRequest());
         },
     });
     navigation_ = std::make_unique<NavigationController>(catalog_->model(), NavigationViews{
@@ -713,7 +714,6 @@ void MainWindow::show_settings_dialog() {
             for (auto *window : std::as_const(session_->windows_)) window->preview_->cacheCleared();
         },
         .empty_trash = [this] { trash_->cleanup(); },
-        .check_updates = [this] { show_update_dialog(); },
     };
     const auto result = vove::ui::show_settings_dialog(this, data, actions);
     if (!result) return;

@@ -135,7 +135,6 @@ SelectionController::SelectionController(QListView &view, DirectoryListModel &mo
 }
 
 SelectionController::~SelectionController() = default;
-QString SelectionController::tr(const char *text) { return QCoreApplication::translate("MainWindow", text); }
 OperationAvailability SelectionController::availability() const {
     if (callbacks_.availability) return callbacks_.availability();
     OperationAvailability blocked;

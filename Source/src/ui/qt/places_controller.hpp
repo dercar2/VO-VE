@@ -3,6 +3,7 @@
 #include "lazy_directory_tree_model.hpp"
 #include "vove/platform/directory_service.hpp"
 
+#include <QCoreApplication>
 #include <QObject>
 #include <QPointer>
 #include <functional>
@@ -37,6 +38,8 @@ struct FavoritePlace { QString name; QString path; };
 // Remove MainWindow add/rename/move/remove/update-location implementations and the external
 // favorites scrollbar connections, which this owner installs. DropRouter alone owns highlights.
 class PlacesController final : public QObject {
+    Q_DECLARE_TR_FUNCTIONS(MainWindow)
+
   public:
     PlacesController(PlacesViewPort views, PlacesCallbacks callbacks,
                      QObject *parent = nullptr);
@@ -62,7 +65,6 @@ class PlacesController final : public QObject {
     [[nodiscard]] static bool same_directory_path(const QString &left, const QString &right);
 
   private:
-    [[nodiscard]] static QString tr(const char *text);
     void show_context_menu(FavoritesView &view, const QPoint &position);
     void open_favorite(QListWidgetItem *item);
     PlacesViewPort views_;

@@ -5,6 +5,7 @@
 #include "preview_client.hpp"
 #include "vove/catalog/catalog_session.hpp"
 
+#include <QCache>
 #include <QHash>
 #include <QModelIndex>
 #include <QObject>
@@ -163,6 +164,9 @@ class PreviewController final : public QObject {
         return selectedColorSummary_;
     }
     [[nodiscard]] const QString &selectedColorDetails() const noexcept { return selectedColorDetails_; }
+    [[nodiscard]] qulonglong pendingColorRequest() const noexcept {
+        return colorResolved_ ? 0 : selectedPreviewRequest_;
+    }
     [[nodiscard]] bool forcedPreviewActive() const noexcept {
         return selectedPreviewExtended_;
     }
@@ -229,6 +233,16 @@ class PreviewController final : public QObject {
     qint64 selectedMosaicKey_{};
     QString selectedColorSummary_;
     QString selectedColorDetails_;
+    bool colorResolved_{};
+    // Keep reports, not pixels or translated labels. Size is independent of the preview tier.
+    struct PageColor {
+        QString path;
+        PreviewEdgeState source;
+        QString model;
+        QString payload;
+        preview::helper_protocol::PreviewProvenance provenance;
+    };
+    QCache<QPair<qulonglong, std::uint32_t>, PageColor> pageColors_{128};
     qulonglong selectedCatalogEntryId_{};
     qulonglong selectedEntryId_{};
     std::uint32_t selectedPageIndex_{};

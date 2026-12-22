@@ -4,6 +4,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRandomGenerator>
 #include <QScrollBar>
 #include <QVariantAnimation>
 
@@ -11,6 +12,14 @@
 
 namespace vove::ui {
 namespace {
+
+constexpr int delayMs = 250;
+constexpr int revealMs = 210;
+constexpr int letterCount = 10;
+
+int letterStep(const QFontMetrics &metrics) {
+    return std::max(1, metrics.horizontalAdvance(QLatin1Char('W')));
+}
 
 // A child of the main window, like the catalog name reveal. No popup focus or layout changes.
 class ColorDetailsPanel final : public QWidget {
@@ -91,26 +100,119 @@ FileDetailsLabel::FileDetailsLabel(QWidget *parent) : QLabel(parent) {
     setAlignment(Qt::AlignRight | Qt::AlignVCenter | Qt::AlignAbsolute);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::NoFocus);
+    connect(&letters_, &QTimer::timeout, this, &FileDetailsLabel::advanceLetters);
 }
 
-void FileDetailsLabel::setDetails(const QString &summary, const QString &details) {
+void FileDetailsLabel::setDetails(const QString &summary, const QString &details, qulonglong pending) {
     const auto &description = summary.isEmpty() || details.isEmpty() ? summary : details;
-    if (text() == summary && accessibleDescription() == description) return;
+    if (pending == pending_ && text() == summary && accessibleDescription() == description) return;
     dismiss();
+    if (pending && pending != pending_) {
+        stopLetters();
+        if (isVisible()) letters_.start(delayMs);
+    } else if (!pending) {
+        if (pending_ && !glyphs_.isEmpty() && !summary.isEmpty() && summary != text()) {
+            reveal_.start();
+            letters_.start(16);
+        } else {
+            stopLetters();
+        }
+    }
+    pending_ = pending;
+    if (pending_) prefix_ = summary.isEmpty() ? QString{} : summary + QStringLiteral(": ");
+    setCursor(pending_ ? Qt::ArrowCursor : Qt::PointingHandCursor);
     setText(summary);
     setAccessibleDescription(description);
+    updateGeometry();
+    update();
+}
+
+void FileDetailsLabel::showEvent(QShowEvent *event) {
+    QLabel::showEvent(event);
+    if (pending_) letters_.start(delayMs);
+}
+
+void FileDetailsLabel::hideEvent(QHideEvent *event) {
+    stopLetters();
+    QLabel::hideEvent(event);
+}
+
+void FileDetailsLabel::stopLetters() {
+    letters_.stop();
+    glyphs_.clear();
+    reveal_.invalidate();
+    updateGeometry();
+}
+
+void FileDetailsLabel::advanceLetters() {
+    if (pending_) {
+        const auto first = glyphs_.isEmpty();
+        if (first) {
+            glyphs_.resize(letterCount);
+            letters_.setInterval(110);
+        }
+        auto *random = QRandomGenerator::global();
+        for (int i = 0; i < letterCount; ++i) {
+            if (first || random->bounded(3) == 0)
+                glyphs_[i] = QLatin1Char(static_cast<char>('A' + random->bounded(26)));
+        }
+    } else if (!reveal_.isValid() || reveal_.elapsed() >= revealMs) {
+        stopLetters();
+    }
+    update();
+}
+
+int FileDetailsLabel::waitingWidth() const {
+    return fontMetrics().horizontalAdvance(prefix_) + letterCount * letterStep(fontMetrics());
+}
+
+QSize FileDetailsLabel::sizeHint() const {
+    auto hint = QLabel::sizeHint();
+    if (pending_ || reveal_.isValid()) hint.setWidth(std::max(hint.width(), waitingWidth()));
+    return hint;
 }
 
 void FileDetailsLabel::paintEvent(QPaintEvent *) {
     const auto area = contentsRect();
     QPainter painter(this);
-    if (hovered_ || panel_) {
+    if ((hovered_ && !pending_) || panel_) {
         painter.fillRect(area, QColor(255, 127, 0, 26));
         painter.fillRect(area.left(), area.bottom(), area.width(), 1, QColor(255, 127, 0, 130));
     }
     painter.setPen(palette().color(foregroundRole()));
-    painter.drawText(area, static_cast<int>(alignment()) | Qt::TextSingleLine,
-                     fontMetrics().elidedText(text(), Qt::ElideRight, area.width()));
+    const auto metrics = fontMetrics();
+    const auto label = metrics.elidedText(text(), Qt::ElideRight, area.width());
+    const auto flags = static_cast<int>(alignment()) | Qt::TextSingleLine;
+    if (!pending_ && !reveal_.isValid()) {
+        painter.drawText(area, flags, label);
+        return;
+    }
+    // Keep the right edge fixed. Expand only the painted line, never the layout per frame.
+    const auto elapsed = reveal_.isValid() ? std::min<qint64>(revealMs, reveal_.elapsed()) : 0;
+    const auto t = static_cast<double>(elapsed) / revealMs;
+    const auto progress = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+    const int initial = std::min(area.width(), waitingWidth());
+    const int target = metrics.horizontalAdvance(label);
+    const int width = initial + qRound((target - initial) * progress);
+    const int left = area.right() + 1 - width;
+    const int prefix = (pending_ || label.startsWith(prefix_)) ? metrics.horizontalAdvance(prefix_) : 0;
+    const int split = left + prefix + qRound((width - prefix) * t);
+    painter.setClipRect(area);
+    if (pending_) {
+        painter.drawText(QRect(left, area.top(), width, area.height()),
+                         Qt::AlignAbsolute | Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+                         glyphs_.isEmpty() ? label : prefix_);
+    } else {
+        painter.setClipRect(QRect(left, area.top(), split - left, area.height()), Qt::IntersectClip);
+        painter.drawText(QRect(left, area.top(), target, area.height()), flags, label);
+    }
+    // Random letters are decoration only: never place them in the label or accessible text.
+    painter.setClipRect(area);
+    painter.setOpacity(0.38 * (1.0 - t));
+    const int step = letterStep(metrics);
+    for (int x = area.right() + 1 - step, i = 0; !glyphs_.isEmpty() && x >= split; x -= step, ++i)
+        painter.drawText(QRect(x, area.top(), step, area.height()), Qt::AlignCenter,
+                         QString(glyphs_.at(i % letterCount)));
 }
 
 void FileDetailsLabel::enterEvent(QEnterEvent *) {
@@ -124,7 +226,7 @@ void FileDetailsLabel::leaveEvent(QEvent *) {
 }
 
 void FileDetailsLabel::mousePressEvent(QMouseEvent *event) {
-    if (event->button() != Qt::LeftButton || text().isEmpty()) {
+    if (pending_ || event->button() != Qt::LeftButton || text().isEmpty()) {
         event->ignore();
         return;
     }

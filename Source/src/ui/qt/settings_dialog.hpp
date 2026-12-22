@@ -44,7 +44,6 @@ struct SettingsDialogActions {
     std::function<bool(SettingsCacheCompletion)> clear_cache;
     std::function<void()> cache_cleared;
     std::function<void()> empty_trash;
-    std::function<void()> check_updates;
 };
 
 [[nodiscard]] std::optional<SettingsDialogResult>

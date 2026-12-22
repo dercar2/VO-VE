@@ -1,9 +1,9 @@
 {
   "schema": 1,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "generator": {
     "path": "scripts/generate_installer_artwork.py",
-    "sha256": "87c4791ca714d903f7757b0394a636570a940b10f69f6f118454cf3c3d6618e4"
+    "sha256": "535f9dce7f5aefb923cf95726a0213bfde87bf6f345ae81147e17a0cb256428f"
   },
   "inputs": [
     {
@@ -19,90 +19,49 @@
       "sha256": "c73ded64ae3818ea59dc407fe993ea06ec1c84e8758d78cc289e949a12a63172"
     },
     {
+      "path": "packaging/windows/artwork/installer-OFL.txt",
+      "sha256": "2e877cb9d5c82b6f0e0c5da509eb905ae8e299467da73c32f7b80bb9ce51ab62"
+    },
+    {
       "path": "src/ui/qt/artwork/logo-vanilla.png",
       "sha256": "c24ca884bb14b0fcaa74044e6d925a644032ccbf80ded477720ceb6ec391b771"
     }
   ],
   "files": [
     {
-      "path": "installer-background-en.png",
-      "bytes": 156520,
-      "sha256": "70fbde6c8ce4bc90f18beb6658f784ee3b9b3a92453623ab858a4c3805b3df65"
+      "path": "installer-action-disabled.png",
+      "bytes": 466,
+      "sha256": "02b2fb01be763a008867586eb11a52f9364f99b41551e4dd0fb5b948be315611"
     },
     {
-      "path": "installer-background-ru.png",
-      "bytes": 174341,
-      "sha256": "0353553c44cb6a44e6566de6c209caac2c4d69f5bd69de2a18586f06f3b86770"
+      "path": "installer-action.png",
+      "bytes": 443,
+      "sha256": "b453342183544d04fc14b753f85d1dd8f8de84475a6a916562d0f6ae22a71cde"
     },
     {
-      "path": "installer-download-disabled-en.png",
-      "bytes": 2241,
-      "sha256": "ca1cb6d8854a01b7b68fb4c1d081923a06d36acc35ef1e9adf4c7b9db66006a7"
+      "path": "installer-background.png",
+      "bytes": 66663,
+      "sha256": "a7550cbfd1f93ebc9a745def29393953fbcc14caf79673b375fea4cb3ac6350b"
     },
     {
-      "path": "installer-download-disabled-ru.png",
-      "bytes": 2105,
-      "sha256": "29cc77636f86e1a98599e200a03e72ec7e4240ef3ce58a13aeae7587a8e641e2"
+      "path": "installer-bold.ttf",
+      "bytes": 33128,
+      "sha256": "b134b569c61e24d23ed0ea158676cc7e419f76d2cdf0d000d47f6c4e34074230"
     },
     {
-      "path": "installer-download-en.png",
-      "bytes": 2586,
-      "sha256": "5bb39873abb45ab7225dbbaa999cb9fa8fd4d4aacd2d3a02f40ae2a755feae75"
-    },
-    {
-      "path": "installer-download-ru.png",
-      "bytes": 2449,
-      "sha256": "ae5e1881164eb093ba32441e0db3902acc1719f9242f268c50d7d682df4c2798"
-    },
-    {
-      "path": "installer-install-disabled-en.png",
-      "bytes": 1659,
-      "sha256": "763a107da7cfab022480c82a91631b2941c901be9b133eee2538de0ded2fe959"
-    },
-    {
-      "path": "installer-install-disabled-ru.png",
-      "bytes": 2538,
-      "sha256": "4bf01005ef4d1bebe77ff1f6ac782a77a4daaa452ae6ada70597a3d99c8269d3"
-    },
-    {
-      "path": "installer-install-en.png",
-      "bytes": 1888,
-      "sha256": "485f64acbb446ebcf3aa37e915447eeeacaa0c42fcd4b7b7e656bdc82aac3db4"
-    },
-    {
-      "path": "installer-install-ru.png",
-      "bytes": 2997,
-      "sha256": "b0bbd657eeeef75d0515fd0984e0dacdac4baec2d68530abdeaab609d392ba3a"
-    },
-    {
-      "path": "installer-status-missing-en.png",
-      "bytes": 1260,
-      "sha256": "3665c7985ca81b842cb2ec021bcce2f2c96959334d7a71ea6da60079ba38b782"
-    },
-    {
-      "path": "installer-status-missing-ru.png",
-      "bytes": 1586,
-      "sha256": "9c9f28fb272bbc61d1f974573065c9d422b9bafe9713acde75a4e2b250cb8acc"
-    },
-    {
-      "path": "installer-status-present-en.png",
-      "bytes": 1239,
-      "sha256": "9101f5605b28b31e0b26c139bdbbd308db7e4d4f5e81859e3d2f1cd601c99322"
-    },
-    {
-      "path": "installer-status-present-ru.png",
-      "bytes": 935,
-      "sha256": "24756e028d6d6b38c76a41daca20ae332cde10bedf2f75a68b2b76ae6a9c7f08"
+      "path": "installer-regular.ttf",
+      "bytes": 33048,
+      "sha256": "8418a4206eae5360190453c7be173a81d70bce00c758de4aef5e7419e74e8124"
     },
     {
       "path": "installer-toggle-off.png",
-      "bytes": 417,
-      "sha256": "d17935625138fede0b1ad653ace2d97099a23a612cd96494e6e61b1f6eee77cb"
+      "bytes": 416,
+      "sha256": "809f2c82364b23477f22b1954ff6a2e452f5fff454dd75df529a348717478963"
     },
     {
       "path": "installer-toggle-on.png",
-      "bytes": 422,
-      "sha256": "30707dc93ddfeeb170414823cb9b70cec5e8b5080ac709622512c2e53b722eca"
+      "bytes": 408,
+      "sha256": "df0a57ea699121eab76166b0ef88e7e1797fda4f984d76e4a0ae977cc86cedb0"
     }
   ]
 }

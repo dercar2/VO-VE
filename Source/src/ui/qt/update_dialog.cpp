@@ -21,8 +21,7 @@ UpdateDialog::UpdateDialog(ReleaseConfiguration configuration, QString current_v
 UpdateDialog::UpdateDialog(ReleaseConfiguration configuration, QString current_version,
                            QNetworkAccessManager *manager, const UpdateNetworkLimits limits,
                            QWidget *parent)
-    : QDialog(parent), configuration_(std::move(configuration)),
-      current_version_(std::move(current_version)) {
+    : QDialog(parent), current_version_(std::move(current_version)) {
     setObjectName(QStringLiteral("updateDialog"));
     setProperty("mainMenuDialog", true);
     setWindowTitle(ui_text(UiTextId::update_title));
@@ -59,21 +58,17 @@ UpdateDialog::UpdateDialog(ReleaseConfiguration configuration, QString current_v
         buttons->addButton(ui_text(UiTextId::check_again), QDialogButtonBox::ActionRole);
     checkButton_->setObjectName(QStringLiteral("updateCheckAgain"));
     connect(checkButton_, &QPushButton::clicked, this, &UpdateDialog::start_check);
-    repositoryUrl_ = configuration_.repository_url;
-    repositoryButton_ =
-        buttons->addButton(ui_text(UiTextId::update_open_repository), QDialogButtonBox::ActionRole);
-    repositoryButton_->setObjectName(QStringLiteral("updateRepositoryPage"));
-    repositoryButton_->setVisible(is_secure_https_url(repositoryUrl_));
-    connect(repositoryButton_, &QPushButton::clicked, this, &UpdateDialog::confirm_repository_page);
     releaseButton_ =
         buttons->addButton(ui_text(UiTextId::update_open_release), QDialogButtonBox::ActionRole);
     releaseButton_->setObjectName(QStringLiteral("updateReleasePage"));
+    releaseButton_->setAutoDefault(false);
+    releaseButton_->setDefault(false);
     releaseButton_->hide();
     connect(releaseButton_, &QPushButton::clicked, this, &UpdateDialog::confirm_release_page);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
 
-    checker_ = new UpdateChecker(configuration_, manager, limits, this);
+    checker_ = new UpdateChecker(std::move(configuration), manager, limits, this);
     start_check();
 }
 
@@ -157,16 +152,6 @@ void UpdateDialog::confirm_release_page() {
     if (QMessageBox::question(this, ui_text(UiTextId::update_title),
                               ui_text(UiTextId::confirm_external_link)) == QMessageBox::Yes) {
         QDesktopServices::openUrl(releaseUrl_);
-    }
-}
-
-void UpdateDialog::confirm_repository_page() {
-    if (!is_secure_https_url(repositoryUrl_)) {
-        return;
-    }
-    if (QMessageBox::question(this, ui_text(UiTextId::update_title),
-                              ui_text(UiTextId::confirm_external_link)) == QMessageBox::Yes) {
-        QDesktopServices::openUrl(repositoryUrl_);
     }
 }
 

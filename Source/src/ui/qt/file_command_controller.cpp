@@ -173,9 +173,6 @@ QString trash_operation_error_text(const fileops::OperationStatus status,
                                   const std::string_view detail) {
     using Status = fileops::OperationStatus;
     if (detail == fileops::kSourceContainsTrashDetail) return source_contains_trash_text();
-    const auto text = [](const char *source) {
-        return QCoreApplication::translate("TrashRecoveryDialog", source);
-    };
     constexpr std::string_view item_prefix = "Trash cancellation item ";
     if (detail.starts_with(item_prefix)) {
         const auto separator = detail.find(':', item_prefix.size());
@@ -184,19 +181,25 @@ QString trash_operation_error_text(const fileops::OperationStatus status,
             if (!ordinal.empty() && ordinal.size() <= 12 &&
                 ordinal.find_first_not_of("0123456789/") == std::string_view::npos) {
                 const auto reason = status == Status::not_found
-                    ? text("A recorded path was not found. This does not mean the item was lost.")
+                    ? QCoreApplication::translate("TrashRecoveryDialog",
+                        "A recorded path was not found. This does not mean the item was lost.")
                     : status == Status::permission_denied
-                    ? text("The item or its permissions could not be verified.")
+                    ? QCoreApplication::translate("TrashRecoveryDialog",
+                        "The item or its permissions could not be verified.")
                     : detail.find("destination is occupied") != std::string_view::npos
-                    ? text("Another object occupies the recorded destination.")
-                    : text("The recorded item could not be confirmed at either path.");
-                return text("Trash cancellation stopped at item %1: %2")
+                    ? QCoreApplication::translate("TrashRecoveryDialog",
+                        "Another object occupies the recorded destination.")
+                    : QCoreApplication::translate("TrashRecoveryDialog",
+                        "The recorded item could not be confirmed at either path.");
+                return QCoreApplication::translate("TrashRecoveryDialog",
+                    "Trash cancellation stopped at item %1: %2")
                     .arg(QString::fromLatin1(ordinal.data(), static_cast<qsizetype>(ordinal.size())), reason);
             }
         }
     }
     if (detail.starts_with("Trash cancellation records (")) {
-        return text("Trash records do not match or could not be saved. Recovery is still required.");
+        return QCoreApplication::translate("TrashRecoveryDialog",
+            "Trash records do not match or could not be saved. Recovery is still required.");
     }
     if (detail.find("DACL") != std::string_view::npos ||
         detail.find("security baseline") != std::string_view::npos ||

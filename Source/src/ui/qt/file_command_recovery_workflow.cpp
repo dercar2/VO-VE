@@ -10,34 +10,34 @@ using namespace file_command_detail;
 namespace {
 enum class RecoveryChoice { close, retry, stop };
 
-QString recovery_text(const char *source) {
-    return QCoreApplication::translate("TrashRecoveryDialog", source);
-}
-
 RecoveryChoice show_recovery_actions(QWidget *owner, const QStringList &report,
                                     const bool can_retry, const bool can_stop) {
     QDialog dialog(owner);
     dialog.setObjectName(QStringLiteral("unfinishedOperationDialog"));
     dialog.setProperty("mainMenuDialog", true);
-    dialog.setWindowTitle(recovery_text("Unfinished operation…"));
+    dialog.setWindowTitle(QCoreApplication::translate("TrashRecoveryDialog", "Unfinished operation…"));
     auto *layout = new QVBoxLayout(&dialog);
     layout->setContentsMargins(24, 20, 24, 20);
     layout->setSpacing(12);
-    auto *message = new QLabel(recovery_text("An operation could not be completed."), &dialog);
+    auto *message = new QLabel(QCoreApplication::translate("TrashRecoveryDialog",
+        "An operation could not be completed."), &dialog);
     message->setObjectName(QStringLiteral("recoveryMessage"));
     message->setWordWrap(true);
     layout->addWidget(message);
 
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
-    auto *retry = buttons->addButton(recovery_text("Retry"), QDialogButtonBox::ActionRole);
-    auto *stop = buttons->addButton(recovery_text("Stop…"), QDialogButtonBox::ActionRole);
-    auto *copy = buttons->addButton(recovery_text("Copy operation details"), QDialogButtonBox::ActionRole);
+    auto *retry = buttons->addButton(QCoreApplication::translate("TrashRecoveryDialog",
+        "Retry"), QDialogButtonBox::ActionRole);
+    auto *stop = buttons->addButton(QCoreApplication::translate("TrashRecoveryDialog",
+        "Stop…"), QDialogButtonBox::ActionRole);
+    auto *copy = buttons->addButton(QCoreApplication::translate("TrashRecoveryDialog",
+        "Copy operation details"), QDialogButtonBox::ActionRole);
     auto *close = buttons->button(QDialogButtonBox::Close);
     retry->setObjectName(QStringLiteral("retryRecoveryButton"));
     stop->setObjectName(QStringLiteral("stopRecoveryButton"));
     copy->setObjectName(QStringLiteral("copyRecoveryDetailsButton"));
     close->setObjectName(QStringLiteral("closeRecoveryButton"));
-    close->setText(recovery_text("Close"));
+    close->setText(QCoreApplication::translate("TrashRecoveryDialog", "Close"));
     retry->setEnabled(can_retry);
     stop->setEnabled(can_stop);
     for (auto *button : {retry, stop, copy}) button->setAutoDefault(false);
@@ -375,7 +375,8 @@ void FileCommandController::Impl::offer_directory_transfer_discard() {
     if (!directoryTransferRecoveryManifest_.isEmpty())
         report << directoryTransferRecoveryManifest_;
     if (directoryTransferDiscarding_) {
-        report << recovery_text("Retry will check whether unfinished data can be safely removed.");
+        report << QCoreApplication::translate("TrashRecoveryDialog",
+            "Retry will check whether unfinished data can be safely removed.");
     }
     if (pendingDirectoryTransferBatch_) {
         const auto &batch = *pendingDirectoryTransferBatch_;
@@ -383,7 +384,8 @@ void FileCommandController::Impl::offer_directory_transfer_discard() {
     }
     const auto profile = transfer_settings::profile_path(QSettings{});
     if (!profile.empty() && !expected.isEmpty()) {
-        report << recovery_text("Record location after stopping: %1").arg(
+        report << QCoreApplication::translate("TrashRecoveryDialog",
+            "Record location after stopping: %1").arg(
             QDir::toNativeSeparators(display_path(transfer_settings::archive_path(profile, expected))));
     }
     const auto stopping = [&] {
@@ -391,7 +393,7 @@ void FileCommandController::Impl::offer_directory_transfer_discard() {
                transfer_settings::archive_pending(QSettings{}, expected);
     };
     const auto stop_pending = stopping();
-    if (stop_pending) report << recovery_text("Finish stopping");
+    if (stop_pending) report << QCoreApplication::translate("TrashRecoveryDialog", "Finish stopping");
     const auto state_matches = expected_matches_loaded();
     const auto choice = show_recovery_actions(dialog_owner(), report,
         state_matches && !stop_pending && ports_.read_recovery() == expected,
@@ -399,8 +401,10 @@ void FileCommandController::Impl::offer_directory_transfer_discard() {
     if (choice == RecoveryChoice::close) return;
     bool request_discard = false;
     if (choice == RecoveryChoice::stop) {
-        QMessageBox confirm(QMessageBox::Question, recovery_text("Stop…"),
-            recovery_text("Stop processing the remaining queue? Original files, destinations and hidden "
+        QMessageBox confirm(QMessageBox::Question, QCoreApplication::translate("TrashRecoveryDialog",
+            "Stop…"),
+            QCoreApplication::translate("TrashRecoveryDialog",
+                "Stop processing the remaining queue? Original files, destinations and hidden "
                           "partial copies will stay where they are. You do not need to do anything else to use VO-VE."),
             QMessageBox::Yes | QMessageBox::Cancel, dialog_owner());
         confirm.setObjectName(QStringLiteral("directoryTransferArchiveConfirmation"));
@@ -409,7 +413,7 @@ void FileCommandController::Impl::offer_directory_transfer_discard() {
             discard = confirm.addButton(QCoreApplication::translate(
                 "MainWindow", "Delete incomplete data"), QMessageBox::DestructiveRole);
             discard->setObjectName(QStringLiteral("directoryTransferDiscardButton"));
-            confirm.setInformativeText(recovery_text(
+            confirm.setInformativeText(QCoreApplication::translate("TrashRecoveryDialog",
                 "If you choose to delete incomplete data instead, VO-VE will first check that it is safe."));
         }
         confirm.setDefaultButton(QMessageBox::Cancel);
@@ -431,15 +435,17 @@ void FileCommandController::Impl::offer_directory_transfer_discard() {
                 pendingDirectoryTransferBatch_.reset();
                 forget_directory_transfer_recovery_state();
                 if (refresh_current_operation_journal_state() == CurrentOperationJournalState::none)
-                    operationStatus_ = recovery_text(
+                    operationStatus_ = QCoreApplication::translate("TrashRecoveryDialog",
                         "Operation stopped. Files were left as they are; the previous result is unknown. No action is needed.");
             }
             publish_status();
             return;
         }
     } else if (directoryTransferDiscarding_) {
-        QMessageBox confirm(QMessageBox::Question, recovery_text("Retry"),
-            recovery_text("Retry will check whether unfinished data can be safely removed."),
+        QMessageBox confirm(QMessageBox::Question, QCoreApplication::translate("TrashRecoveryDialog",
+            "Retry"),
+            QCoreApplication::translate("TrashRecoveryDialog",
+                "Retry will check whether unfinished data can be safely removed."),
             QMessageBox::Yes | QMessageBox::Cancel, dialog_owner());
         confirm.setObjectName(QStringLiteral("directoryDiscardRetryConfirmation"));
         confirm.setDefaultButton(QMessageBox::Cancel);
@@ -718,11 +724,14 @@ bool FileCommandController::Impl::show_unfinished_operation_dialog() {
                                              : fileops::TrashItemLocation::stored);
         });
         report << QStringLiteral("VO-VE Trash operation %1").arg(transaction.operation_id)
-               << recovery_text(purging ? "Recorded permanent deletions: %1 of %2"
-                                        : "Recorded moves to Trash: %1 of %2")
+               << (purging ? QCoreApplication::translate("TrashRecoveryDialog",
+                   "Recorded permanent deletions: %1 of %2")
+                           : QCoreApplication::translate("TrashRecoveryDialog",
+                               "Recorded moves to Trash: %1 of %2"))
                       .arg(static_cast<qulonglong>(recorded)).arg(transaction.items.size());
         if (purging) {
-            report << recovery_text("Retry continues permanent deletion. It cannot restore deleted items.");
+            report << QCoreApplication::translate("TrashRecoveryDialog",
+                "Retry continues permanent deletion. It cannot restore deleted items.");
         }
         if (!last_cancel_report.isEmpty()) report << last_cancel_report;
         if (transaction.failure_status != fileops::OperationStatus::success) {
@@ -748,8 +757,10 @@ bool FileCommandController::Impl::show_unfinished_operation_dialog() {
         const auto failure = property("objectTransferDetail").toString();
         if (!failure.isEmpty()) report << failure;
         report << (archiving
-            ? recovery_text("Finish stopping")
-            : recovery_text("Stopping leaves original files, destinations and hidden partial copies in place. The outcome remains unknown. You do not need to do anything else to use VO-VE."));
+            ? QCoreApplication::translate("TrashRecoveryDialog", "Finish stopping")
+            : QCoreApplication::translate("TrashRecoveryDialog",
+                "Stopping leaves original files, destinations and hidden partial copies in place. "
+                "The outcome remains unknown. You do not need to do anything else to use VO-VE."));
     } else if (!diagnostic_only && loaded.ok() &&
                loaded.encoding == fileops::CurrentOperationJournalEncoding::typed &&
                loaded.kind == fileops::CurrentOperationKind::file_transfer) {
@@ -775,26 +786,32 @@ bool FileCommandController::Impl::show_unfinished_operation_dialog() {
         report << pendingRenameOperation_->source_path << pendingRenameOperation_->destination_path;
     }
     if (diagnostic_only) {
-        report << recovery_text("The record cannot be safely read. No action was taken. Copy its location for support.");
+        report << QCoreApplication::translate("TrashRecoveryDialog",
+            "The record cannot be safely read. No action was taken. Copy its location for support.");
     }
     const auto can_retry = !diagnostic_only && !archiving &&
         (object_transfer || trashCoordinator_.owns_recovery() || fileTransferCoordinator_.owns_recovery() ||
          permanentDeleteCoordinator_.owns_recovery() || batchRenameCoordinator_.owns_recovery() ||
          pendingRenameOperation_);
     if (cancellable) {
-        report << recovery_text("Cancel checks where the recorded items are. Confirmed moves stay in Trash. "
+        report << QCoreApplication::translate("TrashRecoveryDialog",
+            "Cancel checks where the recorded items are. Confirmed moves stay in Trash. "
                                "If verification fails, the operation stays paused. Copy its details for support; "
                                "do not delete hidden files or reset the record.");
     } else if (can_retry && !object_transfer) {
-        report << recovery_text("This operation can be retried; cancelling it here is not supported.");
+        report << QCoreApplication::translate("TrashRecoveryDialog",
+            "This operation can be retried; cancelling it here is not supported.");
     }
     const auto choice = show_recovery_actions(dialog_owner(), report, can_retry, cancellable || object_transfer);
     if (choice == RecoveryChoice::close) return true;
     if (choice == RecoveryChoice::stop) {
-        QMessageBox confirm(QMessageBox::Question, recovery_text("Stop…"),
+        QMessageBox confirm(QMessageBox::Question, QCoreApplication::translate("TrashRecoveryDialog",
+            "Stop…"),
             cancellable
-                ? recovery_text("Stop the remaining moves to Trash? Confirmed moves stay in Trash.")
-                : recovery_text("Stop processing the remaining queue? Original files, destinations and hidden "
+                ? QCoreApplication::translate("TrashRecoveryDialog",
+                    "Stop the remaining moves to Trash? Confirmed moves stay in Trash.")
+                : QCoreApplication::translate("TrashRecoveryDialog",
+                    "Stop processing the remaining queue? Original files, destinations and hidden "
                                 "partial copies will stay where they are. You do not need to do anything else to use VO-VE."),
             QMessageBox::Yes | QMessageBox::Cancel, dialog_owner());
         confirm.setObjectName(cancellable ? QStringLiteral("trashStopConfirmation")
@@ -829,7 +846,8 @@ bool FileCommandController::Impl::show_unfinished_operation_dialog() {
         else if (pendingRenameOperation_) submitted = submit_pending_rename_reconciliation();
     }
     if (!submitted) {
-        operationStatus_ = recovery_text("The operation could not be started. Its record was kept.");
+        operationStatus_ = QCoreApplication::translate("TrashRecoveryDialog",
+            "The operation could not be started. Its record was kept.");
         publish_status();
     }
     return true;

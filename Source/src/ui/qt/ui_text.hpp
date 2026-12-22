@@ -102,7 +102,6 @@ enum class UiTextId : int {
     update_repository_current,
     update_repository_available,
     update_no_published_release,
-    update_open_repository,
     confirm_external_link,
 };
 

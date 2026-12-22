@@ -56,6 +56,7 @@ struct ViewerWidgets {
     QSplitter *placesSplitter{};
     AddressField *pathEdit{};
     PlacesHeaderButton *copyAddressButton{};
+    PlacesHeaderButton *newWindowButton{};
     QAction *chooseFolderAction{};
     QAction *newWindowAction{};
     QWidget *favoritesHeader{};

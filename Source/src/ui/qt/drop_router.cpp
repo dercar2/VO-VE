@@ -116,8 +116,6 @@ DropRouter::~DropRouter() {
     callbacks_.drag_status_changed = {};
     clear_feedback();
 }
-QString DropRouter::tr(const char *text) { return QCoreApplication::translate("MainWindow", text); }
-
 DropRouter::Target DropRouter::target_at(QAbstractItemView *view, const bool header,
                                         const QPoint position, const DropState &state,
                                         const bool internal, const bool tree_drag) const {

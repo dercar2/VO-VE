@@ -529,28 +529,8 @@ preview</source>
         <translation>剪切</translation>
     </message>
     <message>
-        <source>Delete empty network folders one at a time</source>
-        <translation>请逐个删除空的网络文件夹</translation>
-    </message>
-    <message>
-        <source>Delete this folder if it is empty?</source>
-        <translation>如果此文件夹为空，是否删除？</translation>
-    </message>
-    <message>
-        <source>Folder: %1&#10;On a network drive, only an empty folder can be deleted. This cannot be undone.</source>
-        <translation>文件夹：%1&#10;在网络驱动器上只能删除空文件夹。此操作无法撤销。</translation>
-    </message>
-    <message>
-        <source>I understand that the folder will be deleted permanently</source>
-        <translation>我明白此文件夹将被永久删除</translation>
-    </message>
-    <message>
         <source>Empty folder deleted</source>
         <translation>已删除空文件夹</translation>
-    </message>
-    <message>
-        <source>Folder was not deleted. Only empty network folders can be deleted</source>
-        <translation>未删除文件夹。只能删除空的网络文件夹</translation>
     </message>
     <message>
         <source>Paste</source>
@@ -718,8 +698,8 @@ preview</source>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="653"/>
-        <source>CMYK: no color profile is specified in the file</source>
-        <translation>CMYK：文件未指定色彩配置文件</translation>
+        <source>A color profile is required for preview</source>
+        <translation>预览需要颜色配置文件</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="656"/>
@@ -1328,56 +1308,16 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>正在等待文件操作结果…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2833"/>
-        <source>Recovering VO-VE Trash operation…</source>
-        <translation>正在恢复 VO-VE 回收站操作…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2837"/>
-        <source>Failed to start VO-VE Trash recovery</source>
-        <translation>无法启动 VO-VE 回收站恢复</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2848"/>
-        <source>Recovering copy or move…</source>
-        <translation>正在恢复复制或移动…</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="2852"/>
         <location filename="../src/ui/qt/main_window.cpp" line="6278"/>
         <source>Failed to start transfer recovery</source>
         <translation>无法启动传输恢复</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2858"/>
-        <source>Recovering safe deletion…</source>
-        <translation>正在恢复安全删除…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2862"/>
-        <source>Failed to start deletion recovery</source>
-        <translation>无法启动删除恢复</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2868"/>
-        <source>Recovering batch rename…</source>
-        <translation>正在恢复批量重命名…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2872"/>
-        <source>Failed to start name recovery</source>
-        <translation>无法启动名称恢复</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="2878"/>
         <location filename="../src/ui/qt/main_window.cpp" line="4923"/>
         <source>Checking rename result…</source>
         <translation>正在检查重命名结果…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2882"/>
-        <source>Failed to start result verification</source>
-        <translation>无法启动结果验证</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="3119"/>
@@ -1764,11 +1704,6 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>正在检查要移至 VO-VE 回收站的对象…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="4553"/>
-        <source>VO-VE Trash is unavailable for this resource</source>
-        <translation>此资源无法使用 VO-VE 回收站</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="4588"/>
         <source>Objects: %1 · folders: %2 · files: %3</source>
         <translation>对象：%1 · 文件夹：%2 · 文件：%3</translation>
@@ -1777,11 +1712,6 @@ The file does not contain a recognized embedded thumbnail</source>
         <location filename="../src/ui/qt/main_window.cpp" line="4599"/>
         <source>Total size: %1</source>
         <translation>总大小：%1</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="4749"/>
-        <source>VO-VE Trash is unavailable for network folders on Windows</source>
-        <translation>Windows 上的网络文件夹无法使用 VO-VE 回收站</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="4756"/>
@@ -1793,15 +1723,6 @@ The file does not contain a recognized embedded thumbnail</source>
         <location filename="../src/ui/qt/main_window.cpp" line="4757"/>
         <source>Delete files: %1</source>
         <translation>删除文件：%1</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="4761"/>
-        <source>Path: %1
-Total size: %2
-Trash is not guaranteed on a network resource. This deletion cannot be undone.</source>
-        <translation>路径：%1
-总大小：%2
-网络资源不保证提供回收站。此删除无法撤销。</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="4768"/>
@@ -2073,11 +1994,6 @@ Trash is not guaranteed on a network resource. This deletion cannot be undone.</
         <translation>VO-VE 回收站操作已暂停。按 F5 恢复</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="5208"/>
-        <source>VO-VE Trash supports local files on a fixed NTFS drive</source>
-        <translation>VO-VE 回收站支持固定 NTFS 驱动器上的本地文件</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="5211"/>
         <source>VO-VE Trash is unavailable for this file or filesystem</source>
         <translation>此文件或文件系统无法使用 VO-VE 回收站</translation>
@@ -2299,11 +2215,6 @@ To: %3</source>
         <translation>未完成的数据未删除：%1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="5504"/>
-        <source>. Your choice was saved; press F5 to retry</source>
-        <translation>。已保存您的选择；按 F5 重试</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="5506"/>
         <source>. Failed to update the recovery state</source>
         <translation>。无法更新恢复状态</translation>
@@ -2332,11 +2243,6 @@ To: %3</source>
         <location filename="../src/ui/qt/main_window.cpp" line="5564"/>
         <source>. Check the network and press F5</source>
         <translation>。请检查网络并按 F5</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="5565"/>
-        <source>. Incomplete data was kept</source>
-        <translation>。未完成的数据已保留</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="5580"/>
@@ -2392,31 +2298,6 @@ Actions apply to the complete deletion operation</source>
         <translation>VO-VE 回收站：正在准备还原…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6232"/>
-        <source>Failed to continue safe deletion</source>
-        <translation>无法继续安全删除</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6239"/>
-        <source>Incomplete folder transfer</source>
-        <translation>文件夹传输未完成</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6240"/>
-        <source>Hidden data was kept. Continue the transfer now, leave it until the next launch, or delete it after another check?</source>
-        <translation>隐藏数据已保留。现在继续传输、留到下次启动，还是再次检查后删除？</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6245"/>
-        <source>Continue</source>
-        <translation>继续</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6247"/>
-        <source>Continue later</source>
-        <translation>稍后继续</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="6250"/>
         <source>Delete incomplete data</source>
         <translation>删除未完成的数据</translation>
@@ -2430,24 +2311,8 @@ Actions apply to the complete deletion operation</source>
         <translation>未找到恢复数据。本地队列已关闭。</translation>
     </message>
     <message>
-        <source>Choose what to do with this unfinished folder transfer.</source>
-        <translation>请选择如何处理未完成的文件夹传输。</translation>
-    </message>
-    <message>
-        <source>Archive local operation without continuing</source>
-        <translation>归档本地操作，不再继续</translation>
-    </message>
-    <message>
-        <source>Save the local recovery record and unlock file commands? No files will be moved or deleted. Hidden transfer data will stay in place.</source>
-        <translation>保存本地恢复记录并解锁文件操作？不会移动或删除任何文件，隐藏的传输数据将保留在原处。</translation>
-    </message>
-    <message>
         <source>Could not archive the local recovery record. Check the unfinished operation.</source>
         <translation>无法归档本地恢复记录。请检查未完成的操作。</translation>
-    </message>
-    <message>
-        <source>Local operation archived. Transfer outcome is unknown; no files were changed.</source>
-        <translation>本地操作已归档。传输结果未知，归档未更改任何文件。</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="6265"/>
@@ -2655,11 +2520,6 @@ Actions apply to the complete deletion operation</source>
         <translation>显示所有子文件夹中的文件</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="7813"/>
-        <source>Resume interrupted operation (F5)</source>
-        <translation>继续中断的操作 (F5)</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="7814"/>
         <source>Refresh folder and previews (F5)</source>
         <translation>刷新文件夹和预览 (F5)</translation>
@@ -2851,11 +2711,6 @@ Actions apply to the complete deletion operation</source>
         <location filename="../src/ui/qt/main_window.cpp" line="9019"/>
         <source>Change password</source>
         <translation>更改密码</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="9673"/>
-        <source>Wait for the current folder transfer to finish</source>
-        <translation>请等待当前文件夹传输完成</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/ui/qt/main_window.cpp" line="989"/>
@@ -3071,7 +2926,7 @@ Stage: %2</source>
         <location filename="../src/ui/qt/translation_manager.cpp" line="12"/>
         <location filename="../src/ui/qt/translation_manager.cpp" line="19"/>
         <source>VOVE_TRANSLATION_PACK_COMPLETE</source>
-        <translation>zh-CN|4d9aa42eb8919d20e9fcd27e2e188716bba29cc680dc12fef2fdf4295b88d354</translation>
+        <translation>zh-CN|5546b96ab73e810d4b281f5cf4db0510ff6c7c80503e8ad14447ef5d9d7c613d</translation>
     </message>
 </context>
 <context>
@@ -3561,11 +3416,6 @@ Stage: %2</source>
         <translation>GitHub 上尚无已发布版本。</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/ui_text.cpp" line="88"/>
-        <source>Open repository</source>
-        <translation>打开仓库</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/ui_text.cpp" line="89"/>
         <source>Open this page in the default browser?</source>
         <translation>是否在默认浏览器中打开此页面？</translation>
@@ -3628,12 +3478,9 @@ Stage: %2</source>
     <message><source>Trash cancellation stopped at item %1: %2</source><translation>回收站取消操作在第 %1 项停止：%2</translation></message>
     <message><source>Trash records do not match or could not be saved. Recovery is still required.</source><translation>回收站记录不一致或无法保存。仍需恢复。</translation></message>
     <message><source>Cancel checks where the recorded items are. Confirmed moves stay in Trash. If verification fails, the operation stays paused. Copy its details for support; do not delete hidden files or reset the record.</source><translation>取消时将检查记录的项目所在位置。已确认的移动会保留在回收站中。如果验证失败，操作将保持暂停。请复制详细信息以供支持人员查看；请勿删除隐藏文件或重置记录。</translation></message>
-    <message><source>Copy Trash recovery details</source><translation>复制回收站恢复详情</translation></message>
-    <message><source>Details copied</source><translation>已复制详情</translation></message>
     <message><source>Retry</source><translation>重试</translation></message>
     <message><source>Close</source><translation>关闭</translation></message>
     <message><source>Finish stopping</source><translation>完成停止操作</translation></message>
-    <message><source>Stop and leave files as they are…</source><translation>停止并保持文件原样…</translation></message>
     <message><source>Retry will check whether unfinished data can be safely removed.</source><translation>重试时会检查是否可以安全删除未完成的数据。</translation></message>
     <message><source>Record location after stopping: %1</source><translation>停止后的记录路径：%1</translation></message>
     <message><source>Stop processing the remaining queue? Original files, destinations and hidden partial copies will stay where they are. You do not need to do anything else to use VO-VE.</source><translation>要停止处理剩余队列吗？原始文件、目标和隐藏的部分副本将留在原处。要继续使用 VO-VE，无需执行其他操作。</translation></message>
@@ -3641,23 +3488,13 @@ Stage: %2</source>
     <message><source>Operation stopped. Files were left as they are; the previous result is unknown. Record: %1</source><translation>操作已停止。文件保持原样，先前结果未知。记录：%1</translation></message>
     <message><source>Stopping leaves original files, destinations and hidden partial copies in place. The outcome remains unknown. You do not need to do anything else to use VO-VE.</source><translation>原始文件、目标和隐藏的部分副本将留在原处。结果未知。要继续使用 VO-VE，无需执行其他操作。</translation></message>
     <message><source>The record cannot be safely read. No action was taken. Copy its location for support.</source><translation>无法安全读取记录。未执行任何操作。请复制记录的位置以便诊断。</translation></message>
-    <message><source>Copy records folder path</source><translation>复制记录文件夹路径</translation></message>
-    <message><source>Path copied</source><translation>已复制路径</translation></message>
     <message><source>Transfer paused: %1. Press F5 to choose an action.</source><translation>传输已暂停：%1。按 F5 选择操作。</translation></message>
     <message><source>Unfinished operation…</source><translation>未完成的操作…</translation></message>
     <message><source>Trash permissions differ from the recorded state</source><translation>回收站权限与记录的状态不同</translation></message>
     <message><source>Trash records do not match; recovery is required</source><translation>回收站记录不一致；需要恢复</translation></message>
     <message><source>Remaining moves cancelled. Kept in Trash: %1</source><translation>已取消剩余移动。回收站中保留：%1</translation></message>
     <message><source>Recorded moves to Trash: %1 of %2</source><translation>回收站中已记录：%1，共 %2</translation></message>
-    <message><source>Already moved items stay in Trash. Remaining source files stay in place.</source><translation>已移动的项目保留在回收站中。剩余源文件保留在原位置。</translation></message>
     <message><source>This operation can be retried; cancelling it here is not supported.</source><translation>可以重试恢复此操作，但不支持在此处取消。</translation></message>
-    <message><source>Retry recovery</source><translation>重试恢复</translation></message>
-    <message><source>Cancel remaining moves</source><translation>取消剩余移动</translation></message>
-    <message><source>Archive unfinished transfer</source><translation>归档未完成的传输</translation></message>
-    <message><source>Finish archiving</source><translation>完成归档</translation></message>
-    <message><source>Archiving stops further recovery, not the files. Sources, destinations and partial copies stay in place. The unfinished result remains unknown; a local receipt preserves the operation records.</source><translation>归档只停止继续恢复，不会删除文件。源文件、目标和部分副本均保留原位。未完成部分的结果仍不确定；操作记录保存在本地凭据中。</translation></message>
-    <message><source>Unfinished transfer archived; files and partial copies were kept. Receipt: %1</source><translation>未完成的传输已归档；文件和部分副本已保留。凭据：%1</translation></message>
-    <message><source>Transfer paused: %1. Press F5 or open Unfinished operation… to choose an action.</source><translation>传输已暂停：%1。按 F5 或打开“未完成的操作…”选择操作。</translation></message>
     <message><source>The operation could not be started. Its record was kept.</source><translation>无法启动操作。其记录已保留。</translation></message>
 </context>
 </TS>

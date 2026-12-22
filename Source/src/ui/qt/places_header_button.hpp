@@ -9,7 +9,7 @@ enum class AppTheme : int;
 
 class PlacesHeaderButton final : public QToolButton {
   public:
-    enum class Glyph { add_favorite, copy_address };
+    enum class Glyph { add_favorite, copy_address, new_window };
 
     PlacesHeaderButton(Glyph glyph, QWidget *parent);
     void set_theme(AppTheme theme);

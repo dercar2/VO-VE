@@ -72,10 +72,11 @@ void StatusPresenter::setSelectionSummary(QString summary) {
 }
 
 void StatusPresenter::setSelectedFile(const std::optional<std::uint64_t> size, QString color_summary,
-                                      QString color_details) {
+                                      QString color_details, const qulonglong pending_color_request) {
     selectedSize_ = size;
     selectedColorSummary_ = std::move(color_summary);
     selectedColorDetails_ = std::move(color_details);
+    pendingColorRequest_ = pending_color_request;
     render();
 }
 
@@ -154,8 +155,9 @@ void StatusPresenter::renderFileDetails() {
     if (previewSize_) previewSize_->setVisible(single_file);
     if (!fileDetails_) return;
     const auto text = single_file ? selectedColorSummary_ : QString{};
-    fileDetails_->setDetails(text, selectedColorDetails_);
-    fileDetails_->setVisible(!text.isEmpty());
+    const auto pending = single_file ? pendingColorRequest_ : 0;
+    fileDetails_->setDetails(text, selectedColorDetails_, pending);
+    fileDetails_->setVisible(pending || !text.isEmpty());
 }
 
 QString StatusPresenter::catalogText() const {

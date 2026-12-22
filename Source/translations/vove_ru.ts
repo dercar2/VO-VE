@@ -529,28 +529,8 @@ preview</source>
         <translation>Вырезать</translation>
     </message>
     <message>
-        <source>Delete empty network folders one at a time</source>
-        <translation>Удаляйте пустые сетевые папки по одной</translation>
-    </message>
-    <message>
-        <source>Delete this folder if it is empty?</source>
-        <translation>Удалить эту папку, если она пуста?</translation>
-    </message>
-    <message>
-        <source>Folder: %1&#10;On a network drive, only an empty folder can be deleted. This cannot be undone.</source>
-        <translation>Папка: %1&#10;На сетевом диске можно удалить только пустую папку. Отменить удаление нельзя.</translation>
-    </message>
-    <message>
-        <source>I understand that the folder will be deleted permanently</source>
-        <translation>Я понимаю, что папка будет удалена окончательно</translation>
-    </message>
-    <message>
         <source>Empty folder deleted</source>
         <translation>Пустая папка удалена</translation>
-    </message>
-    <message>
-        <source>Folder was not deleted. Only empty network folders can be deleted</source>
-        <translation>Папка не удалена. На сетевом диске можно удалять только пустые папки</translation>
     </message>
     <message>
         <source>Paste</source>
@@ -718,8 +698,8 @@ preview</source>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="653"/>
-        <source>CMYK: no color profile is specified in the file</source>
-        <translation>CMYK: цветовой профиль не указан в файле</translation>
+        <source>A color profile is required for preview</source>
+        <translation>Для просмотра нужен цветовой профиль</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="656"/>
@@ -1332,56 +1312,16 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>Ожидаем результат файловой операции…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2833"/>
-        <source>Recovering VO-VE Trash operation…</source>
-        <translation>Восстанавливаем операцию Корзины VO-VE…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2837"/>
-        <source>Failed to start VO-VE Trash recovery</source>
-        <translation>Не удалось запустить восстановление Корзины VO-VE</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2848"/>
-        <source>Recovering copy or move…</source>
-        <translation>Восстанавливаем копирование или перемещение…</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="2852"/>
         <location filename="../src/ui/qt/main_window.cpp" line="6278"/>
         <source>Failed to start transfer recovery</source>
         <translation>Не удалось запустить восстановление передачи</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2858"/>
-        <source>Recovering safe deletion…</source>
-        <translation>Восстанавливаем безопасное удаление…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2862"/>
-        <source>Failed to start deletion recovery</source>
-        <translation>Не удалось запустить восстановление удаления</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2868"/>
-        <source>Recovering batch rename…</source>
-        <translation>Восстанавливаем пакетное переименование…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2872"/>
-        <source>Failed to start name recovery</source>
-        <translation>Не удалось запустить восстановление имён</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="2878"/>
         <location filename="../src/ui/qt/main_window.cpp" line="4923"/>
         <source>Checking rename result…</source>
         <translation>Проверяем результат переименования…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="2882"/>
-        <source>Failed to start result verification</source>
-        <translation>Не удалось запустить проверку результата</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="3119"/>
@@ -1768,11 +1708,6 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>Проверка объектов для Корзины VO-VE…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="4553"/>
-        <source>VO-VE Trash is unavailable for this resource</source>
-        <translation>Корзина VO-VE недоступна для этого ресурса</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="4588"/>
         <source>Objects: %1 · folders: %2 · files: %3</source>
         <translation>Объекты: %1 · папки: %2 · файлы: %3</translation>
@@ -1781,11 +1716,6 @@ The file does not contain a recognized embedded thumbnail</source>
         <location filename="../src/ui/qt/main_window.cpp" line="4599"/>
         <source>Total size: %1</source>
         <translation>Общий размер: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="4749"/>
-        <source>VO-VE Trash is unavailable for network folders on Windows</source>
-        <translation>Корзина VO-VE недоступна для сетевых папок в Windows</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="4756"/>
@@ -1797,15 +1727,6 @@ The file does not contain a recognized embedded thumbnail</source>
         <location filename="../src/ui/qt/main_window.cpp" line="4757"/>
         <source>Delete files: %1</source>
         <translation>Удалить файлов: %1</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="4761"/>
-        <source>Path: %1
-Total size: %2
-Trash is not guaranteed on a network resource. This deletion cannot be undone.</source>
-        <translation>Путь: %1
-Общий размер: %2
-На сетевом ресурсе Корзина не гарантируется. Это удаление нельзя отменить.</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="4768"/>
@@ -2077,11 +1998,6 @@ Trash is not guaranteed on a network resource. This deletion cannot be undone.</
         <translation>Операция Корзины VO-VE приостановлена. Нажмите F5 для восстановления</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="5208"/>
-        <source>VO-VE Trash supports local files on a fixed NTFS drive</source>
-        <translation>Корзина VO-VE поддерживает локальные файлы на фиксированном диске NTFS</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="5211"/>
         <source>VO-VE Trash is unavailable for this file or filesystem</source>
         <translation>Корзина VO-VE недоступна для этого файла или файловой системы</translation>
@@ -2303,11 +2219,6 @@ To: %3</source>
         <translation>Незавершённые данные не удалены: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="5504"/>
-        <source>. Your choice was saved; press F5 to retry</source>
-        <translation>. Выбор сохранён; нажмите F5 для повтора</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="5506"/>
         <source>. Failed to update the recovery state</source>
         <translation>. Не удалось обновить состояние восстановления</translation>
@@ -2336,11 +2247,6 @@ To: %3</source>
         <location filename="../src/ui/qt/main_window.cpp" line="5564"/>
         <source>. Check the network and press F5</source>
         <translation>. Проверьте сеть и нажмите F5</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="5565"/>
-        <source>. Incomplete data was kept</source>
-        <translation>. Незавершённые данные сохранены</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="5580"/>
@@ -2396,31 +2302,6 @@ Actions apply to the complete deletion operation</source>
         <translation>Корзина VO-VE: подготовка восстановления…</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6232"/>
-        <source>Failed to continue safe deletion</source>
-        <translation>Не удалось продолжить безопасное удаление</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6239"/>
-        <source>Incomplete folder transfer</source>
-        <translation>Незавершённая передача папки</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6240"/>
-        <source>Hidden data was kept. Continue the transfer now, leave it until the next launch, or delete it after another check?</source>
-        <translation>Скрытые данные сохранены. Продолжить передачу сейчас, оставить её до следующего запуска или удалить после повторной проверки?</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6245"/>
-        <source>Continue</source>
-        <translation>Продолжить</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="6247"/>
-        <source>Continue later</source>
-        <translation>Продолжить позже</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="6250"/>
         <source>Delete incomplete data</source>
         <translation>Удалить незавершённое</translation>
@@ -2434,24 +2315,8 @@ Actions apply to the complete deletion operation</source>
         <translation>Данные восстановления не найдены. Локальная очередь закрыта.</translation>
     </message>
     <message>
-        <source>Choose what to do with this unfinished folder transfer.</source>
-        <translation>Выберите действие для незавершённой передачи папок.</translation>
-    </message>
-    <message>
-        <source>Archive local operation without continuing</source>
-        <translation>Архивировать локальную операцию без продолжения</translation>
-    </message>
-    <message>
-        <source>Save the local recovery record and unlock file commands? No files will be moved or deleted. Hidden transfer data will stay in place.</source>
-        <translation>Сохранить локальную запись восстановления и разблокировать файловые команды? Файлы не будут перемещены или удалены. Скрытые данные передачи останутся на месте.</translation>
-    </message>
-    <message>
         <source>Could not archive the local recovery record. Check the unfinished operation.</source>
         <translation>Не удалось архивировать запись. Проверьте незавершённую операцию.</translation>
-    </message>
-    <message>
-        <source>Local operation archived. Transfer outcome is unknown; no files were changed.</source>
-        <translation>Локальная операция архивирована. Результат передачи неизвестен. При архивировании файлы не изменялись.</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="6265"/>
@@ -2659,11 +2524,6 @@ Actions apply to the complete deletion operation</source>
         <translation>Показать файлы из всех подпапок</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="7813"/>
-        <source>Resume interrupted operation (F5)</source>
-        <translation>Возобновить прерванную операцию (F5)</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/main_window.cpp" line="7814"/>
         <source>Refresh folder and previews (F5)</source>
         <translation>Обновить папку и превью (F5)</translation>
@@ -2855,11 +2715,6 @@ Actions apply to the complete deletion operation</source>
         <location filename="../src/ui/qt/main_window.cpp" line="9019"/>
         <source>Change password</source>
         <translation>Изменить пароль</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/qt/main_window.cpp" line="9673"/>
-        <source>Wait for the current folder transfer to finish</source>
-        <translation>Дождитесь завершения текущей передачи папки</translation>
     </message>
     <message numerus="yes">
         <location filename="../src/ui/qt/main_window.cpp" line="989"/>
@@ -3077,7 +2932,7 @@ Stage: %2</source>
         <location filename="../src/ui/qt/translation_manager.cpp" line="12"/>
         <location filename="../src/ui/qt/translation_manager.cpp" line="19"/>
         <source>VOVE_TRANSLATION_PACK_COMPLETE</source>
-        <translation>ru|4d9aa42eb8919d20e9fcd27e2e188716bba29cc680dc12fef2fdf4295b88d354</translation>
+        <translation>ru|5546b96ab73e810d4b281f5cf4db0510ff6c7c80503e8ad14447ef5d9d7c613d</translation>
     </message>
 </context>
 <context>
@@ -3567,11 +3422,6 @@ Stage: %2</source>
         <translation>Опубликованных релизов на GitHub пока нет.</translation>
     </message>
     <message>
-        <location filename="../src/ui/qt/ui_text.cpp" line="88"/>
-        <source>Open repository</source>
-        <translation>Открыть репозиторий</translation>
-    </message>
-    <message>
         <location filename="../src/ui/qt/ui_text.cpp" line="89"/>
         <source>Open this page in the default browser?</source>
         <translation>Открыть эту страницу в браузере по умолчанию?</translation>
@@ -3634,12 +3484,9 @@ Stage: %2</source>
     <message><source>Trash cancellation stopped at item %1: %2</source><translation>Отмена Корзины остановлена на элементе %1: %2</translation></message>
     <message><source>Trash records do not match or could not be saved. Recovery is still required.</source><translation>Записи Корзины не совпадают или их не удалось сохранить. Восстановление по-прежнему требуется.</translation></message>
     <message><source>Cancel checks where the recorded items are. Confirmed moves stay in Trash. If verification fails, the operation stays paused. Copy its details for support; do not delete hidden files or reset the record.</source><translation>При отмене VO-VE проверит, где находятся записанные объекты. Подтверждённые перемещения останутся в Корзине. Если проверка не пройдёт, операция останется приостановленной. Скопируйте сведения для диагностики. Не удаляйте скрытые файлы и не сбрасывайте запись.</translation></message>
-    <message><source>Copy Trash recovery details</source><translation>Скопировать сведения об операции</translation></message>
-    <message><source>Details copied</source><translation>Сведения скопированы</translation></message>
     <message><source>Retry</source><translation>Повторить</translation></message>
     <message><source>Close</source><translation>Закрыть</translation></message>
     <message><source>Finish stopping</source><translation>Завершить прекращение</translation></message>
-    <message><source>Stop and leave files as they are…</source><translation>Прекратить и оставить файлы как есть…</translation></message>
     <message><source>Retry will check whether unfinished data can be safely removed.</source><translation>При повторе VO-VE проверит, можно ли безопасно удалить незавершённые данные.</translation></message>
     <message><source>Record location after stopping: %1</source><translation>Путь к записи после прекращения: %1</translation></message>
     <message><source>Stop processing the remaining queue? Original files, destinations and hidden partial copies will stay where they are. You do not need to do anything else to use VO-VE.</source><translation>Прекратить обработку оставшейся очереди? Исходные файлы, назначения и скрытые частичные копии останутся на месте. Для дальнейшей работы в VO-VE ничего делать не нужно.</translation></message>
@@ -3647,23 +3494,13 @@ Stage: %2</source>
     <message><source>Operation stopped. Files were left as they are; the previous result is unknown. Record: %1</source><translation>Операция прекращена. Файлы оставлены как есть, прежний результат неизвестен. Запись: %1</translation></message>
     <message><source>Stopping leaves original files, destinations and hidden partial copies in place. The outcome remains unknown. You do not need to do anything else to use VO-VE.</source><translation>Исходные файлы, назначения и скрытые частичные копии останутся на месте. Результат неизвестен. Для дальнейшей работы в VO-VE ничего делать не нужно.</translation></message>
     <message><source>The record cannot be safely read. No action was taken. Copy its location for support.</source><translation>Запись нельзя безопасно прочитать. Действия не выполнялись. Скопируйте её расположение для диагностики.</translation></message>
-    <message><source>Copy records folder path</source><translation>Скопировать путь к папке записей</translation></message>
-    <message><source>Path copied</source><translation>Путь скопирован</translation></message>
     <message><source>Transfer paused: %1. Press F5 to choose an action.</source><translation>Передача приостановлена: %1. Нажмите F5, чтобы выбрать действие.</translation></message>
     <message><source>Unfinished operation…</source><translation>Незавершённая операция…</translation></message>
     <message><source>Trash permissions differ from the recorded state</source><translation>Права доступа Корзины отличаются от сохранённых</translation></message>
     <message><source>Trash records do not match; recovery is required</source><translation>Записи Корзины не совпадают; требуется восстановление</translation></message>
     <message><source>Remaining moves cancelled. Kept in Trash: %1</source><translation>Оставшееся перемещение отменено. В Корзине сохранено: %1</translation></message>
     <message><source>Recorded moves to Trash: %1 of %2</source><translation>Зафиксировано в Корзине: %1 из %2</translation></message>
-    <message><source>Already moved items stay in Trash. Remaining source files stay in place.</source><translation>Уже перенесённые объекты останутся в Корзине. Остальные исходные файлы останутся на месте.</translation></message>
     <message><source>This operation can be retried; cancelling it here is not supported.</source><translation>Можно повторить восстановление этой операции. Её отмена в этом окне не поддерживается.</translation></message>
-    <message><source>Retry recovery</source><translation>Повторить восстановление</translation></message>
-    <message><source>Cancel remaining moves</source><translation>Отменить оставшееся перемещение</translation></message>
-    <message><source>Archive unfinished transfer</source><translation>Архивировать незавершённый перенос</translation></message>
-    <message><source>Finish archiving</source><translation>Завершить архивирование</translation></message>
-    <message><source>Archiving stops further recovery, not the files. Sources, destinations and partial copies stay in place. The unfinished result remains unknown; a local receipt preserves the operation records.</source><translation>Архивирование прекращает восстановление операции, но не удаляет файлы. Источники, назначения и частичные копии остаются на месте. Результат незавершённой части остаётся неизвестным; записи операции сохраняются в локальной квитанции.</translation></message>
-    <message><source>Unfinished transfer archived; files and partial copies were kept. Receipt: %1</source><translation>Незавершённый перенос архивирован; файлы и частичные копии сохранены. Квитанция: %1</translation></message>
-    <message><source>Transfer paused: %1. Press F5 or open Unfinished operation… to choose an action.</source><translation>Перенос приостановлен: %1. Нажмите F5 или откройте «Незавершённая операция…», чтобы выбрать действие.</translation></message>
     <message><source>The operation could not be started. Its record was kept.</source><translation>Не удалось запустить операцию. Её запись сохранена.</translation></message>
 </context>
 </TS>

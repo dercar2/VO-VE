@@ -5,6 +5,7 @@
 #include "status_presenter.hpp"
 #include "vove/fileops/file_transfer_coordinator.hpp"
 
+#include <QCoreApplication>
 #include <QObject>
 #include <QPointer>
 #include <QTimer>
@@ -67,6 +68,8 @@ struct DropCallbacks {
 // drag_status_changed maps directly to StatusPresenter::setDragStatus; Catalog drag_active
 // reads active(). Remove root dragStatus_/dragStatusActive authority and formatting callbacks.
 class DropRouter final : public QObject {
+    Q_DECLARE_TR_FUNCTIONS(MainWindow)
+
   public:
     DropRouter(DropViewPort views, DirectoryListModel &model, DropCallbacks callbacks,
                QObject *parent = nullptr);
@@ -94,7 +97,6 @@ class DropRouter final : public QObject {
         bool search_source{};
     };
 
-    [[nodiscard]] static QString tr(const char *text);
     [[nodiscard]] Target target_at(QAbstractItemView *view, bool header, QPoint position,
                                    const DropState &state, bool internal, bool tree_drag) const;
     void set_pin_highlight(bool active);

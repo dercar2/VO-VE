@@ -88,7 +88,6 @@ PlacesController::PlacesController(PlacesViewPort views, PlacesCallbacks callbac
 PlacesController::~PlacesController() {
     if (views_.tree && views_.tree->model() == treeModel_.get()) views_.tree->setModel(nullptr);
 }
-QString PlacesController::tr(const char *text) { return QCoreApplication::translate("MainWindow", text); }
 bool PlacesController::same_directory_path(const QString &left, const QString &right) {
 #ifdef Q_OS_WIN
     constexpr auto sensitivity = Qt::CaseInsensitive;

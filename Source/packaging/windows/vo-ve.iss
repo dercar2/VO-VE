@@ -53,52 +53,63 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
-english.ComponentsTitle=Additional components
-english.ComponentsSubtitle=External tools detected by VO-VE
-english.ComponentsIntro=VO-VE does not download these products. Install them separately from their official pages, then click Check again.
-english.ComponentInstalled=detected
-english.ComponentMissing=not found
-english.ComponentRecommended=Recommended
-english.ComponentRequired=Required for formats
-english.ComponentWindows=Windows
-english.ComponentDownload=Download
-english.ComponentCheckAgain=Check again
-english.LineSeedPurpose=Without this font the interface will work, but will not look like the original design.
-english.GhostscriptPurpose=Required for PS, EPS and classic PostScript AI. PDF and PDF-compatible AI do not use it.
-english.EverythingPurpose=Recommended for instant global search. Catalog browsing and the local filter work without it.
-english.ComponentOpenFailed=The official page could not be opened:
 english.RuntimeAccessFailed=Could not prepare the preview handlers. Setup code: %1. Please send the installation log to support.
-russian.ComponentsTitle=Дополнительные компоненты
-russian.ComponentsSubtitle=Сторонние инструменты, обнаруживаемые VO-VE
-russian.ComponentsIntro=VO-VE не загружает эти продукты. Установите их отдельно с официальных страниц, затем нажмите «Проверить снова».
-russian.ComponentInstalled=есть
-russian.ComponentMissing=отсутствует
-russian.ComponentRecommended=Рекомендуется
-russian.ComponentRequired=Требуется для форматов
-russian.ComponentWindows=Windows
-russian.ComponentDownload=Скачать
-russian.ComponentCheckAgain=Проверить снова
-russian.LineSeedPurpose=Без этого шрифта интерфейс будет работать, но выглядеть не так, как в авторском макете.
-russian.GhostscriptPurpose=Требуется для PS, EPS и классического PostScript AI. PDF и PDF-совместимый AI его не используют.
-russian.EverythingPurpose=Рекомендуется для мгновенного глобального поиска. Просмотр каталогов и локальный фильтр работают без него.
-russian.ComponentOpenFailed=Не удалось открыть официальную страницу:
 russian.RuntimeAccessFailed=Не удалось подготовить обработчики просмотра. Код установки: %1. Передайте журнал установки разработчикам.
-english.InstallerDesktop=Create a Desktop shortcut
 english.InstallerStartMenu=Create a Start menu shortcut
-english.InstallerAccept=I accept
-english.InstallerDecline=I do not accept
-english.InstallerInstall=Install
-english.InstallerRussian=Russian
-english.InstallerEnglish=English
-english.InstallerRestartFailed=Setup could not restart in the selected language:
-russian.InstallerDesktop=Создать значок на Рабочем столе
 russian.InstallerStartMenu=Создать пункт меню в панели Пуск
-russian.InstallerAccept=Принимаю
-russian.InstallerDecline=Не принимаю
-russian.InstallerInstall=Установить
-russian.InstallerRussian=Русский
-russian.InstallerEnglish=Английский
-russian.InstallerRestartFailed=Не удалось перезапустить установщик на выбранном языке:
+; The panel can switch independently of the native wizard language.
+ComponentInstalled_en=detected
+ComponentMissing_en=not found
+ComponentDownload_en=Download
+ComponentOpenFailed_en=The official page could not be opened:
+ComponentInstalled_ru=есть
+ComponentMissing_ru=отсутствует
+ComponentDownload_ru=Скачать
+ComponentOpenFailed_ru=Не удалось открыть официальную страницу:
+InstallerTitle_en=Setup - {#AppName} {#AppVersion}
+InstallerDesktop_en=Create a Desktop shortcut
+InstallerStartMenu_en=Create a Start menu shortcut
+InstallerAccept_en=I accept
+InstallerDecline_en=I do not accept
+InstallerInstall_en=Install
+InstallerRussian_en=Russian
+InstallerEnglish_en=English
+InstallerRestartFailed_en=Setup could not restart in the selected language:
+InstallerTitle_ru=Установка — {#AppName} {#AppVersion}
+InstallerDesktop_ru=Создать значок на Рабочем столе
+InstallerStartMenu_ru=Создать пункт меню в панели Пуск
+InstallerAccept_ru=Принимаю
+InstallerDecline_ru=Не принимаю
+InstallerInstall_ru=Установить
+InstallerRussian_ru=Русский
+InstallerEnglish_ru=Английский
+InstallerRestartFailed_ru=Не удалось перезапустить установщик на выбранном языке:
+Package_ru=Основной пакет
+Package_en=Main package
+Tagline_ru=VO-VE - ультралёгкий просмотрщик графики
+Tagline_en=VO-VE - an ultra-lightweight graphics viewer
+Extras_ru=Дополнения
+Extras_en=Additions
+Required_ru=Обязательные
+Required_en=Required
+RequiredNote_ru=Без этих дополнений работоспособность VO-VE будет ограничена
+RequiredNote_en=Without these additions some VO-VE formats will be unavailable
+GhostNote_ru=Требуется для отображения PS, EPS и классических PostScript AI
+GhostNote_en=Required for PS, EPS and classic PostScript AI files
+Recommended_ru=Горячо рекомендуемые:
+Recommended_en=Highly recommended:
+RecommendedNote_ru=С этими дополнениями вы сможете насладиться работой VO-VE в полной мере
+RecommendedNote_en=These additions provide the complete VO-VE experience
+FontTitle_ru=шрифт LINE Seed JP
+FontTitle_en=LINE Seed JP font
+FontNote_ru=Обеспечивает отличный внешний вид интерфейса (как в этом окне), без него выглядит хуже
+FontNote_en=Provides the intended interface appearance (as in this window)
+SearchNote_ru=Обеспечивает мгновенный глобальный поиск макетов в любых уголках системного диска и на сетевых локальных дисках
+SearchNote_en=Provides instant global search across local system and indexed network drives
+DownloadNote_ru=Скачанные дополнения устанавливаются отдельно от VO-VE
+DownloadNote_en=Downloaded additions must be installed separately from VO-VE
+Agreement_ru=Лицензионное соглашение
+Agreement_en=License agreement
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: checkedonce
@@ -107,8 +118,22 @@ Name: "startmenuicon"; Description: "{cm:InstallerStartMenu}"; GroupDescription:
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#SourcePath}\vo-ve.ico"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#SourcePath}\artwork\installer-*.png"; Flags: dontcopy
+; A separate stream lets the front page open without decompressing the runtime.
+Source: "{#SourcePath}\artwork\installer-regular.ttf"; DestDir: "{tmp}"; Flags: dontcopy solidbreak
+Source: "{#SourcePath}\artwork\installer-bold.ttf"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\artwork\installer-OFL.txt"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\artwork\installer-background.png"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\artwork\installer-toggle-on.png"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\artwork\installer-toggle-off.png"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\artwork\installer-action.png"; DestDir: "{tmp}"; Flags: dontcopy
+Source: "{#SourcePath}\artwork\installer-action-disabled.png"; DestDir: "{tmp}"; Flags: dontcopy
 
+#ifdef InstallerTestIdentity
+; Never create or remove the user's real shortcuts from the component matrix.
+[Icons]
+Name: "{app}\test-start"; Filename: "{app}\{#AppExeName}"; Check: ShouldCreateStartMenuShortcut
+Name: "{app}\test-desktop"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+#else
 [Icons]
 Name: "{group}\VO-VE"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; IconFilename: "{code:ShellIconFile}"; Check: ShouldCreateStartMenuShortcut
 Name: "{autodesktop}\VO-VE"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; IconFilename: "{code:ShellIconFile}"; Tasks: desktopicon
@@ -116,6 +141,7 @@ Name: "{autodesktop}\VO-VE"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}
 [InstallDelete]
 Type: files; Name: "{group}\VO-VE.lnk"; Check: RemoveStartMenuShortcut
 Type: files; Name: "{autodesktop}\VO-VE.lnk"; Check: RemoveDesktopShortcut
+#endif
 
 #ifndef InstallerTestIdentity
 [Run]
@@ -189,11 +215,23 @@ end;
 const
   InstallerDesignWidth = 540;
   InstallerDesignHeight = 860;
+  PanelFontFlags = $30; { FR_PRIVATE or FR_NOT_ENUM }
+  PanelInk = $00403821;
+  PanelMuted = $006F6F6F;
+  PanelCyan = $00B6A55E;
+  PanelOrange = $000079FF;
+  PanelGreen = $0072BB5D;
+  PanelRed = $007474FF;
+  PanelPaper = $00BBE4F1;
   StartMenuShortcutPolicyVersion = '1';
   LineSeedUrl = 'https://raw.githubusercontent.com/google/fonts/main/ofl/lineseedjp/LINESeedJP-Regular.ttf';
   GhostscriptUrl = 'https://ghostscript.com/releases/gsdnld.html';
   EverythingUrl = 'https://www.voidtools.com/downloads/';
 
+function PostButtonClick(Window: HWND; Msg: LongWord; WParam, LParam: NativeInt): Boolean;
+  external 'PostMessageW@user32.dll stdcall';
+function SetProcessVariable(Name, Value: String): Boolean;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
 function FindWindow(ClassName, WindowName: String): HWND;
   external 'FindWindowW@user32.dll stdcall';
 function GetDriveType(RootPathName: String): LongWord;
@@ -206,11 +244,24 @@ function SystemParametersInfo(Action, Param: LongWord; var Data: TRect;
 function WindowsSendMessage(Window: HWND; Msg: LongWord; WParam: LongInt;
   LParam: LongInt): LongInt;
   external 'SendMessageW@user32.dll stdcall';
+function AddFontResourceEx(Path: String; Flags: Cardinal; Reserved: NativeInt): Integer;
+  external 'AddFontResourceExW@gdi32.dll stdcall';
+function RemoveFontResourceEx(Path: String; Flags: Cardinal; Reserved: NativeInt): Boolean;
+  external 'RemoveFontResourceExW@gdi32.dll stdcall';
+#ifdef InstallerTestIdentity
+function GetFontData(DC: NativeUInt; Table, Offset: Cardinal; Buffer: NativeInt; Count: Cardinal): Cardinal;
+  external 'GetFontData@gdi32.dll stdcall';
+#endif
 
 var
   InstallerPage: TWizardPage;
   InstallerPanel: TPanel;
-  InstallerBackground: TBitmapImage;
+  RussianBackground, EnglishBackground: TBitmapImage;
+  RegularFontPath, BoldFontPath, PanelFamily: String;
+  Artwork: TStringList;
+  PanelLanguage: String;
+  DesktopRow, StartMenuRow, LineSeedRow, GhostscriptRow, EverythingRow: TBitmapImage;
+  EverythingTail, AcceptRow, DeclineRow: TBitmapImage;
   DesktopToggle: TBitmapButton;
   StartMenuToggle: TBitmapButton;
   LineSeedToggle: TBitmapButton;
@@ -230,7 +281,8 @@ var
   OriginalWizardHeight: Integer;
   OriginalCancelTabStop: Boolean;
   InstallerCustomMode: Boolean;
-  InstallerLanguageSwitching: Boolean;
+  InstallingInSelectedLanguage, ResumeInstall: Boolean;
+  RecheckOnReturn: Boolean;
   LicenseAccepted: Boolean;
   DesktopSelected: Boolean;
   StartMenuSelected: Boolean;
@@ -610,27 +662,211 @@ begin
     RegisteredEverythingExists(HKCU);
 end;
 
-function InstallerLanguageSuffix: String;
+function PanelSuffix: String;
 begin
-  if ActiveLanguage = 'russian' then
+  if PanelLanguage = 'russian' then
     Result := 'ru'
   else
     Result := 'en';
 end;
 
-function InstallerArtwork(const Name: String): String;
+function PanelText(const Name: String): String;
 begin
-  Result := ExpandConstant('{tmp}\installer-' + Name + '.png');
+  Result := CustomMessage(Name + '_' + PanelSuffix);
 end;
 
-procedure LoadButtonArtwork(Button: TBitmapButton; const Name: String);
+{ Only the custom page uses these faces. Never install a Windows font or affect detection. }
+function LoadPanelFont(const Name: String): String;
 begin
-  Button.PngImage.LoadFromFile(InstallerArtwork(Name));
+#ifdef InstallerTestIdentity
+  if (Name = 'bold') and (GetEnv('VOVE_INSTALLER_TEST_FONT_FALLBACK') = '1') then
+  begin
+    Result := '';
+    Exit;
+  end;
+#endif
+  Result := ExpandConstant('{tmp}\installer-' + Name + '.ttf');
+  if AddFontResourceEx(Result, PanelFontFlags, 0) = 0 then Result := '';
 end;
 
-procedure LoadImageArtwork(Image: TBitmapImage; const Name: String);
+#ifdef InstallerTestIdentity
+procedure VerifyPanelFont(Canvas: TCanvas; const Path: String);
+var
+  Bytes: Int64;
 begin
-  Image.PngImage.LoadFromFile(InstallerArtwork(Name));
+  if GetEnv('VOVE_INSTALLER_TEST_FONT_FALLBACK') = '1' then
+  begin
+    if PanelFamily <> 'Segoe UI' then RaiseException('Missing face did not trigger fallback');
+    Exit;
+  end;
+  { Check the selected GDI face, not just the requested family name. }
+  if (Path = '') or not FileSize64(Path, Bytes) or
+    (GetFontData(Canvas.Handle, 0, 0, 0, 0) <> Bytes) then
+    RaiseException('Setup did not select the expected private font');
+end;
+#endif
+
+procedure PrepareBitmap(Bitmap: TBitmap; Width, Height: Integer; const Base: String);
+var
+  Image: TPngImage;
+  Bounds: TRect;
+begin
+  if Base = '' then
+  begin
+    Bitmap.Width := Width * 2;
+    Bitmap.Height := Height * 2;
+    Bounds.Left := 0;
+    Bounds.Top := 0;
+    Bounds.Right := Bitmap.Width;
+    Bounds.Bottom := Bitmap.Height;
+    Bitmap.Canvas.Brush.Color := PanelPaper;
+    Bitmap.Canvas.FillRect(Bounds);
+  end
+  else
+  begin
+    Image := TPngImage.Create;
+    try
+      Image.LoadFromFile(ExpandConstant('{tmp}\installer-' + Base + '.png'));
+      Bitmap.Assign(Image);
+    finally
+      Image.Free;
+    end;
+  end;
+  Bitmap.Canvas.Brush.Style := bsClear;
+  Bitmap.Canvas.Font.Name := PanelFamily;
+end;
+
+{ Draw once at twice the design resolution, using the same coordinates as Install.ai. }
+procedure PanelLine(Canvas: TCanvas; X, Y, Size, Color: Integer; const Value: String);
+begin
+  if Size >= 20 then Canvas.Font.Style := [fsBold] else Canvas.Font.Style := [];
+  Canvas.Font.Height := -2 * Size;
+  Canvas.Font.Color := Color;
+  Canvas.TextOut(2 * X, 2 * Y - 2, Value);
+end;
+
+procedure PanelNote(Canvas: TCanvas; Y, Width: Integer; Value: String);
+var
+  BreakAt: Integer;
+begin
+  Canvas.Font.Style := [];
+  Canvas.Font.Height := -22;
+  while Value <> '' do
+  begin
+    BreakAt := Length(Value);
+    while (BreakAt > 0) and (Canvas.TextWidth(Copy(Value, 1, BreakAt)) > 2 * Width) do
+    begin
+      while (BreakAt > 0) and (Value[BreakAt] <> ' ') do Dec(BreakAt);
+      Dec(BreakAt);
+    end;
+    if BreakAt <= 0 then BreakAt := Length(Value);
+    PanelLine(Canvas, 68, Y, 11, PanelMuted, Copy(Value, 1, BreakAt));
+    Delete(Value, 1, BreakAt + 1);
+    Y := Y + 13;
+  end;
+end;
+
+function OptionLabel(const Name: String): String;
+begin
+  Result := PanelText(Name);
+  Result := AnsiLowercase(Copy(Result, 1, 1)) + Copy(Result, 2, Length(Result));
+end;
+
+procedure PaintPanel(Bitmap: TBitmap);
+var
+  C: TCanvas;
+  RuColor, EnColor: Integer;
+begin
+  C := Bitmap.Canvas;
+  C.Brush.Style := bsClear;
+  C.Font.Name := PanelFamily;
+  RuColor := PanelInk;
+  EnColor := PanelInk;
+  if PanelLanguage = 'russian' then RuColor := PanelOrange else EnColor := PanelOrange;
+  PanelLine(C, 36, 14, 15, PanelCyan, '{#AppVersion}');
+  PanelLine(C, 455, 14, 14, RuColor, 'RU');
+  PanelLine(C, 479, 14, 14, PanelInk, '|');
+  PanelLine(C, 491, 14, 14, EnColor, 'EN');
+  PanelLine(C, 36, 146, 22, PanelInk, PanelText('Package'));
+#ifdef InstallerTestIdentity
+  VerifyPanelFont(C, BoldFontPath);
+#endif
+  PanelLine(C, 36, 173, 14, PanelInk, PanelText('Tagline'));
+#ifdef InstallerTestIdentity
+  VerifyPanelFont(C, RegularFontPath);
+#endif
+  PanelLine(C, 68, 207, 14, PanelInk, OptionLabel('InstallerDesktop'));
+  PanelLine(C, 68, 242, 14, PanelInk, OptionLabel('InstallerStartMenu'));
+  PanelLine(C, 36, 286, 22, PanelInk, PanelText('Extras'));
+  PanelLine(C, 36, 313, 15, PanelOrange, PanelText('Required'));
+  PanelLine(C, 36, 335, 11, PanelMuted, PanelText('RequiredNote'));
+  PanelLine(C, 68, 362, 14, PanelInk, 'Ghostscript');
+  PanelLine(C, 68, 386, 11, PanelMuted, PanelText('GhostNote'));
+  PanelLine(C, 36, 418, 15, PanelCyan, PanelText('Recommended'));
+  PanelLine(C, 36, 440, 11, PanelMuted, PanelText('RecommendedNote'));
+  PanelLine(C, 68, 468, 14, PanelInk, PanelText('FontTitle'));
+  PanelNote(C, 492, 410, PanelText('FontNote'));
+  PanelLine(C, 68, 528, 14, PanelInk, 'Everything');
+  PanelNote(C, 552, 330, PanelText('SearchNote'));
+  PanelLine(C, 82, 624, 11, PanelOrange, 'N.B.');
+  PanelLine(C, 111, 624, 10, PanelMuted, PanelText('DownloadNote'));
+  PanelLine(C, 36, 657, 21, PanelInk, PanelText('Agreement'));
+  PanelLine(C, 68, 786, 13, PanelGreen, PanelText('InstallerAccept'));
+  PanelLine(C, 68, 818, 13, PanelRed, PanelText('InstallerDecline'));
+end;
+
+procedure PaintButton(Bitmap: TBitmap; const Name, Caption: String);
+var
+  Color: Integer;
+  C: TCanvas;
+begin
+  if Pos('toggle-', Name) = 1 then
+    PrepareBitmap(Bitmap, 32, 32, Name)
+  else if Pos('status-', Name) = 1 then
+  begin
+    PrepareBitmap(Bitmap, 110, 22, '');
+    if Pos('status-present-', Name) = 1 then Color := PanelGreen else Color := PanelRed;
+    PanelLine(Bitmap.Canvas, 0, 0, 12, Color, Caption);
+  end
+  else
+  begin
+    if Pos('-disabled-', Name) <> 0 then
+    begin
+      PrepareBitmap(Bitmap, 92, 30, 'action-disabled');
+      Color := PanelPaper;
+    end
+    else
+    begin
+      PrepareBitmap(Bitmap, 92, 30, 'action');
+      Color := clWhite;
+    end;
+    C := Bitmap.Canvas;
+    C.Font.Height := -26;
+    C.Font.Color := Color;
+    C.TextOut((Bitmap.Width - C.TextWidth(Caption)) div 2,
+      (Bitmap.Height - C.TextHeight(Caption)) div 2 - 2, Caption);
+  end;
+end;
+
+procedure SetButtonArtwork(Button: TBitmapButton; const Name: String);
+var
+  Index: Integer;
+  Image: TBitmapImage;
+begin
+  Index := Artwork.IndexOf(Name);
+  if Index < 0 then
+  begin
+    { The page owns the decoded images; the list is just an index. }
+    Image := TBitmapImage.Create(InstallerPage);
+    PaintButton(Image.Bitmap, Name, Button.Caption);
+    Index := Artwork.Add(Name);
+    Artwork.Objects[Index] := Image;
+  end;
+  if Button.Tag <> Index + 1 then
+  begin
+    Button.Bitmap.Assign(TBitmapImage(Artwork.Objects[Index]).Bitmap);
+    Button.Tag := Index + 1;
+  end;
 end;
 
 function InstallerX(Value: Integer): Integer;
@@ -651,193 +887,185 @@ end;
 procedure SetToggleArtwork(Button: TBitmapButton; Selected: Boolean);
 begin
   if Selected then
-    LoadButtonArtwork(Button, 'toggle-on')
+    SetButtonArtwork(Button, 'toggle-on')
   else
-    LoadButtonArtwork(Button, 'toggle-off');
+    SetButtonArtwork(Button, 'toggle-off');
 end;
 
-procedure SetStatusArtwork(Button: TBitmapButton; Installed: Boolean);
-var
-  State: String;
+procedure SetAction(Button: TBitmapButton; const Name: String; Enabled: Boolean);
 begin
+  Button.Enabled := Enabled;
+  if Enabled then
+    SetButtonArtwork(Button, Name + '-' + PanelSuffix)
+  else
+    SetButtonArtwork(Button, Name + '-disabled-' + PanelSuffix);
+end;
+
+procedure RefreshDownload;
+begin
+  SetAction(DownloadButton, 'download', LineSeedSelected or GhostscriptSelected or EverythingSelected);
+end;
+
+procedure RefreshLicense;
+begin
+  SetToggleArtwork(AcceptToggle, LicenseAccepted);
+  SetToggleArtwork(DeclineToggle, not LicenseAccepted);
+  SetAction(InstallButton, 'install', LicenseAccepted);
+end;
+
+procedure ShowComponent(Toggle, Status: TBitmapButton; Row: TBitmapImage;
+  Installed, Selected: Boolean);
+begin
+  Toggle.Enabled := not Installed;
+  Status.Enabled := not Installed;
+  Row.Enabled := not Installed;
   if Installed then
   begin
-    State := 'present-';
-    Button.Caption := CustomMessage('ComponentInstalled');
+    Status.Caption := PanelText('ComponentInstalled');
+    SetButtonArtwork(Status, 'status-present-' + PanelSuffix);
+    Row.Cursor := crDefault;
   end
   else
   begin
-    State := 'missing-';
-    Button.Caption := CustomMessage('ComponentMissing');
+    Status.Caption := PanelText('ComponentMissing');
+    SetButtonArtwork(Status, 'status-missing-' + PanelSuffix);
+    Row.Cursor := crHand;
   end;
-  LoadButtonArtwork(Button, 'status-' + State + InstallerLanguageSuffix);
+  Toggle.Cursor := Row.Cursor;
+  Status.Cursor := Row.Cursor;
+  SetToggleArtwork(Toggle, Selected);
 end;
 
-procedure RefreshInstallerControls;
+procedure ShowComponents;
+begin
+  ShowComponent(LineSeedToggle, LineSeedStatus, LineSeedRow, LineSeedInstalled, LineSeedSelected);
+  ShowComponent(GhostscriptToggle, GhostscriptStatus, GhostscriptRow,
+    GhostscriptInstalled, GhostscriptSelected);
+  ShowComponent(EverythingToggle, EverythingStatus, EverythingRow,
+    EverythingInstalled, EverythingSelected);
+  EverythingTail.Enabled := EverythingRow.Enabled;
+  EverythingTail.Cursor := EverythingRow.Cursor;
+  RefreshDownload;
+end;
+
+procedure DetectComponents;
 begin
   LineSeedInstalled := DetectLineSeed;
   GhostscriptInstalled := DetectGhostscript;
   EverythingInstalled := DetectEverything;
-  if LineSeedInstalled then
-    LineSeedSelected := False;
-  if GhostscriptInstalled then
-    GhostscriptSelected := False;
-  if EverythingInstalled then
-    EverythingSelected := False;
-  SetStatusArtwork(LineSeedStatus, LineSeedInstalled);
-  SetStatusArtwork(GhostscriptStatus, GhostscriptInstalled);
-  SetStatusArtwork(EverythingStatus, EverythingInstalled);
-  SetToggleArtwork(DesktopToggle, DesktopSelected);
-  SetToggleArtwork(StartMenuToggle, StartMenuSelected);
-  SetToggleArtwork(LineSeedToggle, LineSeedSelected);
-  SetToggleArtwork(GhostscriptToggle, GhostscriptSelected);
-  SetToggleArtwork(EverythingToggle, EverythingSelected);
-  LineSeedToggle.Enabled := not LineSeedInstalled;
-  GhostscriptToggle.Enabled := not GhostscriptInstalled;
-  EverythingToggle.Enabled := not EverythingInstalled;
-  LineSeedStatus.Enabled := not LineSeedInstalled;
-  GhostscriptStatus.Enabled := not GhostscriptInstalled;
-  EverythingStatus.Enabled := not EverythingInstalled;
-  if LineSeedInstalled then
-  begin
-    LineSeedToggle.Cursor := crDefault;
-    LineSeedStatus.Cursor := crDefault;
-  end
-  else
-  begin
-    LineSeedToggle.Cursor := crHand;
-    LineSeedStatus.Cursor := crHand;
-  end;
-  if GhostscriptInstalled then
-  begin
-    GhostscriptToggle.Cursor := crDefault;
-    GhostscriptStatus.Cursor := crDefault;
-  end
-  else
-  begin
-    GhostscriptToggle.Cursor := crHand;
-    GhostscriptStatus.Cursor := crHand;
-  end;
-  if EverythingInstalled then
-  begin
-    EverythingToggle.Cursor := crDefault;
-    EverythingStatus.Cursor := crDefault;
-  end
-  else
-  begin
-    EverythingToggle.Cursor := crHand;
-    EverythingStatus.Cursor := crHand;
-  end;
-  SetToggleArtwork(AcceptToggle, LicenseAccepted);
-  SetToggleArtwork(DeclineToggle, not LicenseAccepted);
-  DownloadButton.Enabled :=
-    (LineSeedSelected and not LineSeedInstalled) or
-    (GhostscriptSelected and not GhostscriptInstalled) or
-    (EverythingSelected and not EverythingInstalled);
-  if DownloadButton.Enabled then
-    LoadButtonArtwork(DownloadButton, 'download-' + InstallerLanguageSuffix)
-  else
-    LoadButtonArtwork(DownloadButton, 'download-disabled-' + InstallerLanguageSuffix);
-  InstallButton.Enabled := LicenseAccepted;
-  if LicenseAccepted then
-    LoadButtonArtwork(InstallButton, 'install-' + InstallerLanguageSuffix)
-  else
-    LoadButtonArtwork(InstallButton, 'install-disabled-' + InstallerLanguageSuffix);
-  if InstallerCustomMode and InstallerPanel.Visible then
-    WindowsSendMessage(WizardForm.Handle, $0127, $00010001, 0);
+  if LineSeedInstalled then LineSeedSelected := False;
+  if GhostscriptInstalled then GhostscriptSelected := False;
+  if EverythingInstalled then EverythingSelected := False;
 end;
 
 procedure RefreshComponentsOnActivate(Sender: TObject);
 begin
-  if InstallerCustomMode then
-    RefreshInstallerControls;
+  { The browser may return before the downloaded installer is run. }
+  if InstallerCustomMode and RecheckOnReturn then
+  begin
+    DetectComponents;
+    ShowComponents;
+  end;
 end;
 
 procedure OpenOfficialPage(const Url: String);
 var
   ErrorCode: Integer;
 begin
-  if not ShellExec('open', Url, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode) then
-    MsgBox(CustomMessage('ComponentOpenFailed') + #13#10 + Url, mbError, MB_OK);
+  if ShellExec('open', Url, '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode) then
+    RecheckOnReturn := True
+  else
+    MsgBox(PanelText('ComponentOpenFailed') + #13#10 + Url, mbError, MB_OK);
+end;
+
+procedure ToggleOption(Button: TBitmapButton; var Selected: Boolean);
+begin
+  Selected := not Selected;
+  SetToggleArtwork(Button, Selected);
+  WizardForm.ActiveControl := Button;
+  WindowsSendMessage(WizardForm.Handle, $0127, $00010001, 0);
 end;
 
 procedure SelectComponent(Sender: TObject);
-var
-  SelectedControl: TBitmapButton;
 begin
-  SelectedControl := TBitmapButton(Sender);
   if (Sender = LineSeedToggle) or (Sender = LineSeedStatus) then
   begin
-    if LineSeedInstalled then
-      Exit;
-    LineSeedSelected := not LineSeedSelected;
+    if LineSeedInstalled then Exit;
+    ToggleOption(LineSeedToggle, LineSeedSelected);
   end
   else if (Sender = GhostscriptToggle) or (Sender = GhostscriptStatus) then
   begin
-    if GhostscriptInstalled then
-      Exit;
-    GhostscriptSelected := not GhostscriptSelected;
+    if GhostscriptInstalled then Exit;
+    ToggleOption(GhostscriptToggle, GhostscriptSelected);
   end
-  else
+  else if (Sender = EverythingToggle) or (Sender = EverythingStatus) then
   begin
-    if EverythingInstalled then
-      Exit;
-    EverythingSelected := not EverythingSelected;
+    if EverythingInstalled then Exit;
+    ToggleOption(EverythingToggle, EverythingSelected);
   end;
-  RefreshInstallerControls;
-  WizardForm.ActiveControl := SelectedControl;
-  WindowsSendMessage(WizardForm.Handle, $0127, $00010001, 0);
+  RefreshDownload;
 end;
 
 procedure DownloadSelectedComponent(Sender: TObject);
 begin
-  RefreshInstallerControls;
-  if LineSeedSelected and not LineSeedInstalled then
-    OpenOfficialPage(LineSeedUrl);
-  if GhostscriptSelected and not GhostscriptInstalled then
-    OpenOfficialPage(GhostscriptUrl);
-  if EverythingSelected and not EverythingInstalled then
-    OpenOfficialPage(EverythingUrl);
-end;
-
-function SelectedComponentsMask: Integer;
-begin
-  Result := 0;
-  if LineSeedSelected then
-    Result := Result + 1;
-  if GhostscriptSelected then
-    Result := Result + 2;
-  if EverythingSelected then
-    Result := Result + 4;
+  DetectComponents;
+  ShowComponents;
+  if LineSeedSelected then OpenOfficialPage(LineSeedUrl);
+  if GhostscriptSelected then OpenOfficialPage(GhostscriptUrl);
+  if EverythingSelected then OpenOfficialPage(EverythingUrl);
 end;
 
 procedure ToggleDesktop(Sender: TObject);
 begin
-  DesktopSelected := not DesktopSelected;
-  if WizardForm.TasksList.Items.Count > 0 then
-    WizardForm.TasksList.Checked[0] := DesktopSelected;
-  RefreshInstallerControls;
+  ToggleOption(DesktopToggle, DesktopSelected);
+  if DesktopSelected then WizardSelectTasks('desktopicon')
+  else WizardSelectTasks('!desktopicon');
 end;
 
 procedure ToggleStartMenu(Sender: TObject);
 begin
   StartMenuSelectionTouched := True;
-  StartMenuSelected := not StartMenuSelected;
-  if WizardForm.TasksList.Items.Count > 1 then
-    WizardForm.TasksList.Checked[1] := StartMenuSelected;
-  RefreshInstallerControls;
+  ToggleOption(StartMenuToggle, StartMenuSelected);
+  if StartMenuSelected then WizardSelectTasks('startmenuicon')
+  else WizardSelectTasks('!startmenuicon');
 end;
 
-procedure AcceptLicense(Sender: TObject);
+procedure ChooseLicense(Sender: TObject);
 begin
-  LicenseAccepted := True;
-  RefreshInstallerControls;
+  LicenseAccepted := Sender = AcceptToggle;
+  RefreshLicense;
+  WindowsSendMessage(WizardForm.Handle, $0127, $00010001, 0);
 end;
 
-procedure DeclineLicense(Sender: TObject);
+procedure ShowPanelLanguage;
 begin
-  LicenseAccepted := False;
-  RefreshInstallerControls;
+  WizardForm.Caption := PanelText('InstallerTitle');
+  RussianBackground.Visible := PanelLanguage = 'russian';
+  EnglishBackground.Visible := not RussianBackground.Visible;
+  DesktopToggle.Caption := PanelText('InstallerDesktop');
+  StartMenuToggle.Caption := PanelText('InstallerStartMenu');
+  DownloadButton.Caption := PanelText('ComponentDownload');
+  AcceptToggle.Caption := PanelText('InstallerAccept');
+  DeclineToggle.Caption := PanelText('InstallerDecline');
+  InstallButton.Caption := PanelText('InstallerInstall');
+  RussianTarget.Caption := PanelText('InstallerRussian');
+  EnglishTarget.Caption := PanelText('InstallerEnglish');
+  RussianTarget.Hint := RussianTarget.Caption;
+  EnglishTarget.Hint := EnglishTarget.Caption;
+  ShowComponents;
+  RefreshLicense;
+  WindowsSendMessage(WizardForm.Handle, $0127, $00010001, 0);
+end;
+
+procedure SelectLanguage(Sender: TObject);
+var
+  Language: String;
+begin
+  if Sender = RussianTarget then Language := 'russian' else Language := 'english';
+  if PanelLanguage = Language then Exit;
+  PanelLanguage := Language;
+  ShowPanelLanguage;
+  InstallerPanel.Update;
 end;
 
 procedure LeaveInstallerMode;
@@ -858,64 +1086,74 @@ begin
   WizardForm.CancelButton.TabStop := OriginalCancelTabStop;
 end;
 
+function ContinueInNativeWizard: Boolean;
+var
+  Session: String;
+begin
+  { A direct interactive launch must still show the license. Only a live panel
+    that accepted it and requested this language can hand off to the wizard. }
+  Session := ExpandConstant('{param:VOVESESSION|}');
+  Result := (Session <> '') and (Pos(',', Session) = 0) and
+    (Session = GetEnv('VOVE_SETUP_SESSION')) and
+    (ActiveLanguage = GetEnv('VOVE_SETUP_LANGUAGE')) and
+    CheckForMutexes('Local\VOVE-Setup-' + Session);
+end;
+
+procedure InstallInSelectedLanguage;
+var
+  Session, Parameters, SelectedTasks: String;
+  ErrorCode: Integer;
+  Started: Boolean;
+begin
+  Session := ExtractFileName(ExpandConstant('{tmp}'));
+  CreateMutex('Local\VOVE-Setup-' + Session);
+  if DesktopSelected then SelectedTasks := 'desktopicon'
+  else SelectedTasks := '!desktopicon';
+  if StartMenuSelected then SelectedTasks := SelectedTasks + ',startmenuicon'
+  else SelectedTasks := SelectedTasks + ',!startmenuicon';
+  { Pass paths through the child process environment, never as shell syntax.
+    /WAIT keeps the panel's session alive until the native wizard exits. }
+  Parameters := '/D /V:OFF /S /C "start "" /WAIT "%VOVE_SETUP_FILE%" /CURRENTUSER /LANG=' +
+    PanelLanguage + ' /DIR="%VOVE_SETUP_DIR%" /TASKS="' + SelectedTasks +
+    '" /VOVESTARTMENU=' + IntToStr(Ord(StartMenuSelected)) + ' /VOVESESSION="%VOVE_SETUP_SESSION%""';
+  InstallingInSelectedLanguage := True;
+  Started := False;
+  ErrorCode := 0;
+  try
+    if SetProcessVariable('VOVE_SETUP_SESSION', Session) and
+       SetProcessVariable('VOVE_SETUP_LANGUAGE', PanelLanguage) and
+       SetProcessVariable('VOVE_SETUP_FILE', ExpandConstant('{srcexe}')) and
+       SetProcessVariable('VOVE_SETUP_DIR', WizardDirValue) then
+    begin
+      WizardForm.Hide;
+      Started := Exec(ExpandConstant('{cmd}'), Parameters, ExpandConstant('{sys}'),
+        SW_HIDE, ewWaitUntilTerminated, ErrorCode);
+    end;
+  finally
+    SetProcessVariable('VOVE_SETUP_SESSION', '');
+    SetProcessVariable('VOVE_SETUP_LANGUAGE', '');
+    SetProcessVariable('VOVE_SETUP_FILE', '');
+    SetProcessVariable('VOVE_SETUP_DIR', '');
+    InstallingInSelectedLanguage := False;
+  end;
+  { Inno ignores Close when the native Cancel button cannot receive focus. }
+  WizardForm.Show;
+  if Started and ((ErrorCode = 0) or (ErrorCode = 2) or (ErrorCode = 5)) then
+    WizardForm.Close
+  else
+    MsgBox(PanelText('InstallerRestartFailed') + #13#10 + IntToStr(ErrorCode), mbError, MB_OK);
+end;
+
 procedure InstallNow(Sender: TObject);
 begin
-  if not LicenseAccepted then
+  if not LicenseAccepted or InstallingInSelectedLanguage then Exit;
+  if PanelLanguage <> ActiveLanguage then
+  begin
+    InstallInSelectedLanguage;
     Exit;
+  end;
   LeaveInstallerMode;
   WizardForm.NextButton.OnClick(WizardForm.NextButton);
-end;
-
-procedure RestartWithLanguage(const Language: String);
-var
-  ErrorCode: Integer;
-  RelaunchCommand: String;
-  Parameters: String;
-  SelectedTasks: String;
-begin
-  if ActiveLanguage = Language then
-    Exit;
-  SelectedTasks := '';
-  if DesktopSelected then
-    SelectedTasks := 'desktopicon';
-  if StartMenuSelected then
-  begin
-    if SelectedTasks <> '' then
-      SelectedTasks := SelectedTasks + ',';
-    SelectedTasks := SelectedTasks + 'startmenuicon';
-  end;
-  Parameters := '/CURRENTUSER /LANG=' + Language + ' /DIR=' + AddQuotes(WizardDirValue) +
-    ' /TASKS=' + AddQuotes(SelectedTasks) +
-    ' /VOVECOMPONENTS=' + IntToStr(SelectedComponentsMask);
-  if StartMenuSelected then
-    Parameters := Parameters + ' /VOVESTARTMENU=1'
-  else
-    Parameters := Parameters + ' /VOVESTARTMENU=0';
-  if LicenseAccepted then
-    Parameters := Parameters + ' /VOVEACCEPTED=1';
-  { Setup cannot directly execute itself before installation has started. The native shell waits
-    until this instance is gone and then performs the language-preserving relaunch. }
-  RelaunchCommand := '/D /S /C "ping.exe -n 2 127.0.0.1 >NUL & start "" ' +
-    AddQuotes(ExpandConstant('{srcexe}')) + ' ' + Parameters + '"';
-  if Exec(ExpandConstant('{cmd}'), RelaunchCommand, ExpandConstant('{src}'),
-      SW_HIDE, ewNoWait, ErrorCode) then
-  begin
-    InstallerLanguageSwitching := True;
-    WizardForm.Close;
-  end
-  else
-    MsgBox(CustomMessage('InstallerRestartFailed') + #13#10 + Language + #13#10 +
-      IntToStr(ErrorCode) + ': ' + SysErrorMessage(ErrorCode), mbError, MB_OK);
-end;
-
-procedure SelectRussian(Sender: TObject);
-begin
-  RestartWithLanguage('russian');
-end;
-
-procedure SelectEnglish(Sender: TObject);
-begin
-  RestartWithLanguage('english');
 end;
 
 function CreateArtworkButton(const Caption: String; Handler: TNotifyEvent): TBitmapButton;
@@ -929,10 +1167,54 @@ begin
   Result.OnClick := Handler;
 end;
 
+function CreateBackground: TBitmapImage;
+begin
+  Result := TBitmapImage.Create(InstallerPage);
+  Result.Parent := InstallerPanel;
+  Result.Stretch := True;
+  Result.BackColor := PanelPaper;
+end;
+
+procedure ClickOptionRow(Sender: TObject);
+var
+  Toggle: TBitmapButton;
+begin
+  if Sender = DesktopRow then Toggle := DesktopToggle
+  else if Sender = StartMenuRow then Toggle := StartMenuToggle
+  else if Sender = GhostscriptRow then Toggle := GhostscriptToggle
+  else if Sender = LineSeedRow then Toggle := LineSeedToggle
+  else if (Sender = EverythingRow) or (Sender = EverythingTail) then Toggle := EverythingToggle
+  else if Sender = AcceptRow then Toggle := AcceptToggle
+  else if Sender = DeclineRow then Toggle := DeclineToggle
+  else Exit;
+  if not Toggle.Enabled then Exit;
+  WizardForm.ActiveControl := Toggle;
+  Toggle.OnClick(Toggle);
+end;
+
+function CreateOptionRow: TBitmapImage;
+begin
+  { A non-windowed hit area keeps the original graphic and a single tab stop. }
+  Result := TBitmapImage.Create(InstallerPage);
+  Result.Parent := InstallerPanel;
+  Result.BackColor := clNone;
+  Result.Cursor := crHand;
+  Result.OnClick := @ClickOptionRow;
+end;
+
 procedure LayoutInstaller;
 begin
   InstallerPanel.SetBounds(0, 0, WizardForm.ClientWidth, WizardForm.ClientHeight);
-  InstallerBackground.SetBounds(0, 0, InstallerPanel.ClientWidth, InstallerPanel.ClientHeight);
+  RussianBackground.SetBounds(0, 0, InstallerPanel.ClientWidth, InstallerPanel.ClientHeight);
+  EnglishBackground.SetBounds(0, 0, InstallerPanel.ClientWidth, InstallerPanel.ClientHeight);
+  PlaceInstallerControl(DesktopRow, 34, 198, 470, 35);
+  PlaceInstallerControl(StartMenuRow, 34, 233, 470, 35);
+  PlaceInstallerControl(GhostscriptRow, 34, 352, 470, 55);
+  PlaceInstallerControl(LineSeedRow, 34, 458, 470, 60);
+  PlaceInstallerControl(EverythingRow, 34, 518, 470, 68);
+  PlaceInstallerControl(EverythingTail, 34, 586, 376, 12);
+  PlaceInstallerControl(AcceptRow, 34, 774, 368, 32);
+  PlaceInstallerControl(DeclineRow, 34, 806, 368, 34);
   PlaceInstallerControl(DesktopToggle, 34, 198, 34, 34);
   PlaceInstallerControl(StartMenuToggle, 34, 233, 34, 34);
   PlaceInstallerControl(GhostscriptToggle, 34, 352, 34, 34);
@@ -999,9 +1281,16 @@ begin
   WizardForm.CancelButton.Visible := True;
   WizardForm.CancelButton.TabStop := False;
   LayoutInstaller;
-  LoadImageArtwork(InstallerBackground, 'background-' + InstallerLanguageSuffix);
-  LoadButtonArtwork(DownloadButton, 'download-' + InstallerLanguageSuffix);
-  RefreshInstallerControls;
+  DesktopSelected := WizardIsTaskSelected('desktopicon');
+  StartMenuSelected := ShouldCreateStartMenuShortcut;
+  if ExpandConstant('{param:VOVESTARTMENU|}') = '0' then StartMenuSelected := False
+  else if ExpandConstant('{param:VOVESTARTMENU|}') = '1' then StartMenuSelected := True;
+  if StartMenuSelected then WizardSelectTasks('startmenuicon')
+  else WizardSelectTasks('!startmenuicon');
+  SetToggleArtwork(DesktopToggle, DesktopSelected);
+  SetToggleArtwork(StartMenuToggle, StartMenuSelected);
+  DetectComponents;
+  ShowPanelLanguage;
   InstallerPanel.Visible := True;
   InstallerPanel.BringToFront;
   WindowsSendMessage(WizardForm.Handle, $0127, $00010001, 0);
@@ -1010,7 +1299,7 @@ end;
 procedure InitializeWizard;
 var
   ComponentMask: Integer;
-  StartMenuChoice: String;
+  FontLicense: AnsiString;
 begin
   OriginalWizardWidth := WizardForm.Width;
   OriginalWizardHeight := WizardForm.Height;
@@ -1018,67 +1307,60 @@ begin
   StartMenuShortcutMigrationNeeded :=
     GetPreviousData('StartMenuShortcutPolicy', '') <> StartMenuShortcutPolicyVersion;
   StartMenuSelectionTouched := False;
-  StartMenuChoice := ExpandConstant('{param:VOVESTARTMENU|}');
-  if WizardForm.TasksList.Items.Count > 1 then
-  begin
-    if StartMenuChoice = '1' then
-      WizardForm.TasksList.Checked[1] := True
-    else if StartMenuChoice = '0' then
-      WizardForm.TasksList.Checked[1] := False
-    else if StartMenuShortcutMigrationNeeded then
-      { Migrate installations made while the Start menu task defaulted to off. }
-      WizardForm.TasksList.Checked[1] := True;
-  end;
-  if WizardSilent then
-    Exit;
-  ExtractTemporaryFile('installer-background-ru.png');
-  ExtractTemporaryFile('installer-background-en.png');
-  ExtractTemporaryFile('installer-toggle-on.png');
-  ExtractTemporaryFile('installer-toggle-off.png');
-  ExtractTemporaryFile('installer-status-present-ru.png');
-  ExtractTemporaryFile('installer-status-missing-ru.png');
-  ExtractTemporaryFile('installer-status-present-en.png');
-  ExtractTemporaryFile('installer-status-missing-en.png');
-  ExtractTemporaryFile('installer-download-ru.png');
-  ExtractTemporaryFile('installer-download-en.png');
-  ExtractTemporaryFile('installer-download-disabled-ru.png');
-  ExtractTemporaryFile('installer-download-disabled-en.png');
-  ExtractTemporaryFile('installer-install-ru.png');
-  ExtractTemporaryFile('installer-install-en.png');
-  ExtractTemporaryFile('installer-install-disabled-ru.png');
-  ExtractTemporaryFile('installer-install-disabled-en.png');
+  if WizardSilent then Exit;
+  ResumeInstall := ContinueInNativeWizard;
+  if ResumeInstall then Exit;
+  ExtractTemporaryFiles('{tmp}\installer-*');
+  RegularFontPath := LoadPanelFont('regular');
+  BoldFontPath := LoadPanelFont('bold');
+  if (RegularFontPath <> '') and (BoldFontPath <> '') then
+    PanelFamily := 'VO-VE Setup Text'
+  else
+    PanelFamily := 'Segoe UI';
+  Artwork := TStringList.Create;
 
-  InstallerPage := CreateCustomPage(wpWelcome, 'VO-VE', 'View only - view everything');
+  { Resolve shortcut tasks by name after the native tasks page initializes. }
+  InstallerPage := CreateCustomPage(wpSelectTasks, 'VO-VE', 'View only - view everything');
   InstallerPanel := TPanel.Create(WizardForm);
   InstallerPanel.Parent := WizardForm;
   InstallerPanel.BevelOuter := bvNone;
-  InstallerPanel.Color := $00BBE4F1;
+  InstallerPanel.Color := PanelPaper;
   InstallerPanel.Visible := False;
 
-  InstallerBackground := TBitmapImage.Create(InstallerPage);
-  InstallerBackground.Parent := InstallerPanel;
-  InstallerBackground.Stretch := True;
-  InstallerBackground.BackColor := $00BBE4F1;
+  RussianBackground := CreateBackground;
+  EnglishBackground := CreateBackground;
+  { Share one PNG decode. A language switch never does file I/O for the page. }
+  PrepareBitmap(RussianBackground.Bitmap, InstallerDesignWidth, InstallerDesignHeight, 'background');
+  EnglishBackground.Bitmap.Assign(RussianBackground.Bitmap);
+  PanelLanguage := 'russian';
+  PaintPanel(RussianBackground.Bitmap);
+  PanelLanguage := 'english';
+  PaintPanel(EnglishBackground.Bitmap);
+  PanelLanguage := ActiveLanguage;
+  DesktopRow := CreateOptionRow;
+  StartMenuRow := CreateOptionRow;
+  GhostscriptRow := CreateOptionRow;
+  LineSeedRow := CreateOptionRow;
+  EverythingRow := CreateOptionRow;
+  EverythingTail := CreateOptionRow;
+  AcceptRow := CreateOptionRow;
+  DeclineRow := CreateOptionRow;
 
-  DesktopToggle := CreateArtworkButton(CustomMessage('InstallerDesktop'), @ToggleDesktop);
-  StartMenuToggle := CreateArtworkButton(CustomMessage('InstallerStartMenu'), @ToggleStartMenu);
+  DesktopToggle := CreateArtworkButton('', @ToggleDesktop);
+  StartMenuToggle := CreateArtworkButton('', @ToggleStartMenu);
   LineSeedToggle := CreateArtworkButton('LINE Seed JP', @SelectComponent);
   GhostscriptToggle := CreateArtworkButton('Ghostscript', @SelectComponent);
   EverythingToggle := CreateArtworkButton('Everything', @SelectComponent);
   LineSeedStatus := CreateArtworkButton('', @SelectComponent);
   GhostscriptStatus := CreateArtworkButton('', @SelectComponent);
   EverythingStatus := CreateArtworkButton('', @SelectComponent);
-  DownloadButton := CreateArtworkButton(CustomMessage('ComponentDownload'),
-    @DownloadSelectedComponent);
-  AcceptToggle := CreateArtworkButton(CustomMessage('InstallerAccept'), @AcceptLicense);
-  DeclineToggle := CreateArtworkButton(CustomMessage('InstallerDecline'), @DeclineLicense);
-  InstallButton := CreateArtworkButton(CustomMessage('InstallerInstall'), @InstallNow);
-
-  RussianTarget := CreateArtworkButton(CustomMessage('InstallerRussian'), @SelectRussian);
-  RussianTarget.Hint := CustomMessage('InstallerRussian');
+  DownloadButton := CreateArtworkButton('', @DownloadSelectedComponent);
+  AcceptToggle := CreateArtworkButton('', @ChooseLicense);
+  DeclineToggle := CreateArtworkButton('', @ChooseLicense);
+  InstallButton := CreateArtworkButton('', @InstallNow);
+  RussianTarget := CreateArtworkButton('', @SelectLanguage);
   RussianTarget.ShowHint := True;
-  EnglishTarget := CreateArtworkButton(CustomMessage('InstallerEnglish'), @SelectEnglish);
-  EnglishTarget.Hint := CustomMessage('InstallerEnglish');
+  EnglishTarget := CreateArtworkButton('', @SelectLanguage);
   EnglishTarget.ShowHint := True;
 
   InstallerLicense := TNewMemo.Create(InstallerPage);
@@ -1088,21 +1370,29 @@ begin
   InstallerLicense.Color := $00EAF9FF;
   InstallerLicense.Font.Name := 'Segoe UI';
   InstallerLicense.Font.Size := 9;
-  InstallerLicense.Text := WizardForm.LicenseMemo.Text;
+  if not LoadStringFromFile(ExpandConstant('{tmp}\installer-OFL.txt'), FontLicense) then
+    RaiseException('Missing installer-OFL.txt');
+  InstallerLicense.Text := WizardForm.LicenseMemo.Text + #13#10#13#10 +
+    'VO-VE Setup Text (LINE Seed JP subset)' + #13#10 + UTF8Decode(FontLicense);
 
-  DesktopSelected := (WizardForm.TasksList.Items.Count > 0) and
-    WizardForm.TasksList.Checked[0];
-  StartMenuSelected := (WizardForm.TasksList.Items.Count > 1) and
-    WizardForm.TasksList.Checked[1];
   ComponentMask := StrToIntDef(ExpandConstant('{param:VOVECOMPONENTS|2}'), 2);
   if (ComponentMask < 0) or (ComponentMask > 7) then
     ComponentMask := 2;
   LineSeedSelected := (ComponentMask mod 2) = 1;
   GhostscriptSelected := ((ComponentMask div 2) mod 2) = 1;
   EverythingSelected := ((ComponentMask div 4) mod 2) = 1;
-  LicenseAccepted := ExpandConstant('{param:VOVEACCEPTED|0}') = '1';
+  LicenseAccepted := False;
 
   WizardForm.OnActivate := @RefreshComponentsOnActivate;
+end;
+
+procedure DeinitializeSetup;
+begin
+  if Artwork <> nil then Artwork.Free;
+  if (BoldFontPath <> '') and not RemoveFontResourceEx(BoldFontPath, PanelFontFlags, 0) then
+    Log('Could not unload private bold font before process exit');
+  if (RegularFontPath <> '') and not RemoveFontResourceEx(RegularFontPath, PanelFontFlags, 0) then
+    Log('Could not unload private regular font before process exit');
 end;
 
 procedure RegisterPreviousData(PreviousDataKey: Integer);
@@ -1125,13 +1415,20 @@ end;
 procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
 begin
   Cancel := True;
-  if InstallerLanguageSwitching or InstallerCustomMode or
+  if InstallerCustomMode or
       ((InstallerPage <> nil) and (CurPageID = InstallerPage.ID)) then
     Confirm := False;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  { Inno forces wpReady if no other page was visible. Continue the single
+    Install click only in the wizard launched by the accepted panel. }
+  if ResumeInstall and (CurPageID = wpReady) then
+  begin
+    ResumeInstall := False;
+    PostButtonClick(WizardForm.NextButton.Handle, $00F5, 0, 0);
+  end;
   if (InstallerPage <> nil) and (CurPageID = InstallerPage.ID) then
     EnterInstallerMode
   else
