@@ -320,14 +320,14 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
   color:var(--paper);background:#002c35;text-align:center
 }
 .film-stills{display:grid;grid-template-columns:repeat(4,1fr);height:100%}
-.film-still{position:relative;overflow:hidden;--cue:0s;--tint:#d8351b;--entry:-100%}
+.film-still{position:relative;overflow:hidden;--cue:0s;--first:#008967;--second:#d8351b;--entry:-100%}
 .film-still:nth-child(even){--entry:100%}
-.film-still:nth-child(2){--cue:.24s;--tint:#008967}
-.film-still:nth-child(3){--cue:.48s;--tint:#344a55}
-.film-still:nth-child(4){--cue:.72s;--tint:#523296}
+.film-still:nth-child(2){--cue:.24s;--first:#523296;--second:#008967}
+.film-still:nth-child(3){--cue:.48s;--first:#d8351b;--second:#ffda00}
+.film-still:nth-child(4){--cue:.72s;--first:#ffda00;--second:#523296}
 .film-still img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 30%}
 .film-still:before,.film-still:after{content:"";position:absolute;inset:0;z-index:1}
-.film-still:before{background:var(--tint);mix-blend-mode:color;opacity:0}
+.film-still:before{mix-blend-mode:color;opacity:0}
 .film-still:after{background:linear-gradient(transparent 35%,#001f28bd 62%,#001f28e8 80%,#002c35)}
 .film-still span{
   position:absolute;z-index:2;bottom:5%;left:0;right:0;font:700 1.15rem Seed,sans-serif;
@@ -369,7 +369,7 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 @media(prefers-reduced-motion:no-preference){
   .color-film.ready .film-still{animation:roll-in 1.05s cubic-bezier(.2,.8,.2,1) var(--cue) backwards}
   .color-film.ready img{animation:develop 5.3s ease-in-out var(--cue) backwards}
-  .color-film.ready .film-still:before{animation:tint 4.7s ease-in-out var(--cue) backwards}
+  .color-film.ready .film-still:before{animation:tint 3.65s ease-in-out calc(1.4s + var(--cue) / 3) backwards}
   .color-film.ready .film-still span{animation:credit-in .55s ease-out calc(5.3s + var(--cue)) backwards}
   .color-film.ready small{animation:title-in .8s ease-out calc(6s + var(--cue)) backwards}
   .color-film.ready .film-code{animation:decode-title 2.8s ease 2.2s}
@@ -381,13 +381,14 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 @keyframes roll-in{from{transform:translateY(var(--entry))}}
 @keyframes develop{
   0%,32%{filter:grayscale(1) contrast(1.2);transform:scale(1.09)}
-  62%{filter:hue-rotate(110deg) saturate(1.6);transform:scale(1.04)}
+  62%{filter:none;transform:scale(1.04)}
   100%{filter:none;transform:none}
 }
 @keyframes tint{
-  0%,24%{opacity:0}
-  40%,76%{opacity:1;clip-path:inset(0)}
-  100%{opacity:1;clip-path:inset(0 0 0 100%)}
+  0%{opacity:0;background-color:var(--first)}
+  11%,39%{opacity:1;background-color:var(--first);clip-path:inset(0)}
+  45%,76%{opacity:1;background-color:var(--second);clip-path:inset(0)}
+  100%{opacity:1;background-color:var(--second);clip-path:inset(0 0 0 100%)}
 }
 @keyframes decode-title{0%,100%{opacity:0}12%,82%{opacity:1}}
 @keyframes title-in{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
