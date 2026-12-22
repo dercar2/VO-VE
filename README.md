@@ -6,11 +6,11 @@
 
 **VO-VE** is an ultra-lightweight, fast viewer with a clean, straightforward interface. The concept rests on two principles: view only and view everything (View Only - View Everything). No graphics editing, tags or other junk features, now or ever.
 
-**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Current version: **[VO-VE 1.2.0](https://github.com/dercar2/VO-VE/releases/tag/v1.2.0)**.
+**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Current version: **[VO-VE 1.2.1](https://github.com/dercar2/VO-VE/releases/tag/v1.2.1)**.
 
-- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.2.0/VO-VE-1.2.0-windows-x64-setup.exe)
-- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.2.0/vo-ve_1.2.0_amd64.deb)
-- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.2.0/SHA256SUMS.txt)
+- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.2.1/VO-VE-1.2.1-windows-x64-setup.exe)
+- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.2.1/vo-ve_1.2.1_amd64.deb)
+- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.2.1/SHA256SUMS.txt)
 - Website: [vo-ve.ru](https://vo-ve.ru)
 - Report a problem: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
@@ -68,7 +68,7 @@ VO-VE does not replace Photoshop, CorelDRAW, InDesign, Affinity, GIMP or CAD. It
 <details>
 <summary>Source code and components</summary>
 
-- [Source code 1.2.0](https://github.com/dercar2/VO-VE/tree/v1.2.0/Source)
+- [Source code 1.2.1](https://github.com/dercar2/VO-VE/tree/v1.2.1/Source)
 - [Licences and notices](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
 - [Dependency sources](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip) (for building, not needed for a normal installation)
 - [Zstd 1.5.7 source and license](https://github.com/dercar2/VO-VE/releases/download/v1.1.3/zstd-1.5.7.tar.gz)
