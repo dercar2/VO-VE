@@ -238,6 +238,42 @@ const demos = document.querySelectorAll('.demo-film, .demo .boat-frame, .mosaic-
 const posters = new Map([...document.querySelectorAll('.demo-film')].map(link => [link, link.querySelector('img').src]));
 const introductions = new Set(document.querySelectorAll('.pair .copy, .operations > :first-child, .specs, .landing'));
 
+// Keep the real heading intact. Only the decorative code changes, as in FileDetailsLabel.
+const film = document.querySelector('.color-film');
+const code = film.querySelector('.film-code');
+let filmVisible = false;
+let letters;
+function rollLetters() {
+  const randomLetter = () => String.fromCharCode(65 + Math.floor(Math.random() * 26));
+  const glyphs = Array.from({length: 10}, randomLetter);
+  code.textContent = glyphs.join('');
+  letters = setInterval(() => {
+    for (let i = 0; i < glyphs.length; i++) {
+      if (Math.random() < 1 / 3) glyphs[i] = randomLetter();
+    }
+    code.textContent = glyphs.join('');
+  }, 110);
+}
+
+function syncFilm() {
+  if (reduced.matches) {
+    film.classList.remove('ready');
+    code.textContent = '';
+  }
+  const play = filmVisible && !document.hidden && film.classList.contains('ready');
+  film.classList.toggle('play', play);
+  clearInterval(letters);
+  if (play && code.getAnimations().some(a => a.effect.getComputedTiming().progress != null)) rollLetters();
+}
+
+code.addEventListener('animationstart', syncFilm);
+code.addEventListener('animationend', () => {
+  clearInterval(letters);
+  code.textContent = '';
+});
+reduced.addEventListener('change', syncFilm);
+document.addEventListener('visibilitychange', syncFilm);
+
 function setPlayback(element, play) {
   if (element.classList.contains('play') === play) return;
   element.classList.toggle('play', play);
@@ -263,7 +299,12 @@ if ('IntersectionObserver' in window) {
       const height = Math.min(entry.boundingClientRect.height, entry.rootBounds?.height ?? innerHeight);
       const visible = height > 0 && entry.intersectionRect.height >= height * .8;
       const element = entry.target;
-      if (introductions.has(element)) {
+      if (element === film) {
+        if ((visible && !filmVisible) || !entry.isIntersecting) {
+          filmVisible = visible;
+          syncFilm();
+        }
+      } else if (introductions.has(element)) {
         if (!visible) continue;
         visibility.unobserve(element);
         if (!reduced.matches) element.animate([{transform:'translateY(17px)'}, {transform:'translateY(0)'}], {duration:550,easing:'ease-out'});
@@ -274,6 +315,12 @@ if ('IntersectionObserver' in window) {
   }, {threshold: Array.from({length: 21}, (_, i) => i / 20)});
   demos.forEach(element => visibility.observe(element));
   introductions.forEach(element => visibility.observe(element));
+  if (!reduced.matches) {
+    film.classList.add('ready');
+    Promise.all([...film.querySelectorAll('img')].map(img => img.decode()))
+      .then(() => visibility.observe(film))
+      .catch(() => film.classList.remove('ready'));
+  }
 } else {
   demos.forEach(element => setPlayback(element, true));
 }
