@@ -236,7 +236,6 @@ document.documentElement.classList.remove('no-js');
 const scenes = operations.querySelector('.scenes');
 const demos = document.querySelectorAll('.demo-film, .demo .boat-frame, .mosaic-demo, .page-demo, .scenes, .editor-display, .workspace, .ports, .proofs');
 const posters = new Map([...document.querySelectorAll('.demo-film')].map(link => [link, link.querySelector('img').src]));
-const introductions = new Set(document.querySelectorAll('.pair .copy, .operations > :first-child, .specs, .landing'));
 
 // Keep the real heading intact. Only the decorative code changes, as in FileDetailsLabel.
 const film = document.querySelector('.color-film');
@@ -304,17 +303,12 @@ if ('IntersectionObserver' in window) {
           filmVisible = visible;
           syncFilm();
         }
-      } else if (introductions.has(element)) {
-        if (!visible) continue;
-        visibility.unobserve(element);
-        if (!reduced.matches) element.animate([{transform:'translateY(17px)'}, {transform:'translateY(0)'}], {duration:550,easing:'ease-out'});
       } else if (visible || !entry.isIntersecting) {
         setPlayback(element, visible);
       }
     }
   }, {threshold: Array.from({length: 21}, (_, i) => i / 20)});
   demos.forEach(element => visibility.observe(element));
-  introductions.forEach(element => visibility.observe(element));
   if (!reduced.matches) {
     film.classList.add('ready');
     Promise.all([...film.querySelectorAll('img')].map(img => img.decode()))
