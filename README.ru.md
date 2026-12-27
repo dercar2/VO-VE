@@ -6,11 +6,11 @@
 
 **VO-VE** - ультралёгкий и быстрый просмотрщик с чистым и понятным интерфейсом. Концепция стоит на двух принципах: только просмотр и просмотр всего (View Only - View Everything). Нет и не будет редактирования графики, тегов и других мусорных функций.
 
-**[Скачать VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Текущая версия: **[VO-VE 1.2.1](https://github.com/dercar2/VO-VE/releases/tag/v1.2.1)**.
+**[Скачать VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Текущая версия: **[VO-VE 1.2.2](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2)**.
 
-- [Установщик Windows x64](https://github.com/dercar2/VO-VE/releases/download/v1.2.1/VO-VE-1.2.1-windows-x64-setup.exe)
-- [Linux amd64: пакет DEB](https://github.com/dercar2/VO-VE/releases/download/v1.2.1/vo-ve_1.2.1_amd64.deb)
-- [Контрольные суммы SHA-256](https://github.com/dercar2/VO-VE/releases/download/v1.2.1/SHA256SUMS.txt)
+- [Установщик Windows x64](https://github.com/dercar2/VO-VE/releases/download/v1.2.2/VO-VE-1.2.2-windows-x64-setup.exe)
+- [Linux amd64: пакет DEB](https://github.com/dercar2/VO-VE/releases/download/v1.2.2/vo-ve_1.2.2_amd64.deb)
+- [Контрольные суммы SHA-256](https://github.com/dercar2/VO-VE/releases/download/v1.2.2/SHA256SUMS.txt)
 - Сайт: [vo-ve.ru](https://vo-ve.ru)
 - Сообщить о проблеме: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
@@ -31,6 +31,9 @@
 5. Глобальный поиск по имени через бесподобный Everything в Windows или plocate в Linux.
 6. До четырёх макетов на значке папки и в окне просмотра. Если в самой папке превью нет, VO-VE заглянет ещё на два уровня вглубь.
 7. Страницы PDF, анимированные GIF и масштабирование колёсиком мыши.
+8. Добавили кнопку «Новое окно» справа от адресной строки. Она открывает текущую папку в отдельном окне.
+
+**В версии 1.2.2** мы основательно поработали над ошибками в файловых операциях: при удалении папок, восстановлении из Корзины и продолжении прерванного переноса. Например, пустое хранилище Корзины VO-VE внутри папки больше не мешает её удалить или перенести.
 
 <details>
 <summary>Поддерживаемые Форматы</summary>
@@ -68,7 +71,7 @@ VO-VE не заменяет Photoshop, CorelDRAW, InDesign, Affinity, GIMP ил�
 <details>
 <summary>Исходники и компоненты</summary>
 
-- [Исходники 1.2.1](https://github.com/dercar2/VO-VE/tree/v1.2.1/Source)
+- [Исходники 1.2.2](https://github.com/dercar2/VO-VE/tree/v1.2.2/Source)
 - [Лицензии и уведомления](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
 - [Исходники зависимостей](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip) (для сборки, не нужны при обычной установке)
 - [Исходники и лицензия Zstd 1.5.7](https://github.com/dercar2/VO-VE/releases/download/v1.1.3/zstd-1.5.7.tar.gz)
