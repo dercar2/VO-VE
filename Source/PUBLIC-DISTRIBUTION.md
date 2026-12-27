@@ -1,7 +1,7 @@
-# VO-VE 1.2.1 Distribution
+# VO-VE 1.2.2 Distribution
 
-Application source commit: 52b1140068b3f5cf013a6a31d6b4ba56f3a5c6f1.
-Build label: PANEL-20261222.
+Application source commit: 9732f7ce7c6f681f1a36c9b024b7ecdad5f47bc0.
+Build label: FILEOPS-20261227.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.

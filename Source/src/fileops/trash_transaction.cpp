@@ -3,6 +3,7 @@
 #include "vove/core/reserved_names.hpp"
 
 #include "delete_identity.hpp"
+#include "directory_entry_policy.hpp"
 #ifdef _WIN32
 #include "windows/trash_security.hpp"
 #include "trash_windows_storage.hpp"
@@ -294,6 +295,7 @@ bool valid_directory_payload(const TrashItem &item, std::string &detail_utf8) {
         const auto identity = stable_object_identity(entry.source_revision_utf8);
         const auto directory = entry.kind == BasicDirectoryTransferEntryKind::directory;
         if (!valid_relative_directory_entry_path(entry.relative_path) || relative.empty() ||
+            !detail::valid_tree_entry(entry, true) ||
             !valid_utf8(relative) || entry.depth == 0 ||
             entry.depth > kBasicDirectoryTransferMaximumDepth || identity.empty() ||
             !identities.insert(identity).second || !paths.insert(relative).second ||

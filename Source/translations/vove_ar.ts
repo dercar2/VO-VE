@@ -920,8 +920,8 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>يتعذر نقل هذا المجلد أو أحد محتوياته بأمان</translation>
     </message>
     <message>
-        <source>This folder contains VO-VE Trash. Use Copy to leave Trash in its original location.</source>
-        <translation>يحتوي هذا المجلد على سلة محذوفات VO-VE. استخدم النسخ لإبقاء السلة في موقعها الأصلي.</translation>
+        <source>This folder contains VO-VE Trash data. Check the related items in Trash first.</source>
+        <translation>يحتوي هذا المجلد على بيانات سلة محذوفات VO-VE. تحقّق أولاً من العناصر ذات الصلة في السلة.</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="804"/>
@@ -2941,7 +2941,7 @@ Stage: %2</source>
         <location filename="../src/ui/qt/translation_manager.cpp" line="12"/>
         <location filename="../src/ui/qt/translation_manager.cpp" line="19"/>
         <source>VOVE_TRANSLATION_PACK_COMPLETE</source>
-        <translation>ar|5546b96ab73e810d4b281f5cf4db0510ff6c7c80503e8ad14447ef5d9d7c613d</translation>
+        <translation>ar|d700159527fe6c62bc2c04866fcfc34a474576c79bb44a5c27b6c1f093c51f6b</translation>
     </message>
 </context>
 <context>

@@ -5,6 +5,7 @@
 #include "vove/platform/read_only_source.hpp"
 
 #include "catalog_protocol_codec.hpp"
+#include "directory_entry_policy.hpp"
 #include "file_in_use_error.hpp"
 #include "sha256.hpp"
 
@@ -1235,29 +1236,24 @@ TreeCapture capture_tree_impl(const std::filesystem::path &source, const bool so
             return capture;
         }
         const auto relative = iterator->path().lexically_relative(source).lexically_normal();
-        const bool reserved = purpose != CapturePurpose::owned_cleanup && contains_internal_name(relative);
-        bool skip_entry = purpose == CapturePurpose::atomic_destination &&
-                          relative == std::filesystem::path(core::kTransferOwnershipMarkerFilename);
-        if (reserved && (purpose == CapturePurpose::copy_source || purpose == CapturePurpose::move_source) &&
-            core::is_trash_storage_name(iterator->path().filename().u8string())) {
-            const auto type = iterator->symlink_status(error);
-            if (!error && ordinary_directory(iterator->path(), type, error)) {
-                if (purpose == CapturePurpose::move_source) {
-                    capture.status = BasicDirectoryTransferStatus::unsupported;
-                    capture.detail_utf8 = kSourceContainsTrashDetail;
-                    return capture;
-                }
-                iterator.disable_recursion_pending();
-                skip_entry = true;
-            } else if (error) {
-                capture.status = map_transfer_error(error, source_cifs);
-                capture.error = error;
-                capture.platform_code = error.value();
-                capture.detail_utf8 = "source entry metadata could not be read";
-                return capture;
-            }
+        const auto path_kind = purpose == CapturePurpose::owned_cleanup
+            ? detail::TreePath::ordinary : detail::classify_tree_path(relative);
+        const bool storage = path_kind == detail::TreePath::vault ||
+                             path_kind == detail::TreePath::operation_container;
+        const bool marker = purpose == CapturePurpose::atomic_destination &&
+                            relative == std::filesystem::path(core::kTransferOwnershipMarkerFilename);
+        const auto status = iterator->symlink_status(error);
+        if (error || (storage && !ordinary_directory(iterator->path(), status, error))) {
+            capture.status = error ? map_transfer_error(error, source_cifs)
+                                   : BasicDirectoryTransferStatus::unsupported;
+            capture.error = error;
+            capture.platform_code = error.value();
+            capture.detail_utf8 = error ? "source entry metadata could not be read"
+                                        : "reserved Trash path is not a physical directory";
+            return capture;
         }
-        if (skip_entry) {
+        if (storage) iterator.disable_recursion_pending();
+        if (marker || (storage && purpose == CapturePurpose::copy_source)) {
             iterator.increment(error);
             if (error) {
                 capture.status = map_transfer_error(error, source_cifs);
@@ -1270,17 +1266,9 @@ TreeCapture capture_tree_impl(const std::filesystem::path &source, const bool so
         }
         const auto depth = path_depth(relative);
         if (!canonical_relative_path(relative) || depth == 0U ||
-            depth > kBasicDirectoryTransferMaximumDepth || reserved) {
+            depth > kBasicDirectoryTransferMaximumDepth || path_kind == detail::TreePath::reserved) {
             capture.status = BasicDirectoryTransferStatus::unsupported;
             capture.detail_utf8 = "source tree contains an unsupported path";
-            return capture;
-        }
-        const auto status = iterator->symlink_status(error);
-        if (error) {
-            capture.status = map_transfer_error(error, source_cifs);
-            capture.error = error;
-            capture.platform_code = error.value();
-            capture.detail_utf8 = "source entry metadata could not be read";
             return capture;
         }
         BasicDirectoryTransferEntry entry;
@@ -1292,7 +1280,7 @@ TreeCapture capture_tree_impl(const std::filesystem::path &source, const bool so
             return capture;
         }
         if (std::filesystem::is_directory(status)) {
-            if (!ordinary_directory(iterator->path(), status, error)) {
+            if (!storage && !ordinary_directory(iterator->path(), status, error)) {
                 capture.status = error ? map_transfer_error(error, source_cifs)
                                        : BasicDirectoryTransferStatus::unsupported;
                 capture.error = error;
@@ -1311,6 +1299,18 @@ TreeCapture capture_tree_impl(const std::filesystem::path &source, const bool so
                 return capture;
             }
             entry.source_revision_utf8 = revision.revision_utf8;
+            // COPY never enters Trash. For MOVE and Trash the only safe leaf
+            // is an empty vault, never an operation referenced by a journal.
+            if (storage && (path_kind != detail::TreePath::vault ||
+                            !std::filesystem::is_empty(iterator->path(), error) || error)) {
+                capture.status = error ? map_transfer_error(error, source_cifs)
+                                       : BasicDirectoryTransferStatus::unsupported;
+                capture.error = error;
+                capture.platform_code = error.value();
+                capture.detail_utf8 = error ? "could not verify whether the nested Trash vault is empty"
+                                            : kSourceContainsTrashDetail;
+                return capture;
+            }
         } else if (std::filesystem::is_regular_file(status)) {
             entry.kind = BasicDirectoryTransferEntryKind::regular_file;
             const auto opened = platform::open_read_only_source(
@@ -2197,7 +2197,7 @@ sync_staging_tree_namespace(const BasicDirectoryTransferManifest &manifest) {
     // Manifest entries are namespace-sorted, so reverse traversal flushes descendants before
     // their parents. The staging parent is last because it owns the staging-root directory entry.
     for (auto entry = manifest.entries.rbegin(); entry != manifest.entries.rend(); ++entry) {
-        if (entry->kind != BasicDirectoryTransferEntryKind::directory) {
+        if (entry->kind != BasicDirectoryTransferEntryKind::directory || detail::source_only_vault(*entry)) {
             continue;
         }
         auto result = sync_directory_namespace(manifest.staging_destination / entry->relative_path,
@@ -3153,6 +3153,35 @@ BasicDirectoryTransferResult hash_file(const std::filesystem::path &path,
     return failure(BasicDirectoryTransferStatus::success, {});
 }
 
+BasicDirectoryTransferResult compare_transfer_files(
+    const std::filesystem::path &source, const std::filesystem::path &copy,
+    const std::uint64_t size, const bool source_cifs, const bool destination_cifs) {
+    FileProof expected;
+    auto read = hash_file(source, size, expected, BasicDirectoryTransferStatus::source_changed,
+                          source_cifs);
+    if (!read.ok()) return read;
+    FileProof actual;
+    read = hash_file(copy, size, actual, BasicDirectoryTransferStatus::staging_changed,
+                     destination_cifs);
+    if (!read.ok()) return read;
+    if (expected.bytes != actual.bytes || expected.digest != actual.digest) {
+        return failure(BasicDirectoryTransferStatus::staging_changed,
+                       "published file content differs from its source");
+    }
+    return failure(BasicDirectoryTransferStatus::success, {});
+}
+
+auto staged_entries(const BasicDirectoryTransferManifest &manifest) {
+    std::unordered_map<std::string, const BasicDirectoryTransferEntry *> expected;
+    expected.reserve(manifest.entries.size());
+    for (const auto &entry : manifest.entries) {
+        if (detail::source_only_vault(entry)) continue;
+        expected.emplace(
+            directory_transfer_namespace_key(entry.relative_path, manifest.path_semantics), &entry);
+    }
+    return expected;
+}
+
 BasicDirectoryTransferResult
 audit_staging(const BasicDirectoryTransferManifest &manifest,
               const std::unordered_map<std::string, FileProof> &proofs) {
@@ -3160,12 +3189,7 @@ audit_staging(const BasicDirectoryTransferManifest &manifest,
 #ifdef VOVE_BASIC_DIRECTORY_TRANSFER_TEST_HOOKS
     pause_network_phase_when_requested("final-audit");
 #endif
-    std::unordered_map<std::string, const BasicDirectoryTransferEntry *> expected;
-    expected.reserve(manifest.entries.size());
-    for (const auto &entry : manifest.entries) {
-        expected.emplace(
-            directory_transfer_namespace_key(entry.relative_path, manifest.path_semantics), &entry);
-    }
+    auto expected = staged_entries(manifest);
     std::error_code error;
     const auto root_status = std::filesystem::symlink_status(manifest.staging_destination, error);
     if (error || !ordinary_directory(manifest.staging_destination, root_status, error)) {
@@ -3180,7 +3204,6 @@ audit_staging(const BasicDirectoryTransferManifest &manifest,
         return failure(map_transfer_error(error, destination_cifs),
                        "staging tree could not be enumerated", error, error.value());
     }
-    std::size_t seen{};
     while (iterator != end) {
         const auto relative =
             iterator->path().lexically_relative(manifest.staging_destination).lexically_normal();
@@ -3224,14 +3247,14 @@ audit_staging(const BasicDirectoryTransferManifest &manifest,
                                "staging file content differs from the copied proof");
             }
         }
-        ++seen;
+        expected.erase(found);
         iterator.increment(error);
         if (error) {
             return failure(map_transfer_error(error, destination_cifs),
                            "staging audit was interrupted", error, error.value());
         }
     }
-    if (seen != manifest.entries.size()) {
+    if (!expected.empty()) {
         return failure(BasicDirectoryTransferStatus::staging_changed,
                        "staging tree is missing a manifest entry");
     }
@@ -3243,12 +3266,7 @@ BasicDirectoryTransferResult audit_complete_tree_against_proof(
     const DirectoryPublicationProof &publication_proof,
     const BasicDirectoryTransferStatus changed_status, const bool allow_ownership_marker) {
     const auto known_cifs = path_is_cifs(root);
-    std::unordered_map<std::string, const BasicDirectoryTransferEntry *> expected;
-    expected.reserve(manifest.entries.size());
-    for (const auto &entry : manifest.entries) {
-        expected.emplace(
-            directory_transfer_namespace_key(entry.relative_path, manifest.path_semantics), &entry);
-    }
+    auto expected = staged_entries(manifest);
     std::error_code error;
     const auto root_status = std::filesystem::symlink_status(root, error);
     if (error || !ordinary_directory(root, root_status, error)) {
@@ -3264,7 +3282,6 @@ BasicDirectoryTransferResult audit_complete_tree_against_proof(
         return failure(map_transfer_error(error, known_cifs),
                        "directory proof audit could not enumerate its root", error, error.value());
     }
-    std::size_t seen{};
     while (iterator != end) {
         const auto relative = iterator->path().lexically_relative(root).lexically_normal();
         if (allow_ownership_marker &&
@@ -3307,14 +3324,14 @@ BasicDirectoryTransferResult audit_complete_tree_against_proof(
             }
             proofs.emplace(key, proof);
         }
-        ++seen;
+        expected.erase(found);
         iterator.increment(error);
         if (error) {
             return failure(map_transfer_error(error, known_cifs),
                            "directory proof audit was interrupted", error, error.value());
         }
     }
-    if (seen != manifest.entries.size()) {
+    if (!expected.empty()) {
         return failure(changed_status, "audited directory is missing a manifest entry");
     }
     const auto digest = tree_digest(manifest, proofs);
@@ -4071,12 +4088,7 @@ audit_published_tree_against_source(const BasicDirectoryTransferManifest &manife
                                            : source_capture.detail_utf8,
                        source_capture.error, source_capture.platform_code);
     }
-    std::unordered_map<std::string, const BasicDirectoryTransferEntry *> expected;
-    expected.reserve(manifest.entries.size());
-    for (const auto &entry : manifest.entries) {
-        expected.emplace(
-            directory_transfer_namespace_key(entry.relative_path, manifest.path_semantics), &entry);
-    }
+    auto expected = staged_entries(manifest);
     std::error_code error;
     const auto root_status = std::filesystem::symlink_status(manifest.destination, error);
     if (error || !ordinary_directory(manifest.destination, root_status, error)) {
@@ -4091,7 +4103,6 @@ audit_published_tree_against_source(const BasicDirectoryTransferManifest &manife
         return failure(map_transfer_error(error, destination_cifs),
                        "published tree could not be enumerated", error, error.value());
     }
-    std::size_t seen{};
     while (iterator != end) {
         const auto relative =
             iterator->path().lexically_relative(manifest.destination).lexically_normal();
@@ -4118,34 +4129,19 @@ audit_published_tree_against_source(const BasicDirectoryTransferManifest &manife
                            "published entry kind differs from the manifest", error, error.value());
         }
         if (entry.kind == BasicDirectoryTransferEntryKind::regular_file) {
-            FileProof source_proof;
-            auto source_result =
-                hash_file(manifest.source / entry.relative_path, entry.size_bytes, source_proof,
-                          BasicDirectoryTransferStatus::source_changed, source_cifs);
-            if (!source_result.ok()) {
-                return source_result;
-            }
-            FileProof destination_proof;
-            auto destination_result =
-                hash_file(iterator->path(), entry.size_bytes, destination_proof,
-                          BasicDirectoryTransferStatus::staging_changed, destination_cifs);
-            if (!destination_result.ok()) {
-                return destination_result;
-            }
-            if (source_proof.bytes != destination_proof.bytes ||
-                source_proof.digest != destination_proof.digest) {
-                return failure(BasicDirectoryTransferStatus::staging_changed,
-                               "published file content differs from its source");
-            }
+            auto checked = compare_transfer_files(manifest.source / entry.relative_path,
+                                                  iterator->path(), entry.size_bytes,
+                                                  source_cifs, destination_cifs);
+            if (!checked.ok()) return checked;
         }
-        ++seen;
+        expected.erase(found);
         iterator.increment(error);
         if (error) {
             return failure(map_transfer_error(error, destination_cifs),
                            "published tree audit was interrupted", error, error.value());
         }
     }
-    if (seen != manifest.entries.size()) {
+    if (!expected.empty()) {
         return failure(BasicDirectoryTransferStatus::staging_changed,
                        "published tree is missing a manifest entry");
     }
@@ -4198,6 +4194,7 @@ audit_staging_for_restart(const BasicDirectoryTransferManifest &manifest) {
     temporary.reserve(manifest.entries.size());
     for (std::size_t index{}; index < manifest.entries.size(); ++index) {
         const auto &entry = manifest.entries[index];
+        if (detail::source_only_vault(entry)) continue;
         expected.emplace(
             directory_transfer_namespace_key(entry.relative_path, manifest.path_semantics),
             std::pair{&entry, index});
@@ -4516,7 +4513,7 @@ bool valid_basic_directory_transfer_manifest(const BasicDirectoryTransferManifes
         const auto key =
             directory_transfer_namespace_key(entry.relative_path, manifest.path_semantics);
         if (!canonical_relative_path(entry.relative_path) ||
-            contains_internal_name(entry.relative_path) || depth == 0U ||
+            !detail::valid_tree_entry(entry, manifest.kind == FileTransferKind::move) || depth == 0U ||
             depth > kBasicDirectoryTransferMaximumDepth || entry.depth != depth || key.empty() ||
             entry.source_revision_utf8.empty() || (!previous_key.empty() && key <= previous_key) ||
             !paths.emplace(key).second) {
@@ -5510,6 +5507,10 @@ BasicDirectoryTransferResult execute_basic_directory_copy_impl(
         report_progress(progress, BasicDirectoryTransferPhase::copying, manifest,
                         result.completed_entries, result.completed_bytes,
                         manifest.source / entry.relative_path);
+        if (detail::source_only_vault(entry)) {
+            ++result.completed_entries;
+            continue;
+        }
         const auto destination = manifest.staging_destination / entry.relative_path;
         if (entry.kind == BasicDirectoryTransferEntryKind::directory) {
 #ifdef VOVE_BASIC_DIRECTORY_TRANSFER_TEST_HOOKS

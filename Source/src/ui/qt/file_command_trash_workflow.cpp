@@ -426,7 +426,7 @@ void FileCommandController::Impl::handle_trash_result(const fileops::TrashResult
             operationStatus_ += QStringLiteral(": ") + reason;
         }
         const auto detail = QString::fromStdString(result.detail_utf8).left(512).simplified();
-        if (!detail.isEmpty() && detail != reason) {
+        if (!detail.isEmpty() && detail != reason && result.detail_utf8 != fileops::kSourceContainsTrashDetail) {
             operationStatus_ += QStringLiteral(": ") + detail;
         }
     }

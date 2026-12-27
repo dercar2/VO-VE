@@ -749,6 +749,7 @@ void WindowShell::build_ui() {
     widgets_.newWindowButton =
         new PlacesHeaderButton(PlacesHeaderButton::Glyph::new_window, widgets_.directoryHeader);
     widgets_.newWindowButton->setObjectName(QStringLiteral("newWindowButton"));
+    widgets_.newWindowButton->setFixedWidth(scroll_extent);
     directory_header_layout->addWidget(widgets_.newWindowButton);
     connect(widgets_.newWindowButton, &QToolButton::clicked, widgets_.newWindowAction, &QAction::trigger);
 
@@ -915,7 +916,7 @@ void WindowShell::retranslate() {
     const auto rail_width = widgets_.favoritesScrollBar->sizeHint().width();
     const auto half_add_width = (widgets_.addFavoriteButton->width() + 1) / 2;
     set_header_insets(widgets_.favoritesHeader, 8, std::max(0, rail_width - half_add_width));
-    set_header_insets(widgets_.directoryHeader, 8, 8);
+    set_header_insets(widgets_.directoryHeader, 8, 0);
     widgets_.favoritesHeader->setFixedHeight(header_height);
     widgets_.directoryHeader->setFixedHeight(header_height);
     const auto trash_row_height = std::max(24, widgets_.trashFavorite->sizeHintForRow(0));

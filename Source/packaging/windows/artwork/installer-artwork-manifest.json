@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "1.2.1",
+  "version": "1.2.2",
   "generator": {
     "path": "scripts/generate_installer_artwork.py",
     "sha256": "535f9dce7f5aefb923cf95726a0213bfde87bf6f345ae81147e17a0cb256428f"

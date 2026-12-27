@@ -73,8 +73,9 @@ inline constexpr std::wstring_view kTransferOwnershipMarkerFilenameWide = L".vov
     return filename.starts_with(kTrashItemFilenamePrefix);
 }
 
-// Only concrete storage directory names, not probes, transfer journals or unknown reserved names.
-[[nodiscard]] inline bool is_trash_storage_name(std::u8string_view name) noexcept {
+// A vault may outlive its last operation. An operation container, even an
+// empty one, may still be referenced by an active journal.
+[[nodiscard]] inline bool is_trash_vault_name(std::u8string_view name) noexcept {
     if (!is_trash_filename(name)) return false;
     name.remove_prefix(kTrashFilenamePrefix.size());
     const auto starts = [name](std::u8string_view prefix) {
@@ -100,6 +101,13 @@ inline constexpr std::wstring_view kTransferOwnershipMarkerFilenameWide = L".vov
         }
         return groups >= 2 && digits != 0;
     }
+    return false;
+}
+
+[[nodiscard]] inline bool is_trash_storage_name(std::u8string_view name) noexcept {
+    if (!is_trash_filename(name)) return false;
+    if (is_trash_vault_name(name)) return true;
+    name.remove_prefix(kTrashFilenamePrefix.size());
     // Per-operation container: a nonzero uint64 printed in hexadecimal without padding.
     return !name.empty() && name.size() <= 16 && name.front() != u8'0' &&
            name.find_first_not_of(u8"0123456789abcdef") == std::u8string_view::npos;

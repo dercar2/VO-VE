@@ -166,7 +166,7 @@ bool ambiguous_rename_status(const fileops::OperationStatus status) {
 
 QString source_contains_trash_text() {
     return QCoreApplication::translate("MainWindow",
-        "This folder contains VO-VE Trash. Use Copy to leave Trash in its original location.");
+        "This folder contains VO-VE Trash data. Check the related items in Trash first.");
 }
 
 QString trash_operation_error_text(const fileops::OperationStatus status,

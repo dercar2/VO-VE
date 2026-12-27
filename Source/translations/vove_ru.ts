@@ -920,8 +920,8 @@ The file does not contain a recognized embedded thumbnail</source>
         <translation>Не удалось безопасно передать папку или один из вложенных объектов</translation>
     </message>
     <message>
-        <source>This folder contains VO-VE Trash. Use Copy to leave Trash in its original location.</source>
-        <translation>В папке находится Корзина VO-VE. Используйте копирование, чтобы оставить Корзину на месте.</translation>
+        <source>This folder contains VO-VE Trash data. Check the related items in Trash first.</source>
+        <translation>В папке есть данные Корзины VO-VE. Сначала проверьте в Корзине объекты из этой папки.</translation>
     </message>
     <message>
         <location filename="../src/ui/qt/main_window.cpp" line="804"/>
@@ -2932,7 +2932,7 @@ Stage: %2</source>
         <location filename="../src/ui/qt/translation_manager.cpp" line="12"/>
         <location filename="../src/ui/qt/translation_manager.cpp" line="19"/>
         <source>VOVE_TRANSLATION_PACK_COMPLETE</source>
-        <translation>ru|5546b96ab73e810d4b281f5cf4db0510ff6c7c80503e8ad14447ef5d9d7c613d</translation>
+        <translation>ru|d700159527fe6c62bc2c04866fcfc34a474576c79bb44a5c27b6c1f093c51f6b</translation>
     </message>
 </context>
 <context>
