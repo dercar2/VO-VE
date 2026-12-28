@@ -211,8 +211,9 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 .mosaic-list{display:grid;align-content:space-evenly;gap:14px;padding:18px 0;border-right:1px solid currentColor}
 .mosaic-list button{display:grid;justify-items:center;gap:6px;line-height:1.25}
 .mosaic-list img{width:66%;padding:3px;border:1px solid #5ba9b3}
-.mosaic-list button[aria-pressed=true] img{outline:2px solid #ff7900;outline-offset:1px}
-.mosaic-list button:hover img{border-color:var(--ink)}
+.mosaic-list button[aria-pressed=true]{color:#b45600}
+.mosaic-list button[aria-pressed=true] img{border-color:transparent;outline:2px solid #f5a623;outline-offset:-2px}
+.mosaic-list button[aria-pressed=false]:hover img{border-color:var(--ink)}
 .mosaic-pane{align-self:center;padding:5%}
 .mosaic-pane figure{margin:0}
 .mosaic-pane figcaption{margin-top:12px;text-align:right;font-size:1.4rem}
@@ -248,15 +249,17 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
 .documents{display:grid;gap:18px;border-right:1px solid currentColor;padding:12% 0}
 .documents button{width:74%;margin:auto;text-align:left;font-size:1.04rem;line-height:1.25}
 .documents img{width:100%;height:auto;outline:2px solid transparent;outline-offset:1px}
-.documents button[aria-pressed=true] img,.documents button:hover img{outline-color:var(--gold)}
+.documents button[aria-pressed=true] img{outline-color:#f5a623}
+.documents button[aria-pressed=false]:hover img{outline-color:#5ba9b3}
 .documents span{display:flex;justify-content:space-between;align-items:start;gap:3px;margin-top:8px}
 .documents b{border:1px solid var(--gold);background:#003244;font-size:.85em;min-width:1.35em;text-align:center}
 .documents strong{color:#ff6b6b}
 .documents button+button strong{color:#ff9a00}
-.mac .documents button[aria-pressed=true] span{background:var(--gold);color:var(--ink)}
-.mac .documents button[aria-pressed=true] b{color:var(--paper)}
-.mac .mosaic-list button[aria-pressed=true]{background:linear-gradient(transparent calc(100% - 1.25em),var(--gold) 0);color:var(--ink)}
-.mac .mosaic-list button[aria-pressed=true] img{background:#f1e4bb;outline-offset:2px;box-shadow:0 0 0 3px #f1e4bb}
+.documents button[aria-pressed=true] span{color:#ffad36}
+.documents button[aria-pressed=true] b{color:var(--paper)}
+.mac .mosaic-list img{border-radius:4px}
+.mac .mosaic-list button[aria-pressed=true] img{outline:none;box-shadow:inset 0 0 0 2px #fa8515;border:0;padding:4px}
+.mac .documents button[aria-pressed=true] img{outline:none;border-radius:4px;box-shadow:0 0 0 2px #21383f,0 0 0 4px #ffa62d}
 .page-view{padding:0 6% 6%;display:grid;grid-template-rows:auto 1fr;align-items:center}
 .page-controls{display:flex;align-items:center;justify-content:center;gap:5px;min-height:56px}
 .page-controls button{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;position:relative}
