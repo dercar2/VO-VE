@@ -81,7 +81,7 @@ async function showInterface(theme, target, manual = false) {
     }
     for (const link of movies) {
       const name = link === searchFilm ? 'filter' : 'folders';
-      link.href = new URL(name + '.mp4', base).href;
+      link.href = new URL(name + '.mp4?v=50fps', base).href;
       link.querySelector('source').srcset = new URL('screen-' + name + '.webp', base).href;
       link.querySelector('img').src = new URL(name + '-start.webp', base).href;
       syncMovie(link);
@@ -260,6 +260,7 @@ const viewer = document.querySelector('dialog');
 const full = viewer.querySelector('img');
 const searchFilm = document.querySelector('.shot.search');
 const movies = document.querySelectorAll('.demo-film');
+const nearbyMovies = new Set();
 let enlargedMovie;
 
 function createMovie(search) {
@@ -300,7 +301,14 @@ function syncMovie(link) {
     video.remove();
     video = null;
   }
-  if (!show || reduced.matches || document.hidden || (viewer.open && !enlarged)) {
+  const enabled = !reduced.matches && !document.hidden && (!viewer.open || enlarged);
+  if (!video && enabled && (show || nearbyMovies.has(link))) {
+    video = createMovie(link === searchFilm);
+    video.preload = 'auto';
+    video.src = link.href;
+    host.append(video);
+  }
+  if (!show || !enabled) {
     if (video) {
       video.pause();
       if (!show || reduced.matches) {
@@ -309,11 +317,6 @@ function syncMovie(link) {
       }
     }
     return;
-  }
-  if (!video) {
-    video = createMovie(link === searchFilm);
-    video.src = link.href;
-    host.append(video);
   }
   video.play().catch(() => {
     if (video.paused) video.hidden = true;
@@ -459,6 +462,19 @@ if ('IntersectionObserver' in window) {
     backTop.classList.toggle('visible', !entry.isIntersecting);
   });
   heroVisibility.observe(document.querySelector('.hero'));
+
+  // Buffer ahead of scrolling, but keep playback gated by actual visibility below.
+  const warmup = new IntersectionObserver(entries => {
+    for (const {target, isIntersecting} of entries) {
+      if (isIntersecting) {
+        nearbyMovies.add(target);
+        syncMovie(target);
+      } else {
+        nearbyMovies.delete(target);
+      }
+    }
+  }, {rootMargin:'800px 0px'});
+  movies.forEach(link => warmup.observe(link));
 
   const visibility = new IntersectionObserver(entries => {
     for (const entry of entries) {
