@@ -22,6 +22,17 @@
       "status": "published_verified",
       "package": "vo-ve_1.2.2_amd64.deb",
       "public": true
+    },
+    {
+      "platform": "macOS",
+      "minimum_version": "15",
+      "status": "public_alpha",
+      "tag": "v1.2.2-macos-alpha.1",
+      "public": true,
+      "installers": {
+        "arm64": "VO-VE-1.2.2-macOS-Alpha-1-Apple-Silicon.dmg",
+        "x64": "VO-VE-1.2.2-macOS-Alpha-1-Intel.dmg"
+      }
     }
   ],
   "format_capabilities": [

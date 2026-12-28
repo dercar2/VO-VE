@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#fff4d6">
   <title>Vo-Ve | Просмотрщик графики для дизайнеров и типографий</title>
-  <meta name="description" content="Смотрите макеты, фотографии и PDF прямо в папках на диске и NAS. Vo-Ve для Windows и Linux. Бесплатно, с открытым исходным кодом.">
+  <meta name="description" content="Смотрите макеты, фотографии и PDF прямо в папках. Vo-Ve для Windows, Linux и macOS (альфа). Бесплатно, с открытым исходным кодом.">
   <meta property="og:title" content="Vo-Ve · View Only, View Everything">
   <meta property="og:description" content="Просмотр графики и макетов без запуска редактора.">
   <meta property="og:type" content="website">
@@ -19,7 +19,7 @@
   <link rel="preload" href="assets/fonts/line-seed-jp-bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="assets/images/application-icon.png">
   <link rel="manifest" href="site.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=mac1">
+  <link rel="stylesheet" href="styles.css?v=mac2">
   <script defer src="script.js?v=mac1"></script>
 </head>
 <body>
@@ -57,7 +57,7 @@
             <p class="lead">Лёгкий просмотрщик графики и макетов для дизайнеров, типографий и издательств.<br>Просматривайте CDR, AI, PSD, PDF и другие форматы прямо в папках, без запуска редакторов.</p>
             <div class="actions">
               <a class="primary" href="#download"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Скачать Vo-Ve бесплатно</a>
-              <span>Windows и Linux <br>Vo-Ve 1.2.2</span>
+              <span>Vo-Ve 1.2.2 · Windows и Linux<br> <a href="#mac-download">macOS · Альфа 1</a></span>
             </div>
           </div>
         </div>
@@ -78,7 +78,7 @@
         <div><p class="label">Интерфейс</p><h2>Превью всех форматов.</h2></div>
         <div class="platform" role="group" aria-label="Платформа для демонстрации" hidden>
           <button type="button" value="desktop" aria-pressed="true">Windows / Linux</button>
-          <button type="button" value="mac" aria-pressed="false">macOS <small>закрытая альфа</small></button>
+          <button type="button" value="mac" aria-pressed="false">macOS <small>Альфа 1</small></button>
         </div>
         <div class="themes" role="group" aria-label="Тема Vo-Ve">
           <span id="theme-name" aria-live="polite">Бриз</span>
@@ -464,13 +464,20 @@
         <div>
           <p class="label">Версия 1.2.2</p>
           <h2>Скачать Vo-Ve</h2>
-          <p class="mac-only">Версия для macOS пока в закрытом альфа-тестировании. Для скачивания доступны Windows и Linux.</p>
           <p>Бесплатно, с открытым исходным кодом. GPL-3.0-or-later.</p>
           <div class="packages">
             <a class="primary" href="https://github.com/dercar2/VO-VE/releases/download/v1.2.2/VO-VE-1.2.2-windows-x64-setup.exe"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Windows x64 <small>EXE · 18,8 МБ</small></a>
             <a class="primary secondary" href="https://github.com/dercar2/VO-VE/releases/download/v1.2.2/vo-ve_1.2.2_amd64.deb"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Linux amd64 <small>DEB · 9,3 МБ</small></a>
           </div>
-          <div class="links"><a href="https://github.com/dercar2/VO-VE/releases">Все релизы</a><a href="https://github.com/dercar2/VO-VE/releases/download/v1.2.2/SHA256SUMS.txt">Контрольные суммы</a></div>
+          <div id="mac-download">
+            <h3>macOS 15 и новее · Альфа 1</h3>
+            <div class="packages">
+              <a class="primary secondary" href="https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Apple-Silicon.dmg"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Apple Silicon <small>DMG · 25,1 МБ</small></a>
+              <a class="primary secondary" href="https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Intel.dmg"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Intel <small>DMG · 28,1 МБ</small></a>
+            </div>
+            <p>Для M1 и новее выберите Apple Silicon. Обе сборки без нотариализации Apple. macOS может заблокировать запуск. Не отключайте защиту. <a href="https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.1">Установка и ограничения</a></p>
+          </div>
+          <div class="links"><a href="https://github.com/dercar2/VO-VE/releases">Все релизы</a><a href="https://github.com/dercar2/VO-VE/releases/download/v1.2.2/SHA256SUMS.txt">SHA-256 Windows и Linux</a><a href="https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/SHA256SUMS.txt">SHA-256 macOS</a></div>
         </div>
         <img src="assets/images/waves.webp" loading="lazy" width="356" height="356" alt="">
       </div>
