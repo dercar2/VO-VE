@@ -51,9 +51,11 @@ h1{margin-bottom:32px}
 .actions{gap:24px;margin-top:32px}
 .actions>span{text-align:left;font-size:.92rem;line-height:1.6;font-weight:700}
 .actions .primary{flex:none}
-.primary{min-height:58px;background:var(--gold);padding:12px 24px;color:#052f3a;gap:12px;font-size:1.07rem;font-weight:700;text-decoration:none;border:1.5px solid var(--ink);border-radius:5px;justify-content:center;transition:background .2s,transform .2s}
-.primary:hover{background:#ffc652;transform:translateY(-3px)}
-.primary:active{transform:translateY(0)}
+.primary{min-height:58px;background:transparent;padding:12px 24px;color:#052f3a;gap:12px;font-size:1.07rem;font-weight:700;text-decoration:none;border:1.5px solid var(--ink);border-radius:5px;justify-content:center;transition:background-color .2s}
+@media(hover:hover){
+  .primary:hover{background-color:var(--gold)}
+}
+.primary:focus-visible,.primary:active{background-color:var(--gold)}
 .gulls{position:absolute;top:15%;right:11%;width:min(24%,380px);overflow:visible;fill:#043f61;pointer-events:none}
 .gulls use{animation:gull-glide var(--duration) ease-in-out var(--delay) infinite alternate,gull-lift var(--duration) ease-in-out var(--delay) infinite}
 .gulls g:first-of-type{opacity:.62;--duration:13s;--delay:-7s;--drift:38px;--lift:-22px}
