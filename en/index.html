@@ -19,8 +19,8 @@
   <link rel="preload" href="../assets/fonts/line-seed-jp-bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="../assets/images/application-icon.png">
   <link rel="manifest" href="site.webmanifest">
-  <link rel="stylesheet" href="../styles.css">
-  <script defer src="../script.js"></script>
+  <link rel="stylesheet" href="../styles.css?v=mac1">
+  <script defer src="../script.js?v=mac1"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -76,6 +76,10 @@
     <section class="wrap demo section" id="interface">
       <div class="heading">
         <div><p class="label">Interface</p><h2>Every format at a glance.</h2></div>
+        <div class="platform" role="group" aria-label="Demo platform" hidden>
+          <button type="button" value="desktop" aria-pressed="true">Windows / Linux</button>
+          <button type="button" value="mac" aria-pressed="false">macOS <small>closed alpha</small></button>
+        </div>
         <div class="themes" role="group" aria-label="Vo-Ve theme">
           <span id="theme-name" aria-live="polite">Breeze</span>
           <button data-theme="snow" aria-label="North" title="North" aria-pressed="false"></button>
@@ -85,7 +89,8 @@
         </div>
       </div>
       <a class="shot boat-frame" href="images/screen-blue.webp" aria-label="Enlarge the interface screenshot">
-        <img id="screen" src="images/screen-blue.webp" alt="Vo-Ve in the Breeze theme. Twelve posters on the left, including the Motorboat GIF, and a large preview of the Disco PSD on the right." width="1380" height="685">
+        <img id="screen" alt="Vo-Ve in the Breeze theme. Twelve posters on the left, including the Motorboat GIF, and a large preview of the Disco PSD on the right." width="1380" height="685">
+        <noscript><img src="images/screen-blue.webp" alt="Vo-Ve in Breeze with a large preview of Disco" width="1380" height="685"></noscript>
       </a>
 
     </section>
@@ -126,7 +131,8 @@
             <p class="label">Search by name</p>
             <h2>From twelve designs to four</h2>
             <p>Type “Blue” to narrow twelve designs down to four. Vo-Ve filters filenames with every keystroke.</p>
-            <p>Forgot where you saved a job? Global search uses the Everything index on Windows or plocate on Linux. <span class="install-note">Both tools are installed separately.</span></p>
+            <p class="desktop-only">Forgot where you saved a job? Global search uses the Everything index on Windows or plocate on Linux. <span class="install-note">Both tools are installed separately.</span></p>
+            <p class="mac-only">Press ⌘F to filter the current folder. Forgot where you saved a job? Press ⇧⌘F to search with Spotlight.</p>
           </div>
           <a class="shot search demo-film" href="images/filter.gif" aria-label="Enlarge the search demo">
             <picture>
@@ -222,7 +228,7 @@
             <p class="label">Folders</p>
             <h2>All subfolders in one view</h2>
             <p>Glance mode shows files from every subfolder together. All at once.</p>
-            <p>The originals stay where they are, whether on your computer, a server or a NAS.</p>
+            <p>The originals stay where they are<span class="desktop-only">, whether on your computer, a server or a NAS</span>.</p>
             <button type="button" class="eye" aria-controls="catalogs" aria-pressed="false" title="Show files from subfolders">
               <svg viewBox="-11 -11 22 22" aria-hidden="true">
                 <circle r="10.71" fill="#5ba9b3"/>
@@ -258,7 +264,8 @@
           <div class="copy">
             <p class="label">Network shares</p>
             <h2>Three sources, one viewer</h2>
-            <p>Browse artwork on your computer, a file server or a NAS in the same window. Open a shared folder over SMB and pick a design without copying the whole job to your computer.</p>
+            <p class="desktop-only">Browse artwork on your computer, a file server or a NAS in the same window. Open a shared folder over SMB and pick a design without copying the whole job to your computer.</p>
+            <p class="mac-only">On Windows and Linux, you can browse local files, a file server and a NAS in the same window. We haven’t tested NAS access on Mac yet.</p>
             <p>When you return, Vo-Ve reuses cached thumbnails. If a file hasn’t changed, there’s no need to generate its preview again.</p>
           </div>
           <div class="ports" aria-hidden="true">
@@ -336,7 +343,7 @@
           <div class="copy">
             <p class="label">Open in other apps</p>
             <h2>From Vo&#8209;Ve to your editor</h2>
-            <p>Found the right design? Double-click its thumbnail. Vo-Ve opens the original in the default Windows or Linux app for that file type.</p>
+            <p>Found the right design? Double-click its thumbnail. Vo-Ve opens the original in the default <span class="desktop-only">Windows or Linux</span><span class="mac-only">macOS</span> app for that file type.</p>
             <p>Prefer another editor? Add it to the Open With menu. Vo-Ve remembers your choice without changing your system defaults.</p>
           </div>
           <div class="editor-display">
@@ -375,18 +382,19 @@
           <div class="copy">
             <p class="label">Lightweight app, clean interface</p>
             <h2>More room for your work</h2>
-            <p>Navigation, search, sorting and zoom fit on a single toolbar. Inspect a design on the right while keeping the alternatives in view on the left.</p>
+            <p><span class="desktop-only">Navigation, search, sorting and zoom fit on a single toolbar.</span><span class="mac-only">Navigation and the folder path sit on the left of the toolbar, with search on the right.</span> Inspect a design on the right while keeping the alternatives in view on the left.</p>
             <p>No tags, ratings or collections. Vo-Ve shows files in your own folders and leaves retouching and editing to your favorite tools.</p>
           </div>
           <div class="footprint">
             <a class="shot workspace" href="images/screen-holiday.webp" aria-label="Enlarge the Holiday folder in the Vanilla theme">
               <img src="images/screen-holiday.webp" width="1380" height="685" loading="lazy" alt="Twelve summer illustrations in the Holiday folder. Alice is selected on the left, with a large portrait of a woman in a red headscarf on the right.">
             </a>
-            <dl class="sizes">
+            <dl class="sizes desktop-only">
               <div><dt>Windows · EXE</dt><dd>18.8 MB</dd></div>
               <div><dt>Linux · DEB</dt><dd>9.3 MB</dd></div>
             </dl>
-            <p>On Windows, Vo-Ve used about 66 MB of disk space excluding the cache and 51 MB of RAM at idle. Measured on one PC running version 1.1.0.</p>
+            <p class="desktop-only">On Windows, Vo-Ve used about 66 MB of disk space excluding the cache and 51 MB of RAM at idle. Measured on one PC running version 1.1.0.</p>
+            <p class="mac-only">Press ⌘N to open another window or ⌘L to jump to the address bar.</p>
           </div>
         </div>
       </section>
@@ -456,6 +464,7 @@
         <div>
           <p class="label">Version 1.2.2</p>
           <h2>Download Vo-Ve</h2>
+          <p class="mac-only">The macOS version is in closed alpha. Public downloads are available for Windows and Linux.</p>
           <p>Free and open source. GPL-3.0-or-later.</p>
           <div class="packages">
             <a class="primary" href="https://github.com/dercar2/VO-VE/releases/download/v1.2.2/VO-VE-1.2.2-windows-x64-setup.exe"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Windows x64 <small>EXE · 18.8 MB</small></a>

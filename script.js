@@ -2,8 +2,18 @@ const menu = document.querySelector('#menu');
 const english = document.documentElement.lang === 'en';
 const languageLink = document.querySelector('.language');
 const otherPage = location.protocol === 'file:' ? languageLink.href : new URL('.', languageLink.href).href;
+const platforms = ['desktop', 'mac'];
+let preferredPlatform = new URLSearchParams(location.search).get('platform');
+if (!platforms.includes(preferredPlatform)) {
+  try { preferredPlatform = localStorage.getItem('vove.platform'); } catch {}
+}
 function syncLanguageLink() {
-  languageLink.href = otherPage + location.hash;
+  const url = new URL(otherPage);
+  if (platforms.includes(preferredPlatform)) {
+    url.searchParams.set('platform', preferredPlatform);
+  }
+  url.hash = location.hash;
+  languageLink.href = url.href;
 }
 syncLanguageLink();
 window.addEventListener('hashchange', syncLanguageLink);
@@ -25,28 +35,77 @@ matchMedia('(max-width: 820px)').addEventListener('change', () => toggleMenu(fal
 const screenImage = document.querySelector('#screen');
 const themes = document.querySelectorAll('[data-theme]');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-let pendingTheme;
-for (const button of themes) {
-  button.addEventListener('click', async () => {
-    pendingTheme = button;
+const platformSwitch = document.querySelector('.platform');
+const imageRoot = new URL('.', screenImage.closest('a').href);
+let selectedTheme = document.querySelector('[data-theme][aria-pressed=true]');
+let platform = 'desktop';
+let pending;
+
+async function showInterface(theme, target, manual = false) {
+  const base = target === 'mac' ? new URL('mac/', imageRoot) : imageRoot;
+  const src = new URL('screen-' + theme.dataset.theme + '.webp', base).href;
+  const initial = !screenImage.hasAttribute('src');
+  if (!initial) {
     const image = new Image();
-    image.src = new URL('screen-' + button.dataset.theme + '.webp', screenImage.src).href;
+    pending = { image, theme, target, manual };
+    image.src = src;
     try {
       await image.decode();
     } catch {
-      if (pendingTheme === button) document.querySelector('#theme-name').textContent = english ? 'Image unavailable' : 'Ошибка загрузки';
+      if (pending?.image === image) {
+        pending = null;
+        document.querySelector('#theme-name').textContent = english ? 'Image unavailable' : 'Ошибка загрузки';
+      }
       return;
     }
-    if (pendingTheme !== button) return;
-    for (const item of themes) item.setAttribute('aria-pressed', String(item === button));
-    document.querySelector('#theme-name').textContent = button.title;
-    screenImage.src = image.src;
-    screenImage.closest('a').href = image.src;
-    screenImage.alt = english
-      ? 'Vo-Ve in the ' + button.title + ' theme. Twelve posters on the left, including the Motorboat GIF, and a large preview of the Disco PSD on the right.'
-      : 'Vo-Ve в теме «' + button.title + '». Слева двенадцать плакатов, в том числе «Катер» в GIF, справа крупно «Диско» в PSD';
-    if (!reduced.matches) screenImage.closest('a').animate([{opacity:.55},{opacity:1}], {duration:240});
-  });
+    if (pending?.image !== image) return;
+    pending = null;
+  }
+  if (manual) {
+    preferredPlatform = target;
+    try { localStorage.setItem('vove.platform', target); } catch {}
+    const url = new URL(location.href);
+    if (url.searchParams.has('platform')) {
+      url.searchParams.set('platform', target);
+      if (location.protocol !== 'file:') history.replaceState(history.state, '', url);
+    }
+    syncLanguageLink();
+  }
+  if (target !== platform) {
+    platform = target;
+    document.documentElement.classList.toggle('mac', platform === 'mac');
+    for (const option of platformSwitch.querySelectorAll('button')) {
+      option.setAttribute('aria-pressed', String(option.value === platform));
+    }
+    for (const link of posters.keys()) {
+      const name = link === searchFilm ? 'filter' : 'folders';
+      link.classList.remove('filming');
+      link.href = new URL(name + '.gif', base).href;
+      posters.set(link, new URL(name + '-start.webp', base).href);
+      link.querySelector('source').srcset = new URL('screen-' + name + '.webp', base).href;
+      link.querySelector('img').src = link.classList.contains('play') ? link.href : posters.get(link);
+    }
+    const workspace = document.querySelector('.workspace');
+    workspace.href = new URL('screen-holiday.webp', base).href;
+    workspace.querySelector('img').src = workspace.href;
+    for (const shot of [screenImage, workspace.querySelector('img')]) {
+      shot.width = platform === 'mac' ? 1247 : 1380;
+      shot.height = platform === 'mac' ? 702 : 685;
+    }
+  }
+  selectedTheme = theme;
+  for (const item of themes) item.setAttribute('aria-pressed', String(item === theme));
+  document.querySelector('#theme-name').textContent = theme.title;
+  screenImage.src = src;
+  screenImage.closest('a').href = src;
+  screenImage.alt = english
+    ? 'Vo-Ve in the ' + theme.title + ' theme. Twelve posters on the left, including the Motorboat GIF, and a large preview of the Disco PSD on the right.'
+    : 'Vo-Ve в теме «' + theme.title + '». Слева двенадцать плакатов, в том числе «Катер» в GIF, справа крупно «Диско» в PSD';
+  if (platform === 'mac') screenImage.alt = 'macOS: ' + screenImage.alt;
+  if (!initial && !reduced.matches) screenImage.closest('a').animate([{opacity:.55},{opacity:1}], {duration:340});
+}
+for (const button of themes) {
+  button.addEventListener('click', () => showInterface(button, pending?.target ?? platform, pending?.manual));
 }
 
 const eye = document.querySelector('.eye');
@@ -231,11 +290,18 @@ viewer.addEventListener('close', () => {
   full.parentElement.classList.remove('filming');
   full.removeAttribute('src');
 });
-document.documentElement.classList.remove('no-js');
 
 const scenes = operations.querySelector('.scenes');
 const demos = document.querySelectorAll('.demo-film, .demo .boat-frame, .mosaic-demo, .page-demo, .scenes, .editor-display, .workspace, .ports, .proofs');
 const posters = new Map([...document.querySelectorAll('.demo-film')].map(link => [link, link.querySelector('img').src]));
+platformSwitch.hidden = false;
+for (const button of platformSwitch.querySelectorAll('button')) {
+  button.addEventListener('click', () => showInterface(pending?.theme ?? selectedTheme, button.value, true));
+}
+const desktopMac = navigator.platform.startsWith('Mac') && navigator.maxTouchPoints < 2;
+const startOnMac = preferredPlatform === 'mac' || (!platforms.includes(preferredPlatform) && desktopMac);
+showInterface(selectedTheme, startOnMac ? 'mac' : 'desktop');
+document.documentElement.classList.remove('no-js');
 
 // Keep the real heading intact. Only the decorative code changes, as in FileDetailsLabel.
 const film = document.querySelector('.color-film');

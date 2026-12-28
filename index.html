@@ -19,8 +19,8 @@
   <link rel="preload" href="assets/fonts/line-seed-jp-bold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="assets/images/application-icon.png">
   <link rel="manifest" href="site.webmanifest">
-  <link rel="stylesheet" href="styles.css">
-  <script defer src="script.js"></script>
+  <link rel="stylesheet" href="styles.css?v=mac1">
+  <script defer src="script.js?v=mac1"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -76,6 +76,10 @@
     <section class="wrap demo section" id="interface">
       <div class="heading">
         <div><p class="label">Интерфейс</p><h2>Превью всех форматов.</h2></div>
+        <div class="platform" role="group" aria-label="Платформа для демонстрации" hidden>
+          <button type="button" value="desktop" aria-pressed="true">Windows / Linux</button>
+          <button type="button" value="mac" aria-pressed="false">macOS <small>закрытая альфа</small></button>
+        </div>
         <div class="themes" role="group" aria-label="Тема Vo-Ve">
           <span id="theme-name" aria-live="polite">Бриз</span>
           <button data-theme="snow" aria-label="Север" title="Север" aria-pressed="false"></button>
@@ -85,7 +89,8 @@
         </div>
       </div>
       <a class="shot boat-frame" href="assets/images/screen-blue.webp" aria-label="Увеличить снимок интерфейса">
-        <img id="screen" src="assets/images/screen-blue.webp" alt="Vo-Ve в теме «Бриз». Слева двенадцать плакатов, в том числе «Катер» в GIF, справа крупно «Диско» в PSD" width="1380" height="685">
+        <img id="screen" alt="Vo-Ve в теме «Бриз». Слева двенадцать плакатов, в том числе «Катер» в GIF, справа крупно «Диско» в PSD" width="1380" height="685">
+        <noscript><img src="assets/images/screen-blue.webp" alt="Vo-Ve в теме «Бриз», с превью «Диско»" width="1380" height="685"></noscript>
       </a>
 
     </section>
@@ -126,7 +131,8 @@
             <p class="label">Поиск по имени</p>
             <h2>Из двенадцати осталось четыре</h2>
             <p>Наберите «Море», и из двенадцати макетов останутся видны четыре. Vo-Ve отбирает файлы по имени с каждой введённой буквой.</p>
-            <p>Забыли, где лежит заказ? Глобальный поиск использует индекс Everything в Windows или plocate в Linux. <span class="install-note">Оба компонента устанавливаются отдельно.</span></p>
+            <p class="desktop-only">Забыли, где лежит заказ? Глобальный поиск использует индекс Everything в Windows или plocate в Linux. <span class="install-note">Оба компонента устанавливаются отдельно.</span></p>
+            <p class="mac-only">В текущей папке ищите по ⌘F. Не помните, где лежит заказ? Нажмите ⇧⌘F, чтобы найти его через Spotlight.</p>
           </div>
           <a class="shot search demo-film" href="assets/images/filter.gif" aria-label="Увеличить демонстрацию поиска">
             <picture>
@@ -222,7 +228,7 @@
             <p class="label">Каталоги</p>
             <h2>Все подпапки одним взглядом</h2>
             <p>Режим «Взгляд» показывает файлы из всех вложенных папок вместе. Все сразу.</p>
-            <p>Оригиналы остаются на своих местах, будь то диск компьютера, сервер или NAS.</p>
+            <p>Оригиналы остаются на своих местах<span class="desktop-only">, будь то диск компьютера, сервер или NAS</span>.</p>
             <button type="button" class="eye" aria-controls="catalogs" aria-pressed="false" title="Показать файлы из подпапок">
               <svg viewBox="-11 -11 22 22" aria-hidden="true">
                 <circle r="10.71" fill="#5ba9b3"/>
@@ -258,7 +264,8 @@
           <div class="copy">
             <p class="label">Работа с сетевыми ресурсами</p>
             <h2>Три источника, одно окно</h2>
-            <p>Смотрите макеты с компьютера, файлового сервера или NAS в одном окне Vo-Ve. Откройте общую папку по SMB и выберите нужный макет, не копируя весь заказ на компьютер.</p>
+            <p class="desktop-only">Смотрите макеты с компьютера, файлового сервера или NAS в одном окне Vo-Ve. Откройте общую папку по SMB и выберите нужный макет, не копируя весь заказ на компьютер.</p>
+            <p class="mac-only">В Windows и Linux можно просматривать макеты на компьютере, сервере и NAS в одном окне. На Mac работу с NAS пока не проверяли.</p>
             <p>При повторном просмотре Vo-Ve берёт готовые миниатюры из кэша. Если файл не изменился, не придётся тратить время на построение его превью заново.</p>
           </div>
           <div class="ports" aria-hidden="true">
@@ -336,7 +343,7 @@
           <div class="copy">
             <p class="label">Нативные приложения</p>
             <h2>Из Vo&#8209;Ve прямо в редактор</h2>
-            <p>Нашли нужный макет? Дважды щёлкните по миниатюре. Vo-Ve откроет оригинал в приложении по умолчанию для этого формата в Windows или Linux.</p>
+            <p>Нашли нужный макет? Дважды щёлкните по миниатюре. Vo-Ve откроет оригинал в приложении по умолчанию для этого формата в <span class="desktop-only">Windows или Linux</span><span class="mac-only">macOS</span>.</p>
             <p>Нужен другой редактор? Добавьте его в меню «Открыть с помощью». Vo-Ve сохранит его в списке, не меняя системные настройки.</p>
           </div>
           <div class="editor-display">
@@ -375,18 +382,19 @@
           <div class="copy">
             <p class="label">Лёгкая программа, чистый интерфейс</p>
             <h2>Больше места для макетов</h2>
-            <p>Навигация, поиск, сортировка и масштаб уместились в одну строку. Пока вы рассматриваете макет справа, соседние варианты остаются перед глазами слева.</p>
+            <p><span class="desktop-only">Навигация, поиск, сортировка и масштаб уместились в одну строку.</span><span class="mac-only">Слева на панели окна расположены навигация и адрес папки, справа находится поиск.</span> Пока вы рассматриваете макет справа, соседние варианты остаются перед глазами слева.</p>
             <p>Без тегов, рейтингов и коллекций. Vo-Ve показывает файлы в ваших папках, а ретушь и правки оставляет любимому редактору.</p>
           </div>
           <div class="footprint">
             <a class="shot workspace" href="assets/images/screen-holiday.webp" aria-label="Увеличить снимок папки «Каникулы» в теме «Ваниль»">
               <img src="assets/images/screen-holiday.webp" width="1380" height="685" loading="lazy" alt="В папке «Каникулы» двенадцать летних иллюстраций. Слева выбрана «Алиса», справа крупно показан портрет девушки в красном платке.">
             </a>
-            <dl class="sizes">
+            <dl class="sizes desktop-only">
               <div><dt>Windows · EXE</dt><dd>18,8 МБ</dd></div>
               <div><dt>Linux · DEB</dt><dd>9,3 МБ</dd></div>
             </dl>
-            <p>В Windows около 66 МБ на диске без кэша и 51 МБ оперативной памяти в простое. Замер для версии 1.1.0 на одном компьютере.</p>
+            <p class="desktop-only">В Windows около 66 МБ на диске без кэша и 51 МБ оперативной памяти в простое. Замер для версии 1.1.0 на одном компьютере.</p>
+            <p class="mac-only">⌘N открывает новое окно, ⌘L переводит курсор в адресную строку.</p>
           </div>
         </div>
       </section>
@@ -456,6 +464,7 @@
         <div>
           <p class="label">Версия 1.2.2</p>
           <h2>Скачать Vo-Ve</h2>
+          <p class="mac-only">Версия для macOS пока в закрытом альфа-тестировании. Для скачивания доступны Windows и Linux.</p>
           <p>Бесплатно, с открытым исходным кодом. GPL-3.0-or-later.</p>
           <div class="packages">
             <a class="primary" href="https://github.com/dercar2/VO-VE/releases/download/v1.2.2/VO-VE-1.2.2-windows-x64-setup.exe"><svg class="icon" aria-hidden="true"><use href="#download-icon"/></svg>Windows x64 <small>EXE · 18,8 МБ</small></a>
