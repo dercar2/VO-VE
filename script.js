@@ -45,6 +45,7 @@ async function showInterface(theme, target, manual = false) {
   const base = target === 'mac' ? new URL('mac/', imageRoot) : imageRoot;
   const src = new URL('screen-' + theme.dataset.theme + '.webp', base).href;
   const initial = !screenImage.hasAttribute('src');
+  platformSwitch.dataset.tuning = target;
   if (!initial) {
     const image = new Image();
     pending = { image, theme, target, manual };
@@ -54,6 +55,7 @@ async function showInterface(theme, target, manual = false) {
     } catch {
       if (pending?.image === image) {
         pending = null;
+        platformSwitch.dataset.tuning = platform;
         document.querySelector('#theme-name').textContent = english ? 'Image unavailable' : 'Ошибка загрузки';
       }
       return;
