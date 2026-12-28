@@ -14,6 +14,10 @@
 - Сайт: [vo-ve.ru](https://vo-ve.ru)
 - Сообщить о проблеме: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
+**[VO-VE для macOS 15+ · Альфа 1](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.1)** · [Apple Silicon (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Apple-Silicon.dmg) · [Intel (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Intel.dmg)
+
+Проверяли только на виртуальной машине с Intel. Запуск на Apple Silicon и работу с NAS ещё не проверяли. Используйте локальные копии файлов. Обе сборки без нотариализации Apple и не прошли проверку Gatekeeper. macOS может заблокировать запуск.
+
 ![VO-VE in action](https://raw.githubusercontent.com/dercar2/VO-VE/406bde09c927f0b97768f7e559fffd4404a45731/Site/assets/images/vove-demo.gif)
 
 ## Зачем Нужен VO-VE
@@ -28,7 +32,7 @@
 3. Копирование, перемещение, одиночное и пакетное переименование файлов и папок, удаление с явной обработкой конфликтов и восстановлением прерванных операций. Ctrl+C/Ctrl+V
    работают с выделенными объектами через системный буфер обмена.
 4. Мгновенный локальный фильтр по имени в открытом каталоге по мере ввода.
-5. Глобальный поиск по имени через бесподобный Everything в Windows или plocate в Linux.
+5. Глобальный поиск по имени через бесподобный Everything в Windows, plocate в Linux или Spotlight в macOS.
 6. До четырёх макетов на значке папки и в окне просмотра. Если в самой папке превью нет, VO-VE заглянет ещё на два уровня вглубь.
 7. Страницы PDF, анимированные GIF и масштабирование колёсиком мыши.
 8. Добавили кнопку «Новое окно» справа от адресной строки. Она открывает текущую папку в отдельном окне.
@@ -113,3 +117,4 @@ VO-VE распространяется по лицензии **GPL-3.0-or-later*
 
 Сторонние компоненты сохраняют собственные лицензии и уведомления.
 В частности, PDF-worker включает MuPDF под AGPL-3.0-or-later; условия этой части не заменяются одной только GPL проекта. Полные тексты и уведомления доступны во вложении `VO-VE-0.2.13-notices.zip` и должны сопровождать бинарники при дальнейшем распространении.
+Для альфы macOS используйте папку `Licenses` на образе DMG и исходники зависимостей со [страницы выпуска для Mac](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.1).

@@ -14,6 +14,10 @@
 - Website: [vo-ve.ru](https://vo-ve.ru)
 - Report a problem: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
+**[VO-VE for macOS 15+ · Alpha 1](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.1)** · [Apple Silicon (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Apple-Silicon.dmg) · [Intel (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Intel.dmg)
+
+Tested on an Intel VM only. Apple Silicon and NAS access are untested. Use local copies of your files. Neither build is notarized by Apple, and both failed Gatekeeper assessment. macOS may block launch.
+
 ![VO-VE in action](https://raw.githubusercontent.com/dercar2/VO-VE/406bde09c927f0b97768f7e559fffd4404a45731/Site/assets/images/vove-demo.gif)
 
 ## Why VO-VE Exists
@@ -28,7 +32,7 @@ An ordinary file manager shows names and standard low-resolution icons. A graphi
 3. Copying, moving, single and batch renaming of files and folders, deletion with explicit conflict handling and recovery of interrupted operations. Ctrl+C/Ctrl+V
    work with selected items through the system clipboard.
 4. Instant local filtering by name in the current directory as you type.
-5. Global filename search through the incomparable Everything on Windows or plocate on Linux.
+5. Global filename search through the incomparable Everything on Windows, plocate on Linux or Spotlight on macOS.
 6. Up to four designs on the folder icon and in the preview pane. If there are no previews in the folder itself, VO-VE looks up to two levels deeper.
 7. Flip through PDF pages, play animated GIFs and zoom with the mouse wheel.
 8. We added a **New Window** button to the right of the address bar. It opens the current folder in a separate window.
@@ -113,3 +117,4 @@ VO-VE is distributed under **GPL-3.0-or-later**. You may use, study, copy, modif
 
 Third-party components retain their own licences and notices.
 In particular, the PDF worker includes MuPDF under AGPL-3.0-or-later; the terms for this part are not replaced by the project's GPL alone. Full texts and notices are available in `VO-VE-0.2.13-notices.zip` and must accompany the binaries when redistributed.
+For the macOS alpha, use the `Licenses` folder on the DMG and the dependency sources attached to the [Mac release](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.1).
