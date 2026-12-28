@@ -77,13 +77,12 @@ async function showInterface(theme, target, manual = false) {
     for (const option of platformSwitch.querySelectorAll('button')) {
       option.setAttribute('aria-pressed', String(option.value === platform));
     }
-    for (const link of posters.keys()) {
+    for (const link of movies) {
       const name = link === searchFilm ? 'filter' : 'folders';
-      link.classList.remove('filming');
-      link.href = new URL(name + '.gif', base).href;
-      posters.set(link, new URL(name + '-start.webp', base).href);
+      link.href = new URL(name + '.mp4', base).href;
       link.querySelector('source').srcset = new URL('screen-' + name + '.webp', base).href;
-      link.querySelector('img').src = link.classList.contains('play') ? link.href : posters.get(link);
+      link.querySelector('img').src = new URL(name + '-start.webp', base).href;
+      syncMovie(link);
     }
     const workspace = document.querySelector('.workspace');
     workspace.href = new URL('screen-holiday.webp', base).href;
@@ -258,18 +257,71 @@ tabs.forEach((tab, index) => {
 const viewer = document.querySelector('dialog');
 const full = viewer.querySelector('img');
 const searchFilm = document.querySelector('.shot.search');
-const searchImage = searchFilm.querySelector('img');
-searchImage.addEventListener('load', () => {
-  searchFilm.classList.toggle('filming', searchImage.currentSrc === searchFilm.href);
-});
-full.addEventListener('load', () => {
-  if (full.currentSrc !== searchFilm.href || !viewer.open) return;
-  full.parentElement.classList.add('filming');
-  // The dialog shares the playing GIF, so its camera must join at the same instant.
-  const camera = full.getAnimations()[0];
-  const start = searchImage.getAnimations()[0]?.startTime;
-  if (camera && start != null) camera.startTime = start;
-});
+const movies = document.querySelectorAll('.demo-film');
+let enlargedMovie;
+
+function createMovie(search) {
+  const video = document.createElement('video');
+  video.muted = video.defaultMuted = video.loop = video.playsInline = true;
+  video.hidden = true;
+  video.setAttribute('aria-hidden', 'true');
+  video.addEventListener('playing', () => {
+    video.hidden = false;
+  });
+  video.addEventListener('error', () => { video.hidden = true; });
+  if (search) {
+    // Keep the camera aligned with typing across buffering, loops and dialog moves.
+    const align = () => {
+      const camera = video.getAnimations()[0];
+      if (camera) camera.currentTime = video.currentTime * 1000;
+    };
+    video.addEventListener('playing', align);
+    video.addEventListener('animationstart', align);
+    video.addEventListener('seeked', align);
+    video.addEventListener('waiting', () => { video.style.animationPlayState = 'paused'; });
+    video.addEventListener('playing', () => { video.style.animationPlayState = 'running'; });
+  }
+  return video;
+}
+
+function syncMovie(link) {
+  const enlarged = link === enlargedMovie;
+  const host = enlarged ? full.parentElement : link;
+  const image = link.querySelector('img');
+  if (enlarged) full.src = reduced.matches ? link.querySelector('source').srcset : image.src;
+  const show = enlarged || link.classList.contains('play');
+  let video = host.querySelector('video');
+  if (video && video.src !== link.href) {
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    video.remove();
+    video = null;
+  }
+  if (!show || reduced.matches || document.hidden || (viewer.open && !enlarged)) {
+    if (video) {
+      video.pause();
+      if (!show || reduced.matches) {
+        video.hidden = true;
+        if (video.currentTime) video.currentTime = 0;
+      }
+    }
+    return;
+  }
+  if (!video) {
+    video = createMovie(link === searchFilm);
+    video.src = link.href;
+    host.append(video);
+  }
+  video.play().catch(() => {
+    if (video.paused) video.hidden = true;
+  });
+}
+function syncMovies() {
+  movies.forEach(syncMovie);
+}
+reduced.addEventListener('change', syncMovies);
+document.addEventListener('visibilitychange', syncMovies);
 for (const link of document.querySelectorAll('.shot')) {
   link.addEventListener('click', event => {
     if (!viewer.showModal || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -277,9 +329,17 @@ for (const link of document.querySelectorAll('.shot')) {
     const image = link.querySelector('img');
     full.parentElement.classList.toggle('boat-frame', image === screenImage);
     full.parentElement.classList.toggle('search', link === searchFilm);
-    full.src = reduced.matches ? image.currentSrc || image.src : link.href;
+    full.parentElement.classList.toggle('demo-film', link.classList.contains('demo-film'));
+    if (link.classList.contains('demo-film')) {
+      enlargedMovie = link;
+      const video = link.querySelector('video');
+      if (video) full.parentElement.append(video);
+    } else {
+      full.src = image.currentSrc || image.src;
+    }
     full.alt = image.alt;
     viewer.showModal();
+    syncMovies();
     viewer.querySelector('.zoom').scrollLeft = 0;
   });
 }
@@ -287,13 +347,15 @@ viewer.addEventListener('click', event => {
   if (event.target === viewer) viewer.close();
 });
 viewer.addEventListener('close', () => {
-  full.parentElement.classList.remove('filming');
+  const video = viewer.querySelector('video');
+  if (video) enlargedMovie.append(video);
+  enlargedMovie = null;
+  syncMovies();
   full.removeAttribute('src');
 });
 
 const scenes = operations.querySelector('.scenes');
 const demos = document.querySelectorAll('.demo-film, .demo .boat-frame, .mosaic-demo, .page-demo, .scenes, .editor-display, .workspace, .ports, .proofs');
-const posters = new Map([...document.querySelectorAll('.demo-film')].map(link => [link, link.querySelector('img').src]));
 platformSwitch.hidden = false;
 for (const button of platformSwitch.querySelectorAll('button')) {
   button.addEventListener('click', () => showInterface(pending?.theme ?? selectedTheme, button.value, true));
@@ -342,7 +404,7 @@ document.addEventListener('visibilitychange', syncFilm);
 function setPlayback(element, play) {
   if (element.classList.contains('play') === play) return;
   element.classList.toggle('play', play);
-  if (posters.has(element)) element.querySelector('img').src = play ? element.href : posters.get(element);
+  if (element.classList.contains('demo-film')) syncMovie(element);
   if (element === mosaicDemo) playFolders(play);
   if (element === pageDemo) playPages(play);
   if (element === scenes) {
