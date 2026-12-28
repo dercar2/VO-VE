@@ -261,6 +261,7 @@ const full = viewer.querySelector('img');
 const searchFilm = document.querySelector('.shot.search');
 const movies = document.querySelectorAll('.demo-film');
 const nearbyMovies = new Set();
+const movieSources = new WeakMap();
 let enlargedMovie;
 
 function createMovie(search) {
@@ -287,6 +288,27 @@ function createMovie(search) {
   return video;
 }
 
+// A short clip can have most of its bytes in one transition. Buffer it before
+// playback instead of trusting the browser's average bitrate estimate.
+async function prepareMovie(link, video) {
+  const source = {url: link.href, controller: new AbortController()};
+  movieSources.set(video, source);
+  if (location.protocol !== 'file:') {
+    try {
+      const response = await fetch(source.url, {signal: source.controller.signal});
+      if (!response.ok) throw new Error('Video unavailable');
+      const blob = await response.blob();
+      if (source.controller.signal.aborted) return;
+      source.objectURL = URL.createObjectURL(blob);
+    } catch {
+      if (source.controller.signal.aborted) return;
+      // Allow the native media loader to retry if fetch is unavailable.
+    }
+  }
+  video.src = source.objectURL || source.url;
+  syncMovie(link);
+}
+
 function syncMovie(link) {
   const enlarged = link === enlargedMovie;
   const host = enlarged ? full.parentElement : link;
@@ -294,7 +316,10 @@ function syncMovie(link) {
   if (enlarged) full.src = reduced.matches ? link.querySelector('source').srcset : image.src;
   const show = enlarged || link.classList.contains('play');
   let video = host.querySelector('video');
-  if (video && video.src !== link.href) {
+  if (video && movieSources.get(video).url !== link.href) {
+    const source = movieSources.get(video);
+    source.controller.abort();
+    if (source.objectURL) URL.revokeObjectURL(source.objectURL);
     video.pause();
     video.removeAttribute('src');
     video.load();
@@ -305,16 +330,16 @@ function syncMovie(link) {
   if (!video && enabled && (show || nearbyMovies.has(link))) {
     video = createMovie(link === searchFilm);
     video.preload = 'auto';
-    video.src = link.href;
     host.append(video);
+    prepareMovie(link, video);
+    return;
   }
+  if (!video?.src) return;
   if (!show || !enabled) {
-    if (video) {
-      video.pause();
-      if (!show || reduced.matches) {
-        video.hidden = true;
-        if (video.currentTime) video.currentTime = 0;
-      }
+    video.pause();
+    if (!show || reduced.matches) {
+      video.hidden = true;
+      if (video.currentTime) video.currentTime = 0;
     }
     return;
   }
