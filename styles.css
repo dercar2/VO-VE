@@ -50,7 +50,6 @@ h1{margin-bottom:32px}
 .lead{font-size:1.16rem;line-height:1.5;text-wrap:pretty;color:var(--ink)}
 .actions{gap:24px;margin-top:32px}
 .actions>span{text-align:left;font-size:.92rem;line-height:1.6;font-weight:700}
-.actions>span a{display:inline-block;white-space:nowrap}
 .actions .primary{flex:none}
 .primary{min-height:58px;background:var(--gold);padding:12px 24px;color:#052f3a;gap:12px;font-size:1.07rem;font-weight:700;text-decoration:none;border:1.5px solid var(--ink);border-radius:5px;justify-content:center;transition:background .2s,transform .2s}
 .primary:hover{background:#ffc652;transform:translateY(-3px)}
@@ -480,23 +479,14 @@ details p+p{margin-top:.35em}
 details p:last-child{margin-bottom:32px}
 .landing{justify-content:space-between;gap:36px}
 .landing img{width:28%;border-radius:50%}
-.packages,.links{flex-wrap:wrap;gap:16px;margin-top:28px}
-.packages small{font-size:.85rem;font-weight:400}
-.landing>div{max-width:100%}
-.landing .packages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-width:640px}
-.landing .primary{padding-inline:16px;justify-content:start}
-.landing .primary small{margin-left:auto}
-#mac-download{max-width:640px;margin-top:26px;padding-top:22px;border-top:1px solid var(--rule);scroll-margin-top:20px}
-#mac-download h3{margin:0;font-size:1.25rem}
-#mac-download .packages{margin-top:14px}
-#mac-download p{margin-top:14px;font-size:.96rem;line-height:1.5}
-.mac #mac-download .primary{background:var(--gold)}
-.mac #mac-download .primary:hover{background:#ffc652}
-.mac .landing>div>.packages .primary{background:transparent}
-.mac .landing>div>.packages .primary:hover{background:var(--paper)}
-.secondary{background:transparent}
-.secondary:hover{background:var(--paper)}
-.links{margin-top:15px;gap:4px 26px}
+.landing>div{width:min(100%,660px)}
+.landing .packages{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:28px}
+.landing .primary{justify-content:space-between;padding:15px 20px;line-height:1.35}
+.packages small{display:block;font-size:.86rem;font-weight:400;margin-top:4px}
+.packages .icon{flex:none}
+#mac-download{scroll-margin-top:20px}
+.landing p.mac-note{margin-top:20px;font-size:.96rem;line-height:1.55}
+.links{flex-wrap:wrap;margin-top:15px;gap:4px 26px}
 .links a{display:flex;align-items:center;min-height:44px}
 footer .wrap{padding-block:40px;gap:20px;justify-content:space-between}
 footer strong{font-size:1.65rem}
@@ -612,7 +602,6 @@ body:has(dialog[open]){overflow:hidden}
   .scene{aspect-ratio:1.78}
   .landing .packages{grid-template-columns:1fr;justify-items:stretch}
   .packages .primary{padding:12px;gap:8px;font-size:1rem}
-  .packages small{margin-left:auto}
   .links{font-size:.93rem;gap:0 16px}
   footer .wrap{display:grid}
   dialog{width:96%;max-width:none}
