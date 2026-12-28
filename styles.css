@@ -103,10 +103,13 @@ html:not(.mac) .mac-only,html.mac .desktop-only{display:none}
 .frequencies::after{content:"";position:absolute;right:0;top:0;height:17px;border-right:1.5px solid}
 .needle{
   position:absolute;top:37px;bottom:2px;left:var(--station);width:3px;translate:-50% 0;
+  cursor:grab;touch-action:pan-y pinch-zoom;user-select:none;
   background:#cb271b;box-shadow:1px 0 #84231488,0 0 5px #ff5b24,0 0 13px 3px #ff702955;
   transition:left .83s cubic-bezier(.36,.02,.22,1.08)
 }
 .needle::before{content:"";position:absolute;top:-3px;left:-4px;border:5.5px solid transparent;border-top:8px solid #cb271b}
+.needle::after{content:"";position:absolute;inset:-4px -18px 0}
+.needle.dragging{transition:none;cursor:grabbing}
 .platform[data-tuning=mac] .needle{left:calc(100% - var(--station))}
 .platform button{font-weight:700;font-size:1.03rem;line-height:1.25;position:relative;color:var(--ink)}
 .platform button span{position:absolute;top:10px;line-height:24px;white-space:nowrap;translate:-50% 0}
@@ -122,7 +125,7 @@ html:not(.mac) .mac-only,html.mac .desktop-only{display:none}
   .frequencies span:nth-child(2),.frequencies span:nth-last-child(2){visibility:hidden}
 }
 @container (max-width:375px){
-  .platform button,.platform .dial{--station:28%}
+  .platform button,.platform .needle{--station:28%}
   .stations{inset-inline:4%}
   .platform button small{font-size:.64rem}
 }

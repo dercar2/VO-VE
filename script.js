@@ -362,6 +362,44 @@ platformSwitch.hidden = false;
 for (const button of platformSwitch.querySelectorAll('button')) {
   button.addEventListener('click', () => showInterface(pending?.theme ?? selectedTheme, button.value, true));
 }
+const needle = platformSwitch.querySelector('.needle');
+let drag;
+needle.addEventListener('pointerdown', event => {
+  if (drag || !event.isPrimary || event.button !== 0) return;
+  const mark = needle.getBoundingClientRect();
+  const track = platformSwitch.querySelector('.frequencies').getBoundingClientRect();
+  const x = mark.left + mark.width / 2;
+  drag = { id: event.pointerId, track, offset: event.clientX - x, start: x };
+  needle.setPointerCapture(event.pointerId);
+  needle.classList.add('dragging');
+  needle.style.left = (x - platformSwitch.getBoundingClientRect().left) + 'px';
+});
+needle.addEventListener('pointermove', event => {
+  if (event.pointerId !== drag?.id) return;
+  const { track, offset } = drag;
+  const x = Math.max(track.left, Math.min(track.right, event.clientX - offset));
+  needle.style.left = (x - platformSwitch.getBoundingClientRect().left) + 'px';
+});
+needle.addEventListener('pointerup', event => {
+  if (event.pointerId !== drag?.id) return;
+  const { track, offset, start } = drag;
+  const x = event.clientX - offset;
+  if (Math.abs(x - start) < 3) return;
+  const target = x < track.left + track.width / 2 ? 'desktop' : 'mac';
+  if (platformSwitch.dataset.tuning !== target) {
+    showInterface(pending?.theme ?? selectedTheme, target, true);
+  }
+});
+// Capture also ends on touch scrolling, cancellation or release outside the dial.
+needle.addEventListener('lostpointercapture', event => {
+  if (event.pointerId !== drag?.id) return;
+  drag = null;
+  needle.classList.remove('dragging');
+  needle.style.removeProperty('left');
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && drag) needle.releasePointerCapture(drag.id);
+});
 const desktopMac = navigator.platform.startsWith('Mac') && navigator.maxTouchPoints < 2;
 const startOnMac = preferredPlatform === 'mac' || (!platforms.includes(preferredPlatform) && desktopMac);
 showInterface(selectedTheme, startOnMac ? 'mac' : 'desktop');
