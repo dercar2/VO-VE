@@ -350,7 +350,7 @@ function composeTour(scene, search) {
     return;
   }
   const points = mac ? [[325,279],[630,154],[134,328],[466,152],[470,319]]
-                     : [[396,209],[161,308],[374,308],[593,125],[400,314]];
+                     : [[396,209],[161,308],[374,308],[593,125],[570,300]];
   const slices = mac ? [[534,691],[36,194],[368,526]] : [[36,230],[252,446],[468,662]];
   layer(stage,'root',{backgroundImage:texture(start),backgroundSize:'100% 100%'});
   const sheet={backgroundImage:texture(steps),backgroundSize:'100% 400%'};
@@ -359,15 +359,32 @@ function composeTour(scene, search) {
     const highlight=layer(stage,'selection',{...sheet,backgroundPosition:'0 100%',
       clipPath:'inset(0 '+pct(732-right,732)+' 0 '+pct(left,732)+')'});
     expose(highlight,change-740,change+140);
-    const level=layer(stage,'folder-level',{...sheet,backgroundPosition:'0 '+pct(i,3)});
-    expose(level,change,duration-340,140);
+    if(i<2){
+      const level=layer(stage,'folder-level',{...sheet,backgroundPosition:'0 '+pct(i,3)});
+      expose(level,change,duration-340,140);
+    }
   }
-  // Start with the same crop as the last grid, then pull back to the full window.
-  const final=layer(stage,'reveal',{backgroundImage:texture(result),backgroundSize:'100% 100%'});
-  const [x,y,w,h,fw,fh]=mac?[0,204,732,416,1247,702]:[211,202,658,374,1440,820];
-  const crop={transform:'translate('+pct(-x,w)+','+pct(-y,h)+') scale('+fw/w+','+fh/h+')'};
-  expose(final,9420,14480,120);
-  animate(final,[[0,crop],[10460,crop],[11460,{transform:'none'}],[duration,{transform:'none'}]]);
+  // Scroll the grid under the toolbar, then zoom the entire window from its top left.
+  const [fw,fh,w,h,bar,scroll,divider]=mac?[1247,702,732,416,49,204,773]:[1440,820,704,400,30,182,898];
+  const final=layer(stage,'reveal');
+  const windowImage={backgroundImage:texture(result),backgroundSize:'100% 100%'};
+  const grid=layer(final,'poster-grid',windowImage);
+  // The third strip contains the unselected poster at the original screenshot crop.
+  const [x,y,cw,ch]=mac?[0,204,732,416]:[211,202,658,374];
+  const [left,top,right,bottom]=mac?[372,421,522,595]:[455,392,635,557];
+  const unselected=layer(grid,'before-selection',{...sheet,backgroundPosition:'0 '+pct(2,3),
+    left:pct(x,fw),top:pct(y,fh),width:pct(cw,fw),height:pct(ch,fh),
+    clipPath:'inset('+[pct(top-y,ch),pct(x+cw-right,cw),pct(y+ch-bottom,ch),pct(left-x,cw)].join(' ')+')'});
+  animate(unselected,[[0,{opacity:1}],[9420,{opacity:1}],[9500,{opacity:0}],[duration,{opacity:0}]]);
+  const split=pct(divider,fw), edge=pct(bar,fh);
+  layer(final,'window-frame',{...windowImage,
+    clipPath:'polygon(0 0,100% 0,100% 100%,'+split+' 100%,'+split+' '+edge+',0 '+edge+')'});
+  const close={transform:'scale('+fw/w+','+fh/h+')'};
+  const offset={transform:'translateY('+pct(-scroll,fh)+')'};
+  expose(final,7620,14480,140);
+  animate(grid,[[0,{transform:'none'}],[7930,{transform:'none'}],[8610,offset],
+    [10460,offset],[11460,{transform:'none'}],[duration,{transform:'none'}]]);
+  animate(final,[[0,close],[10460,close],[11460,{transform:'none'}],[duration,{transform:'none'}]]);
   const cursor=layer(stage,'cursor');
   const move=([x,y])=>({transform:'translate('+pct(x,732)+','+pct(y,416)+')'});
   const path=[[0,{...move(points[0]),opacity:1}]];
@@ -406,7 +423,7 @@ function syncTour(link) {
     const steps = start.replace('-start.webp','-steps.webp');
     scene = {stage,start,steps,result,mac:platform==='mac',tracks:[]};
     scenesByLink.set(link,scene);
-    // The full-window reveal is only needed after 9.42 s; its background
+    // The full-window reveal is only needed after 7.62 s; its background
     // can load while the cursor travels through the first three folders.
     Promise.all([start,steps].map(src=>{
       const img = new Image();
