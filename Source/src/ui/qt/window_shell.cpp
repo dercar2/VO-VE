@@ -21,6 +21,9 @@
 #include "window_frame.hpp"
 #include "window_placement.hpp"
 #include "zoom_preview.hpp"
+#ifdef Q_OS_MACOS
+#include "macos_menu.hpp"
+#endif
 #include "vove/core/directory_model.hpp"
 
 #include <QAction>
@@ -113,7 +116,7 @@ QFrame *toolbar_separator(QWidget *parent) {
     return separator;
 }
 
-ThemeColors theme_colors(const AppTheme theme) {
+ThemeColors base_colors(const AppTheme theme) {
     switch (theme) {
     case AppTheme::white:
         return {QStringLiteral("#F2F2F2"), QStringLiteral("#F2F2F2"), QStringLiteral("#F2F2F2"),
@@ -140,7 +143,62 @@ ThemeColors theme_colors(const AppTheme theme) {
                 QColor("#5B5B5B"),         QColor("#F2F2F2"),         QColor("#B2B2B2"),
                 QColor("#606060"),         QColor("#B2B2B2"),         QColor("#B2B2B2")};
     }
-    return theme_colors(AppTheme::blue);
+    return base_colors(AppTheme::blue);
+}
+
+#ifdef Q_OS_MACOS
+struct MacSurfaces {
+    const char *places, *toolbar, *text, *icons, *line, *row;
+};
+
+constexpr std::array macSurfaces{
+    MacSurfaces{"#F3F5F6","#F2F3F4","#262B31","#465D63","#D1D7DB","#DCE7EA"},
+    MacSurfaces{"#EFE1B6","#EADBAE","#234651","#306878","#C7BB95","#DAD0AB"},
+    MacSurfaces{"#223E47","#2A454D","#F4EACB","#96D6DF","#49616A","#395660"},
+    MacSurfaces{"#323235","#39393D","#F2F2F3","#C4CACD","#505054","#48484E"}};
+
+void fit_mac_search(const ViewerWidgets &w) {
+    for (auto *field : {w.filterEdit, w.globalSearchEdit}) {
+        field->fit_placeholder();
+        const auto text_width = field->fontMetrics().horizontalAdvance(field->placeholderText());
+        field->setMinimumWidth(std::clamp(text_width + 46, 92, field->maximumWidth()));
+    }
+}
+
+void set_mac_logo(QLabel &logo, AppTheme theme, bool compact) {
+    logo.setFixedSize(compact ? 86 : 118, 28);
+    const auto size = compact ? QSize(82, 19) : QSize(114, 25);
+    logo.setPixmap(authored_logo(theme).pixmap(size, logo.devicePixelRatioF()));
+}
+
+void size_mac_chrome(QMainWindow &window, const ViewerWidgets &w, AppTheme theme) {
+    const bool compact = window.width() < 1200 || window.height() <= 720;
+    if (window.property("macCompact").isValid() && window.property("macCompact").toBool() == compact)
+        return;
+    window.setProperty("macCompact", compact);
+    w.toolbarContent->parentWidget()->setFixedHeight(compact ? 49 : 56);
+    w.toolbarContent->layout()->setSpacing(compact ? 1 : 3);
+    w.sizeSlider->setMaximumWidth(compact ? 78 : 110);
+    set_mac_logo(*w.logo, theme, compact);
+    fit_mac_search(w);
+    fit_sort_controls({w.sortControls, w.sortField, w.sortDirection});
+    window.statusBar()->setFixedHeight(compact ? 27 : 30);
+}
+#endif
+
+ThemeColors theme_colors(const AppTheme theme) {
+    auto colors = base_colors(theme);
+#ifdef Q_OS_MACOS
+    const auto &mac = macSurfaces.at(static_cast<std::size_t>(theme));
+    colors.input = QString::fromLatin1(mac.places);
+    colors.text = QString::fromLatin1(mac.text);
+    colors.muted = QString::fromLatin1(mac.icons);
+    colors.hover = QString::fromLatin1(mac.row);
+    colors.border = QString::fromLatin1(mac.line);
+    colors.folderText = colors.fileText = QColor(mac.text);
+    colors.folderFrame = QColor(mac.icons);
+#endif
+    return colors;
 }
 
 QString theme_style_sheet(const ThemeColors &colors) {
@@ -298,6 +356,39 @@ QStatusBar::item {
     border: 0;
 }
 )");
+#ifdef Q_OS_MACOS
+    style += QStringLiteral(R"(
+QWidget#topBar { background: %BAR%; }
+QLineEdit#pathEdit { background: transparent; border: 0; color: %PLACES_TEXT%; }
+QFrame#toolbarSeparator { margin: 12px 3px; }
+QWidget#rightTop, QWidget#favoritesBody, QFrame#favoritesHeader, QFrame#directoryHeader,
+QListWidget#favoritesView, QListWidget#trashFavoriteView, QTreeView#directoryTree,
+QFrame#trashFavoriteDock { background: %INPUT%; color: %PLACES_TEXT%; }
+QListWidget#favoritesView::item, QListWidget#trashFavoriteView::item,
+QTreeView#directoryTree::item { min-height: 27px; border-radius: 5px; }
+QListWidget#favoritesView::item:selected, QListWidget#trashFavoriteView::item:selected {
+    background: #FFAD36; color: #182126;
+}
+QTreeView#directoryTree { selection-background-color: %HOVER%; selection-color: %TEXT%; }
+QTreeView#directoryTree::item:selected { background: %HOVER%; color: %TEXT%; }
+QLabel#sectionTitle { color: %PLACES_TITLE%; }
+QLabel#previewZoomIndicator, QLabel#previewSize { background: %PANEL%; color: %TEXT%; }
+QStatusBar { background: %BASE%; }
+QWidget#centralRoot QScrollBar:vertical {
+    background: transparent; width: 10px; margin: 0; border: 0;
+}
+QWidget#centralRoot QScrollBar::handle:vertical {
+    background: %BORDER%; margin: 2px 3px; border-radius: 2px; min-height: 28px;
+}
+QWidget#centralRoot QScrollBar::handle:vertical:hover { background: %MUTED%; }
+QWidget#centralRoot QScrollBar::add-line:vertical, QWidget#centralRoot QScrollBar::sub-line:vertical {
+    height: 0; background: transparent; border: none;
+}
+QWidget#centralRoot QScrollBar::add-page:vertical, QWidget#centralRoot QScrollBar::sub-page:vertical {
+    background: transparent;
+}
+)");
+#endif
     style.replace(QStringLiteral("%WINDOW%"), colors.window);
     style.replace(QStringLiteral("%BASE%"), colors.base);
     style.replace(QStringLiteral("%PANEL%"), colors.panel);
@@ -323,7 +414,13 @@ void WindowShell::build_ui() {
     window_.setObjectName(QStringLiteral("mainWindow"));
     window_.setWindowTitle(QStringLiteral("VO-VE"));
     window_.setMinimumSize(980, 620);
-    window_.resize(1440, 900);
+    QSize initial_size(1440, 900);
+#ifdef Q_OS_MACOS
+    // Cocoa does not fit a frameless window to the area between the menu bar and Dock.
+    if (const auto *screen = window_.screen())
+        initial_size = initial_size.boundedTo(screen->availableSize());
+#endif
+    window_.resize(initial_size);
 
     auto *central = new QWidget(&window_);
     central->setObjectName(QStringLiteral("centralRoot"));
@@ -410,15 +507,23 @@ void WindowShell::build_ui() {
     widgets_.sizeSlider->setValue(160);
     widgets_.largerThumbnailsButton = thumbnail_scale.larger;
 
-    widgets_.logoButton = new QToolButton(top_bar);
-    widgets_.logoButton->setObjectName(QStringLiteral("logo"));
-    widgets_.logoButton->setIcon(authored_logo(theme_));
-    widgets_.logoButton->setIconSize(QSize(104, 20));
-    widgets_.logoButton->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    widgets_.logoButton->setFixedSize(108, 28);
-    widgets_.logoButton->setAutoRaise(true);
-    widgets_.logoButton->setFocusPolicy(Qt::StrongFocus);
-    widgets_.mainMenu = new QMenu(widgets_.logoButton);
+#ifdef Q_OS_MACOS
+    widgets_.logo = new QLabel(top_bar);
+    widgets_.logo->setAlignment(Qt::AlignCenter);
+    widgets_.logo->setAttribute(Qt::WA_TransparentForMouseEvents);
+    widgets_.logo->setAccessibleName(QStringLiteral("VO-VE"));
+#else
+    widgets_.logo = new QToolButton(top_bar);
+    widgets_.logo->setIcon(authored_logo(theme_));
+    widgets_.logo->setIconSize(QSize(104, 20));
+    widgets_.logo->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    widgets_.logo->setFixedSize(108, 28);
+    widgets_.logo->setAutoRaise(true);
+    widgets_.logo->setFocusPolicy(Qt::StrongFocus);
+#endif
+    widgets_.logo->setObjectName(QStringLiteral("logo"));
+    // On macOS these actions feed the native menu bar, with no second popup.
+    widgets_.mainMenu = new QMenu(widgets_.logo);
     widgets_.mainMenu->setObjectName(QStringLiteral("mainMenu"));
     widgets_.newWindowAction = widgets_.mainMenu->addAction(QString());
     widgets_.newWindowAction->setObjectName(QStringLiteral("newWindowAction"));
@@ -489,23 +594,31 @@ void WindowShell::build_ui() {
     // approved.
     widgets_.trashAction = new QAction(QCoreApplication::translate("MainWindow", "VO-VE Trash…"), &window_);
     widgets_.trashAction->setObjectName(QStringLiteral("trashAction"));
-    widgets_.logoButton->setMenu(widgets_.mainMenu);
-    widgets_.logoButton->setPopupMode(QToolButton::InstantPopup);
+#ifndef Q_OS_MACOS
+    widgets_.logo->setMenu(widgets_.mainMenu);
+    widgets_.logo->setPopupMode(QToolButton::InstantPopup);
+#endif
 
     tools->addWidget(widgets_.backButton);
     tools->addWidget(widgets_.forwardButton);
     tools->addWidget(widgets_.historyButton);
     tools->addWidget(widgets_.upButton);
     tools->addWidget(widgets_.createFolderButton);
+#ifdef Q_OS_MACOS
+    tools->addStretch(1);
+#else
     tools->addWidget(toolbar_separator(top_bar));
     tools->addWidget(widgets_.filterEdit);
     tools->addWidget(widgets_.globalSearchEdit);
     tools->addWidget(toolbar_separator(top_bar));
+#endif
     tools->addWidget(widgets_.sortControls);
     tools->addWidget(toolbar_separator(top_bar));
     tools->addWidget(thumbnail_scale.widget);
     tools->addStretch(1);
+#ifndef Q_OS_MACOS
     tools->addWidget(toolbar_separator(top_bar));
+#endif
     auto *catalog_tools = new QWidget(top_bar);
     catalog_tools->setObjectName(QStringLiteral("catalogTools"));
     catalog_tools->setLayoutDirection(Qt::LeftToRight);
@@ -520,12 +633,25 @@ void WindowShell::build_ui() {
     catalog_tools_layout->addWidget(widgets_.recursiveViewButton);
     catalog_tools_layout->addWidget(widgets_.refreshButton);
     tools->addWidget(catalog_tools);
+#ifdef Q_OS_MACOS
     tools->addWidget(toolbar_separator(top_bar));
-    tools->addWidget(widgets_.logoButton);
+    tools->addWidget(widgets_.filterEdit);
+    tools->addSpacing(4);
+    tools->addWidget(widgets_.globalSearchEdit);
+#endif
+    tools->addWidget(toolbar_separator(top_bar));
+    tools->addWidget(widgets_.logo);
     widgets_.windowControls = new WindowControls(&window_, top_bar);
+#ifdef Q_OS_MACOS
+    title_layout->setContentsMargins(11, 0, 10, 0);
+    title_layout->addWidget(widgets_.windowControls);
+    title_layout->addWidget(toolbar_separator(top_bar));
+    title_layout->addWidget(toolbar_content, 1);
+#else
     title_layout->addWidget(toolbar_content, 1);
     title_layout->addWidget(toolbar_separator(top_bar));
     title_layout->addWidget(widgets_.windowControls);
+#endif
     new WindowFrame(&window_, top_bar, widgets_.windowControls->maximize_button());
     root->addWidget(top_bar);
 
@@ -749,7 +875,7 @@ void WindowShell::build_ui() {
     widgets_.newWindowButton =
         new PlacesHeaderButton(PlacesHeaderButton::Glyph::new_window, widgets_.directoryHeader);
     widgets_.newWindowButton->setObjectName(QStringLiteral("newWindowButton"));
-    widgets_.newWindowButton->setFixedWidth(scroll_extent);
+    widgets_.newWindowButton->setFixedWidth(std::max(20, scroll_extent));
     directory_header_layout->addWidget(widgets_.newWindowButton);
     connect(widgets_.newWindowButton, &QToolButton::clicked, widgets_.newWindowAction, &QAction::trigger);
 
@@ -758,7 +884,7 @@ void WindowShell::build_ui() {
     widgets_.directoryTree->setHeaderHidden(true);
     widgets_.directoryTree->setAnimated(false);
     widgets_.directoryTree->setUniformRowHeights(true);
-    widgets_.directoryTree->setIndentation(scroll_extent);
+    widgets_.directoryTree->setIndentation(std::max(18, scroll_extent));
     widgets_.directoryTree->setDragEnabled(true);
     widgets_.directoryTree->setAcceptDrops(true);
     widgets_.directoryTree->viewport()->setAcceptDrops(true);
@@ -779,8 +905,13 @@ void WindowShell::build_ui() {
     widgets_.previewPanel->setObjectName(QStringLiteral("previewPanel"));
     widgets_.previewPanel->setAcceptDrops(true);
     auto *preview_layout = new QVBoxLayout(widgets_.previewPanel);
+#ifdef Q_OS_MACOS
+    preview_layout->setContentsMargins(16, 5, 16, 8);
+    preview_layout->setSpacing(4);
+#else
     preview_layout->setContentsMargins(16, 12, 16, 12);
     preview_layout->setSpacing(8);
+#endif
     widgets_.previewCanvas =
         new ZoomPreview(QCoreApplication::translate("MainWindow", "Select a file"), widgets_.previewPanel);
     widgets_.previewCanvas->setObjectName(QStringLiteral("previewHint"));
@@ -840,7 +971,11 @@ void WindowShell::build_ui() {
     widgets_.previewSupport->hide();
     preview_footer->addWidget(widgets_.previewName, 1, Qt::AlignBottom);
     preview_footer->addWidget(widgets_.previewFormat);
+#ifdef Q_OS_MACOS
+    preview_layout->addWidget(widgets_.previewCanvas->make_header(widgets_.pageNavigation));
+#else
     preview_layout->addWidget(widgets_.pageNavigation);
+#endif
     preview_layout->addWidget(widgets_.previewCanvas, 1);
     preview_layout->addWidget(widgets_.passwordButton, 0, Qt::AlignHCenter);
     preview_layout->addWidget(preview_caption);
@@ -880,22 +1015,33 @@ void WindowShell::build_ui() {
     widgets_.fileDetails = new FileDetailsLabel(&window_);
     auto *footer = window_.statusBar();
     footer->setLayoutDirection(Qt::LeftToRight);
+    footer->setContentsMargins(12, 0, 12, 0);
     footer->setSizeGripEnabled(false);
     footer->addWidget(widgets_.status, 1);
     footer->addPermanentWidget(widgets_.fileDetails);
 
     window_.setCentralWidget(central);
+#ifdef Q_OS_MACOS
+    size_mac_chrome(window_, widgets_, theme_);
+    install_macos_menu(window_, widgets_);
+#endif
 }
 
-void WindowShell::retranslate() {
-    if (widgets_.logoButton == nullptr) {
-        return;
-    }
-    const auto base_font = qApp->font();
+void WindowShell::apply_view_metrics() {
+    auto base_font = qApp->font();
+#ifdef Q_OS_MACOS
+    base_font.setPointSizeF(14.0 * 72 / window_.logicalDpiY());
+    auto heading = base_font;
+    heading.setWeight(QFont::DemiBold);
+#endif
     widgets_.filterEdit->setFont(base_font);
     widgets_.globalSearchEdit->setFont(base_font);
     widgets_.sortField->setFont(base_font);
+#ifdef Q_OS_MACOS
+    widgets_.favoritesTitle->setFont(heading);
+#else
     widgets_.favoritesTitle->setFont(base_font);
+#endif
     widgets_.favorites->setFont(base_font);
     widgets_.trashFavorite->setFont(base_font);
     widgets_.directoryTree->setFont(base_font);
@@ -903,7 +1049,7 @@ void WindowShell::retranslate() {
     widgets_.listView->setFont(base_font);
     // IconMode's automatic wheel step grows with the tile. Keep it tied to readable text instead.
     widgets_.listView->verticalScrollBar()->setSingleStep(2 * widgets_.listView->fontMetrics().height());
-    const auto header_height =
+    auto header_height =
         std::max({widgets_.pathEdit->sizeHint().height(), widgets_.favoritesTitle->sizeHint().height(),
                   widgets_.addFavoriteButton->height(), widgets_.copyAddressButton->height()}) +
         7;
@@ -913,21 +1059,20 @@ void WindowShell::retranslate() {
         header->layout()->setContentsMargins(rtl ? trailing : leading, 3,
                                              rtl ? leading : trailing, 4);
     };
+#ifdef Q_OS_MACOS
+    header_height = std::max(header_height, 39);
+    set_header_insets(widgets_.favoritesHeader, 12, 8);
+    set_header_insets(widgets_.directoryHeader, 8, 8);
+#else
     const auto rail_width = widgets_.favoritesScrollBar->sizeHint().width();
     const auto half_add_width = (widgets_.addFavoriteButton->width() + 1) / 2;
     set_header_insets(widgets_.favoritesHeader, 8, std::max(0, rail_width - half_add_width));
     set_header_insets(widgets_.directoryHeader, 8, 0);
+#endif
     widgets_.favoritesHeader->setFixedHeight(header_height);
     widgets_.directoryHeader->setFixedHeight(header_height);
     const auto trash_row_height = std::max(24, widgets_.trashFavorite->sizeHintForRow(0));
     widgets_.trashFavorite->setFixedHeight(trash_row_height);
-    widgets_.chooseFolderAction->setText(QCoreApplication::translate("MainWindow", "Choose folder"));
-    widgets_.newWindowAction->setText(QCoreApplication::translate("MainWindow", "New window"));
-    widgets_.chooseFolderAction->setToolTip(widgets_.chooseFolderAction->text());
-    const auto add_favorite_text =
-        QCoreApplication::translate("MainWindow", "Add current folder to Favorites");
-    widgets_.addFavoriteButton->setToolTip(add_favorite_text);
-    widgets_.addFavoriteButton->setAccessibleName(add_favorite_text);
     auto preview_name_font = base_font;
     preview_name_font.setPointSizeF(base_font.pointSizeF() * 1.8);
     widgets_.previewName->setFont(preview_name_font);
@@ -935,13 +1080,30 @@ void WindowShell::retranslate() {
     widgets_.previewFormat->setFont(preview_name_font);
     auto status_font = base_font;
     status_font.setPointSizeF(base_font.pointSizeF() * 0.9);
+#ifdef Q_OS_MACOS
+    widgets_.status->setFont(status_font);
+    widgets_.fileDetails->setFont(status_font);
+#endif
     widgets_.previewSize->setFont(status_font);
     widgets_.previewModified->setFont(status_font);
     widgets_.previewCanvas->set_indicator_font(widgets_.previewModified->font());
     widgets_.previewModified->refresh();
+}
 
-    widgets_.logoButton->setToolTip(ui_text(UiTextId::main_menu));
-    widgets_.logoButton->setAccessibleName(ui_text(UiTextId::main_menu));
+void WindowShell::retranslate() {
+    if (widgets_.logo == nullptr) return;
+    apply_view_metrics();
+    widgets_.chooseFolderAction->setText(QCoreApplication::translate("MainWindow", "Choose folder"));
+    widgets_.newWindowAction->setText(QCoreApplication::translate("MainWindow", "New window"));
+    widgets_.chooseFolderAction->setToolTip(widgets_.chooseFolderAction->text());
+    const auto add_favorite_text =
+        QCoreApplication::translate("MainWindow", "Add current folder to Favorites");
+    widgets_.addFavoriteButton->setToolTip(add_favorite_text);
+    widgets_.addFavoriteButton->setAccessibleName(add_favorite_text);
+#ifndef Q_OS_MACOS
+    widgets_.logo->setToolTip(ui_text(UiTextId::main_menu));
+    widgets_.logo->setAccessibleName(ui_text(UiTextId::main_menu));
+#endif
     const auto set_tool_text = [](QToolButton *button, const QString &text) {
         button->setToolTip(text);
         button->setAccessibleName(text);
@@ -969,14 +1131,24 @@ void WindowShell::retranslate() {
         action->setChecked(action->data().toInt() == static_cast<int>(language_));
     }
 
+#ifdef Q_OS_MACOS
+    const auto names = macos_menu::headings(language_);
+    widgets_.filterEdit->setPlaceholderText(QString::fromUtf8(names.local));
+    widgets_.globalSearchEdit->setPlaceholderText(QString::fromUtf8(names.global));
+#else
     widgets_.filterEdit->setPlaceholderText(ui_text(UiTextId::local_filter));
+    widgets_.globalSearchEdit->setPlaceholderText(ui_text(UiTextId::global_search));
+#endif
     widgets_.filterEdit->setAccessibleName(ui_text(UiTextId::local_filter));
     widgets_.filterEdit->setToolTip(ui_text(UiTextId::local_filter));
-    widgets_.globalSearchEdit->setPlaceholderText(ui_text(UiTextId::global_search));
     widgets_.globalSearchEdit->setAccessibleName(ui_text(UiTextId::global_search));
     widgets_.globalSearchEdit->setToolTip(global_search_tooltip());
+#ifdef Q_OS_MACOS
+    fit_mac_search(widgets_);
+#else
     widgets_.filterEdit->fit_placeholder();
     widgets_.globalSearchEdit->fit_placeholder();
+#endif
     widgets_.sortField->setToolTip(ui_text(UiTextId::sort_field));
     widgets_.sortField->setAccessibleName(ui_text(UiTextId::sort_field));
     const auto direction_text =
@@ -1036,6 +1208,10 @@ void WindowShell::retranslate() {
     widgets_.copyObjectsAction->setText(QCoreApplication::translate("MainWindow", "Copy"));
     widgets_.cutObjectsAction->setText(QCoreApplication::translate("MainWindow", "Cut"));
     widgets_.pasteObjectsAction->setText(QCoreApplication::translate("MainWindow", "Paste"));
+#ifdef Q_OS_MACOS
+    widgets_.pageNavigation->setLayoutDirection(app_language_direction(language_));
+    retranslate_macos_menu(window_, widgets_);
+#endif
     widgets_.listView->viewport()->update();
 }
 void WindowShell::apply_artwork_icons() {
@@ -1050,7 +1226,11 @@ void WindowShell::apply_artwork_icons() {
     widgets_.addFavoriteButton->set_theme(theme_);
     widgets_.copyAddressButton->set_theme(theme_);
     widgets_.newWindowButton->set_theme(theme_);
-    widgets_.logoButton->setIcon(authored_logo(theme_));
+#ifdef Q_OS_MACOS
+    set_mac_logo(*widgets_.logo, theme_, window_.property("macCompact").toBool());
+#else
+    widgets_.logo->setIcon(authored_logo(theme_));
+#endif
     apply_thumbnail_scale_theme({widgets_.sizeSlider->parentWidget(), widgets_.smallerThumbnailsButton, widgets_.sizeSlider,
                                  widgets_.largerThumbnailsButton},
                                 theme_);
@@ -1083,7 +1263,14 @@ void WindowShell::apply_theme(const AppTheme theme) {
     palette.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#182126")));
     palette.setColor(QPalette::Mid, QColor(colors.border));
     palette.setColor(QPalette::PlaceholderText, QColor(colors.muted));
-    const auto stylesheet = theme_style_sheet(colors);
+    auto stylesheet = theme_style_sheet(colors);
+#ifdef Q_OS_MACOS
+    palette.setColor(QPalette::Link, QColor(colors.muted));
+    const auto shared = base_colors(theme);
+    stylesheet.replace(QStringLiteral("%PLACES_TEXT%"), shared.muted);
+    stylesheet.replace(QStringLiteral("%PLACES_TITLE%"), shared.text);
+    stylesheet.replace(QStringLiteral("%BAR%"), QString::fromLatin1(macSurfaces.at(static_cast<std::size_t>(theme)).toolbar));
+#endif
     if (qApp->styleSheet() != stylesheet) {
         qApp->setPalette(palette);
         qApp->setStyleSheet(stylesheet);
@@ -1095,6 +1282,12 @@ void WindowShell::apply_theme(const AppTheme theme) {
     widgets_.previewFormat->setStyleSheet(
         QStringLiteral("font-weight: 700; color: %1;")
             .arg(format_color(widgets_.previewFormat->text(), QColor(colors.panel)).name()));
+#ifdef Q_OS_MACOS
+    // Applying a global style sheet can reset per-widget Cocoa font overrides.
+    apply_view_metrics();
+    fit_mac_search(widgets_);
+    fit_sort_controls({widgets_.sortControls, widgets_.sortField, widgets_.sortDirection});
+#endif
     apply_artwork_icons();
     widgets_.windowControls->set_theme(theme_);
     if (auto *button = widgets_.themeButtons->button(static_cast<int>(theme_)); button != nullptr) {
@@ -1118,6 +1311,12 @@ WindowShell::WindowShell(QMainWindow &window, WindowShellCallbacks callbacks,
 WindowShell::~WindowShell() = default;
 
 bool WindowShell::eventFilter(QObject *watched, QEvent *event) {
+#ifdef Q_OS_MACOS
+    if (watched == &window_ && event->type() == QEvent::Resize)
+        size_mac_chrome(window_, widgets_, theme_);
+    if (watched == &window_ && event->type() == QEvent::DevicePixelRatioChange)
+        set_mac_logo(*widgets_.logo, theme_, window_.property("macCompact").toBool());
+#endif
     if (event->type() == QEvent::KeyPress && widgets_.mainMenu && widgets_.mainMenu->isVisible()) {
         const auto key = static_cast<QKeyEvent *>(event)->key();
         const auto enter = key == Qt::Key_Return || key == Qt::Key_Enter;
@@ -1215,8 +1414,10 @@ void WindowShell::connect_presentation() {
     connect(shortcut("focusGlobalSearchShortcut", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F)),
         &QShortcut::activated, this,
         [field = w.globalSearchEdit] { field->setFocus(Qt::ShortcutFocusReason); field->selectAll(); });
+#ifndef Q_OS_MACOS
     connect(shortcut("mainMenuShortcut", QKeySequence(Qt::Key_F10)), &QShortcut::activated, this,
-        [button = w.logoButton] { button->setFocus(Qt::ShortcutFocusReason); button->showMenu(); });
+        [button = w.logo] { button->setFocus(Qt::ShortcutFocusReason); button->showMenu(); });
+#endif
     w.directoryTree->addAction(w.pasteObjectsAction);
     w.favorites->addAction(w.pasteObjectsAction);
 }

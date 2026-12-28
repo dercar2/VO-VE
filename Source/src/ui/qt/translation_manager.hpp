@@ -11,7 +11,7 @@ class QTranslator;
 namespace vove::ui {
 
 inline constexpr auto translationSourceDigest =
-    "d700159527fe6c62bc2c04866fcfc34a474576c79bb44a5c27b6c1f093c51f6b";
+    "1f107a7aba9ca0a18bb5550859b6986f1de6470a5a10bf501b30c98988f603bf";
 
 class TranslationManager final {
   public:

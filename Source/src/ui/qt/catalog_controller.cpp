@@ -56,6 +56,8 @@ QString unavailable_message() {
     return QCoreApplication::translate("MainWindow", "<b>Everything is unavailable.</b><br>"
         "Make sure it is installed, running, and available to VO-VE with the same permissions. "
         "<a href=\"https://www.voidtools.com/downloads/\">Install Everything</a>");
+#elif defined(Q_OS_MACOS)
+    return QCoreApplication::translate("MainWindow", "Spotlight is unavailable.");
 #else
     return QCoreApplication::translate("MainWindow", "<b>plocate is unavailable.</b><br>"
         "Install plocate and update its filename index. It searches only mounted resources "
@@ -66,6 +68,8 @@ QString scope_message(const QString &root) {
 #ifdef Q_OS_WIN
     return QCoreApplication::translate("MainWindow", "<b>The work folder is not included in the Everything index.</b><br>"
         "Add it to the folders indexed by Everything and retry the search.%1").arg(root);
+#elif defined(Q_OS_MACOS)
+    return QCoreApplication::translate("MainWindow", "No Spotlight index entries for this folder.%1").arg(root);
 #else
     return QCoreApplication::translate("MainWindow", "<b>The work folder is absent from the plocate index.</b><br>"
         "Make sure the resource is mounted and included by updatedb, then refresh the index.%1").arg(root);
@@ -191,6 +195,7 @@ void CatalogController::open_directory(const QString &path) {
     prepare_navigation();
     path_ = path;
     automatic_ = false;
+    reconcileTreeOnRefresh_ = false;
     monitor_.set_directory(path_);
     monitor_.scan_started();
     update_monitor_visibility();
@@ -259,6 +264,9 @@ void CatalogController::refresh_directory_sources() {
     automatic_ = false;
     if (recursive_active()) navigation_->remember_refresh_position();
     if (!recursive_active()) monitor_.scan_started();
+    // On a same-folder refresh the catalog is already reading this branch. A
+    // second tree request can get stuck behind unrelated ancestor listings.
+    reconcileTreeOnRefresh_ = ordinary_view();
     session_.refresh();
     update_.state = catalog::CatalogSessionState::loading;
     selection_->update_clipboard_actions();
@@ -267,7 +275,7 @@ void CatalogController::refresh_directory_sources() {
         update_.error = {};
         commands_->update_actions();
         update_tools();
-    } else places_->refresh_current_directory();
+    }
 }
 void CatalogController::resume_polling(const int interval_ms) {
     if (interval_ms >= 0) pollTimer_.setInterval(interval_ms);
@@ -339,14 +347,15 @@ void CatalogController::poll() {
                         observe_search_path(QString::fromUtf8(entry->path_utf8));
                 }
             }
-            if (automatic && ordinary_view())
-                places_->reconcile_current_directory(model_.directory_entries(), !next.truncated);
             if (ordinary_view()) places_->update_directory_tree();
             preview_->schedule();
         }
         if (recursive_active()) preview_->scheduleIfIdle();
     }
     if (next.state == catalog::CatalogSessionState::ready) {
+        if (ordinary_view() && (reconcileTreeOnRefresh_ || (automatic && next.model_changed))) {
+            places_->reconcile_current_directory(model_.directory_entries(), !next.truncated);
+        }
         navigation_->catalog_ready();
     }
     update_ = next;
@@ -372,6 +381,7 @@ void CatalogController::poll() {
     case catalog::CatalogSessionState::waiting_retry: pollTimer_.setInterval(100); break;
     default: pollTimer_.setInterval(16); break;
     }
+    if (terminal) reconcileTreeOnRefresh_ = false;
     if (terminal && !automatic) finish_manual_refresh();
     if (terminal) commands_->rename_catalog_settled(update_.state == catalog::CatalogSessionState::ready);
 }
@@ -787,6 +797,7 @@ void CatalogController::leave_trash() {
     views_.grid->setDragDropMode(QAbstractItemView::DragDrop);
     views_.filter->setEnabled(true);
     sync_preview_context();
+    commands_->update_actions();
 }
 void CatalogController::replace_trash_entries(std::vector<core::DirectoryEntry> entries,
                                               QHash<qulonglong, QString> tooltips) {

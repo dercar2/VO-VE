@@ -29,8 +29,13 @@
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
+#include "posix/atomic_rename.hpp"
+#ifdef __APPLE__
+#include <sys/mount.h>
+#else
 #include <sys/statfs.h>
 #include <sys/syscall.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -552,6 +557,10 @@ bool supported_filesystem(const int descriptor) {
     if (fstatfs(descriptor, &filesystem) != 0) {
         return false;
     }
+#ifdef __APPLE__
+    return (filesystem.f_flags & MNT_LOCAL) != 0 &&
+           std::string_view(filesystem.f_fstypename) == "apfs";
+#else
     constexpr std::array<std::uint64_t, 4U> supported{
         0x0000ef53U, // ext2/3/4
         0x58465342U, // XFS
@@ -560,6 +569,15 @@ bool supported_filesystem(const int descriptor) {
     };
     const auto type = static_cast<std::uint64_t>(filesystem.f_type);
     return std::ranges::find(supported, type) != supported.end();
+#endif
+}
+
+int flush_progress(const int descriptor) {
+#ifdef __APPLE__
+    return ::fcntl(descriptor, F_FULLFSYNC);
+#else
+    return ::fdatasync(descriptor);
+#endif
 }
 
 NativeHandle open_parent(const std::filesystem::path &parent,
@@ -698,7 +716,7 @@ bool write_bytes(const NativeHandle &file, const std::uint64_t offset,
         }
         written_total += static_cast<std::size_t>(written);
     }
-    if (fdatasync(file.get()) != 0) {
+    if (flush_progress(file.get()) != 0) {
         failure = result(DirectoryTransferProgressStoreStatus::recovery_required,
                          "directory-transfer ledger flush outcome is ambiguous", native_error());
         return false;
@@ -708,7 +726,7 @@ bool write_bytes(const NativeHandle &file, const std::uint64_t offset,
 
 bool truncate_file(const NativeHandle &file, const std::uint64_t size,
                    DirectoryTransferProgressStoreResult &failure) {
-    if (ftruncate(file.get(), static_cast<off_t>(size)) != 0 || fdatasync(file.get()) != 0) {
+    if (ftruncate(file.get(), static_cast<off_t>(size)) != 0 || flush_progress(file.get()) != 0) {
         failure =
             result(DirectoryTransferProgressStoreStatus::recovery_required,
                    "directory-transfer torn tail could not be durably removed", native_error());
@@ -745,9 +763,7 @@ bool remove_safe_file(const NativeHandle &parent, const std::filesystem::path &n
 bool rename_no_replace(const NativeHandle &parent, const std::filesystem::path &source,
                        const std::filesystem::path &destination,
                        DirectoryTransferProgressStoreResult &failure) {
-#if defined(SYS_renameat2)
-    if (syscall(SYS_renameat2, parent.get(), source.c_str(), parent.get(), destination.c_str(),
-                1U) == 0) {
+    if (posix::rename_exclusive(parent.get(), source.c_str(), parent.get(), destination.c_str()) == 0) {
         return true;
     }
     const auto code = errno;
@@ -764,14 +780,6 @@ bool rename_no_replace(const NativeHandle &parent, const std::filesystem::path &
                            : "directory-transfer ledger header publication was not confirmed",
                native_error(code));
     return false;
-#else
-    static_cast<void>(parent);
-    static_cast<void>(source);
-    static_cast<void>(destination);
-    failure = result(DirectoryTransferProgressStoreStatus::unsupported_filesystem,
-                     "directory-transfer ledger requires atomic no-replace rename support");
-    return false;
-#endif
 }
 
 NativeHandle publish_header(const std::filesystem::path &ledger_name,

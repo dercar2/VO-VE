@@ -1,4 +1,8 @@
 #include "zoom_preview.hpp"
+#ifdef Q_OS_MACOS
+#include <QHBoxLayout>
+#include <QGridLayout>
+#endif
 
 #include <QEvent>
 #include <QImage>
@@ -99,7 +103,18 @@ void ZoomPreview::set_animation_frame(QImage image, const QString &stable_key) {
     if (image.isNull()) {
         set_animation_state(AnimationState::hidden);
     }
+#ifdef Q_OS_MACOS
+    const bool new_source = !image.isNull() && sourceKey_ != stable_key;
+#endif
     update_preview(image, stable_key, true);
+#ifdef Q_OS_MACOS
+    // At native size a one-pixel GIF looks like an empty pane. Zoom once with
+    // an honest percentage; subsequent frames, replay and manual reset win.
+    if (new_source) {
+        const auto side = std::max(image.width(), image.height()) / devicePixelRatioF();
+        if (side > 0 && side < 16) zoom_at(64 / side, image_area().center());
+    }
+#endif
 }
 
 void ZoomPreview::update_preview(const QImage &image, const QString &stable_key,
@@ -274,6 +289,30 @@ void ZoomPreview::zoom_at(const qreal factor, const QPointF &anchor) {
     update();
 }
 
+#ifdef Q_OS_MACOS
+QWidget *ZoomPreview::make_header(QWidget *page_navigation) {
+    auto *header = new QWidget(parentWidget());
+    header->setObjectName(QStringLiteral("previewHeader"));
+    header->setLayoutDirection(Qt::LeftToRight);
+    page_navigation->setLayoutDirection(parentWidget()->layoutDirection());
+    auto *layout = new QGridLayout(header);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    layout->setColumnStretch(0, 1);
+    layout->setColumnStretch(2, 1);
+    layout->addWidget(page_navigation, 0, 1);
+    auto *controls = new QHBoxLayout;
+    controls->setSpacing(4);
+    controls->addStretch();
+    controls->addWidget(animationControl_);
+    controls->addWidget(indicator_);
+    layout->addLayout(controls, 0, 2);
+    header->setMinimumHeight(28);
+    refresh_indicator();
+    return header;
+}
+#endif
+
 void ZoomPreview::refresh_indicator() {
     const auto area = image_area().toAlignedRect();
     const auto visible = !source_.isNull() && !area.isEmpty();
@@ -283,6 +322,12 @@ void ZoomPreview::refresh_indicator() {
         return;
     }
     indicator_->setText(QString::number(qRound(zoom_ * 100)) + QLatin1Char('%'));
+#ifdef Q_OS_MACOS
+    if (indicator_->parentWidget() != this) {
+        animationControl_->setVisible(animationState_ != AnimationState::hidden);
+        return;
+    }
+#endif
     const auto size = indicator_->sizeHint().boundedTo(area.size());
     const auto inset_x = std::min(4, std::max(0, area.width() - size.width()));
     const auto inset_y = std::min(4, std::max(0, area.height() - size.height()));

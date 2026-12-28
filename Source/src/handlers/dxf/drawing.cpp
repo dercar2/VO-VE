@@ -5,6 +5,11 @@
 #include <cmath>
 #include <numbers>
 
+#ifdef __APPLE__
+#include <cerrno>
+#include <xlocale.h>
+#endif
+
 namespace vove::handlers::dxf {
 namespace {
 constexpr double pi = std::numbers::pi;
@@ -12,6 +17,28 @@ constexpr double tau = pi * 2.;
 constexpr std::size_t max_curves = 65536;
 constexpr auto limit = DxfPreviewStatus::resource_limit;
 constexpr auto invalid = DxfPreviewStatus::malformed;
+
+template <typename T>
+bool parse_number(std::string_view value, T &out) {
+    const auto end = value.data() + value.size();
+    const auto result = std::from_chars(value.data(), end, out);
+    return result.ec == std::errc{} && result.ptr == end;
+}
+
+#ifdef __APPLE__
+// CLT 16.4 lacks floating-point from_chars. Keep the DXF decimal grammar
+// independent of the user's locale; strtod_l alone would also accept hex.
+bool parse_number(std::string_view value, double &out) {
+    if (value.empty() || value.front() == '+' ||
+        value.find_first_not_of("0123456789.+-eE") != std::string_view::npos)
+        return false;
+    const std::string text(value);
+    char *end{};
+    errno = 0;
+    out = strtod_l(text.c_str(), &end, LC_C_LOCALE);
+    return end == text.c_str() + text.size() && !(errno == ERANGE && out == 0.);
+}
+#endif
 
 std::string key(std::string_view value) {
     std::string result(value);
@@ -104,8 +131,7 @@ void DrawingReader::group(int code, std::string_view value) {
     auto number = [&]<typename T>(T &out) {
         if (value.starts_with('+'))
             value.remove_prefix(1);
-        const auto result = std::from_chars(value.data(), value.data() + value.size(), out);
-        if (result.ec != std::errc{} || result.ptr != value.data() + value.size() ||
+        if (!parse_number(value, out) ||
             !std::isfinite(double(out)) || std::abs(double(out)) > 1.e9)
             fail(invalid);
     };

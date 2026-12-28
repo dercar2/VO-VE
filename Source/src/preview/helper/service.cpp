@@ -12,9 +12,12 @@
 #include <QString>
 #include <QTimer>
 
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 #include <sys/socket.h>
 #include <unistd.h>
+#ifdef Q_OS_MACOS
+#include <sys/un.h>
+#endif
 #endif
 
 #include <algorithm>
@@ -248,6 +251,19 @@ class Service::Impl final {
                length == static_cast<socklen_t>(sizeof(credentials)) &&
                credentials.uid == ::geteuid() && credentials.pid > 0 &&
                static_cast<std::uint64_t>(credentials.pid) == options_.expected_peer_process_id;
+#elif defined(Q_OS_MACOS)
+        if (options_.expected_peer_process_id == 0) return true;
+        const auto descriptor = candidate.socketDescriptor();
+        if (descriptor < 0 || descriptor > std::numeric_limits<int>::max()) return false;
+        const auto fd = static_cast<int>(descriptor);
+        uid_t uid{};
+        gid_t gid{};
+        pid_t pid{};
+        socklen_t length = sizeof(pid);
+        return ::getpeereid(fd, &uid, &gid) == 0 && uid == ::geteuid() &&
+               ::getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0 &&
+               length == sizeof(pid) && pid > 0 &&
+               static_cast<std::uint64_t>(pid) == options_.expected_peer_process_id;
 #else
         static_cast<void>(candidate);
         return options_.expected_peer_process_id == 0;

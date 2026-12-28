@@ -148,6 +148,12 @@ namespace external_component_detail {
             return executable;
         }
     }
+#elif defined(Q_OS_MACOS)
+    // Apps launched by Finder do not inherit the user's interactive shell PATH.
+    for (const auto *path : {"/usr/local/bin/gs", "/opt/homebrew/bin/gs", "/opt/local/bin/gs"}) {
+        const auto executable = verified_ghostscript_path(QString::fromLatin1(path));
+        if (!executable.isEmpty()) return executable;
+    }
 #endif
     return {};
 }

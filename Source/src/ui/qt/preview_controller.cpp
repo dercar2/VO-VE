@@ -37,12 +37,31 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(Q_OS_MACOS)
+#include <CoreGraphics/CoreGraphics.h>
 #endif
 
 namespace vove::ui {
 namespace {
 
 constexpr std::uint16_t kMaxGridExtent = 320;
+
+QString monitor_key(const QScreen *screen) {
+    if (!screen) return {};
+#ifdef Q_OS_MACOS
+    // Display names are not unique and the Qt and CoreGraphics orders can differ.
+    const auto center = screen->geometry().center();
+    CGDirectDisplayID display{};
+    std::uint32_t count{};
+    if (CGGetDisplaysWithPoint(CGPointMake(center.x(), center.y()), 1, &display, &count) !=
+            kCGErrorSuccess || count != 1) {
+        return QStringLiteral("0");
+    }
+    return QString::number(display);
+#else
+    return screen->name();
+#endif
+}
 
 // A revalidated image may be smaller than the pending one. Drop the model's
 // old size floor only when its replacement is ready, without publishing a blank.
@@ -726,8 +745,7 @@ void PreviewController::bindMonitorProfile() {
     auto *active_screen = views_.window->windowHandle() != nullptr
                               ? views_.window->windowHandle()->screen()
                               : views_.window->screen();
-    if (previewClient_.set_monitor_name(active_screen != nullptr ? active_screen->name()
-                                                                 : QString{})) {
+    if (previewClient_.set_monitor_name(monitor_key(active_screen))) {
         monitor_profile_changed();
     }
     if (monitorProfileBound_ || views_.window->windowHandle() == nullptr) {
@@ -735,7 +753,7 @@ void PreviewController::bindMonitorProfile() {
     }
     monitorProfileBound_ = true;
     connect(views_.window->windowHandle(), &QWindow::screenChanged, this, [this](QScreen *changed) {
-        if (previewClient_.set_monitor_name(changed != nullptr ? changed->name() : QString{})) {
+        if (previewClient_.set_monitor_name(monitor_key(changed))) {
             monitor_profile_changed();
         }
     });
@@ -1245,9 +1263,13 @@ void PreviewController::handle_folder_mosaic(FolderMosaicReply reply) {
                                           reply.source_revision, reply.presentation_edge}, *entry)) return;
         replace_pending(*views_.model, reply.folder_id);
     }
-    views_.model->set_preview(reply.folder_id, reply.source_size, reply.modified_unix_ns,
-                              reply.source_revision, std::move(reply.image),
-                              static_cast<int>(status), reply.presentation_edge, 0, {}, {});
+    views_.model->set_preview(reply.folder_id, {.source_size = reply.source_size,
+                                               .modified_unix_ns = reply.modified_unix_ns,
+                                               .source_revision = std::move(reply.source_revision),
+                                               .image = std::move(reply.image),
+                                               .status = static_cast<int>(status),
+                                               .presentation_edge = reply.presentation_edge,
+                                               .has_subfolders = reply.has_subfolders});
     if (status == preview::helper_protocol::ResponseStatus::disconnected ||
         status == preview::helper_protocol::ResponseStatus::timed_out ||
         status == preview::helper_protocol::ResponseStatus::source_unavailable ||

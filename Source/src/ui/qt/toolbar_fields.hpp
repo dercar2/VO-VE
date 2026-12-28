@@ -42,8 +42,14 @@ class SearchField final : public ToolbarTextField {
     void paintEvent(QPaintEvent *event) override;
     void focusInEvent(QFocusEvent *event) override;
     void focusOutEvent(QFocusEvent *event) override;
+#ifdef Q_OS_MACOS
+    void changeEvent(QEvent *event) override;
+#endif
 
   private:
+#ifdef Q_OS_MACOS
+    void update_symbol_margins();
+#endif
     void apply_colors();
     AppTheme theme_{};
     QAction *clear_{};

@@ -21,6 +21,10 @@
 
 #include <optional>
 
+#ifdef Q_OS_MACOS
+#include "macos_dock_icon.hpp"
+#endif
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 #include <shlobj.h>
@@ -31,7 +35,9 @@ namespace vove::ui {
 namespace {
 
 bool shell_icon_sync_supported() {
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
     const auto executable = QDir::fromNativeSeparators(QCoreApplication::applicationFilePath());
+#endif
 #ifdef Q_OS_WIN
     return executable.endsWith(QStringLiteral("/vove-ui-qt.exe"), Qt::CaseInsensitive);
 #elif defined(Q_OS_LINUX)
@@ -313,7 +319,7 @@ bool synchronize_application_icon_file(const QString &path, const Qt::ColorSchem
            destination.commit();
 }
 
-bool synchronize_application_shell_icon(const Qt::ColorScheme scheme) {
+bool synchronize_application_shell_icon([[maybe_unused]] const Qt::ColorScheme scheme) {
     if (!shell_icon_sync_supported())
         return false;
 #ifdef Q_OS_WIN
@@ -333,7 +339,15 @@ void follow_system_application_icon(QGuiApplication &application, const bool syn
                              : nullptr;
     const auto update_icon = [synchronizer](const Qt::ColorScheme scheme) {
         const auto shell_scheme = application_shell_color_scheme(scheme);
+#ifdef Q_OS_MACOS
+        const QImage artwork(application_icon_resource(shell_scheme));
+        QIcon icon;
+        for (const int size : {16, 32, 64, 128, 256, 512})
+            icon.addPixmap(QPixmap::fromImage(macos_dock_image(artwork, size)));
+        QGuiApplication::setWindowIcon(icon);
+#else
         QGuiApplication::setWindowIcon(QIcon(application_icon_resource(shell_scheme)));
+#endif
         if (synchronizer != nullptr)
             synchronizer->request(shell_scheme);
     };

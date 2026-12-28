@@ -20,9 +20,9 @@
 #include "windows/remote_protocol.hpp"
 #include "windows/trash_security.hpp"
 #include "trash_windows_storage.hpp"
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
 #include <fcntl.h>
-#include <sys/vfs.h>
+#include "posix/mount.hpp"
 #include <unistd.h>
 #endif
 
@@ -570,6 +570,8 @@ bool transfer_delete_mode(const DeleteMode mode) noexcept {
 bool valid_trash_storage_key(const std::string_view key) {
 #ifdef _WIN32
     constexpr std::string_view prefix = "win-smb:";
+#elif defined(__APPLE__)
+    constexpr std::string_view prefix = "mac-smb:";
 #else
     constexpr std::string_view prefix = "linux-smb:";
 #endif
@@ -976,7 +978,7 @@ DeleteTargetClassification inspect_delete_target(const std::filesystem::path &pa
         return {.kind = DeleteTargetKind::local};
     }
     return {.failure_status = delete_target_error_status(code), .platform_code = code};
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
     auto flags = O_RDONLY | O_NOFOLLOW;
 #ifdef O_CLOEXEC
     flags |= O_CLOEXEC;
@@ -995,11 +997,9 @@ DeleteTargetClassification inspect_delete_target(const std::filesystem::path &pa
         return {.failure_status = delete_target_error_status(static_cast<std::uint32_t>(code)),
                 .platform_code = static_cast<std::uint32_t>(code)};
     }
-    constexpr auto cifs_magic = static_cast<decltype(filesystem.f_type)>(0xFF534D42UL);
-    constexpr auto smb2_magic = static_cast<decltype(filesystem.f_type)>(0xFE534D42UL);
-    return {.kind = filesystem.f_type == cifs_magic || filesystem.f_type == smb2_magic
-                        ? DeleteTargetKind::remote
-                        : DeleteTargetKind::local};
+    if (platform::smb_mount(filesystem)) return {.kind = DeleteTargetKind::remote};
+    if (platform::local_mount(filesystem)) return {.kind = DeleteTargetKind::local};
+    return {.failure_status = OperationStatus::unsupported};
 #else
     static_cast<void>(path);
     return {.failure_status = OperationStatus::unsupported};

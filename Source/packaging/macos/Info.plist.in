@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>VO-VE</string>
+    <key>CFBundleDisplayName</key><string>VO-VE</string>
+    <key>CFBundleExecutable</key><string>vove-ui-qt</string>
+    <key>CFBundleIdentifier</key><string>pro.dercar.vo-ve</string>
+    <key>CFBundleIconFile</key><string>VO-VE.icns</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>@PROJECT_VERSION@</string>
+    <key>CFBundleVersion</key><string>@PROJECT_VERSION@</string>
+    <key>LSMinimumSystemVersion</key><string>@CMAKE_OSX_DEPLOYMENT_TARGET@</string>
+    <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>CFBundleLocalizations</key>
+    <array><string>en</string><string>ru</string><string>ar</string><string>zh_CN</string></array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Artwork</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.image</string><string>com.adobe.pdf</string>
+                <string>com.adobe.illustrator.ai-image</string><string>com.adobe.photoshop-image</string>
+                <string>com.adobe.encapsulated-postscript</string><string>public.folder</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

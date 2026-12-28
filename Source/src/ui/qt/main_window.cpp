@@ -251,7 +251,22 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
         .availability = [this] { return commands_->availability(); },
         .status = [this](QString text) { status_->setOperationMessage(std::move(text)); },
         .paste_requested = [this] { commands_->paste_objects(); },
-        .can_paste_objects = [this] { return commands_->can_paste_objects(); },
+        .can_paste_objects = [this] {
+            if (!commands_->can_paste_objects()) return false;
+#ifdef Q_OS_MACOS
+            // A context click can highlight a place without navigating there.
+            // The command always targets the open directory, never a highlight.
+            const auto &views = shell_->widgets();
+            auto *focus = focusWidget();
+            if (focus == views.favorites || focus == views.directoryTree) {
+                const auto path = focus == views.favorites
+                    ? views.favorites->currentIndex().data(Qt::UserRole).toString()
+                    : views.directoryTree->currentIndex().data(DirectoryTreeModel::PathRole).toString();
+                return !path.isEmpty() && PlacesController::same_directory_path(path, catalog_->path());
+            }
+#endif
+            return true;
+        },
         .transfer_requested = [this](QList<core::DirectoryEntry>, fileops::FileTransferKind kind) {
             commands_->prompt_transfer_selected(kind);
         },
@@ -282,6 +297,15 @@ MainWindow::MainWindow(QString initial_path, QWidget *parent, QString preview_he
             schedule_settings_save();
         },
     });
+#ifdef Q_OS_MACOS
+    for (auto *model : {w.directoryTree->selectionModel(), w.favorites->selectionModel()})
+        connect(model, &QItemSelectionModel::currentChanged, selection_.get(),
+                &SelectionController::update_paste_action);
+    connect(qApp, &QApplication::focusChanged, selection_.get(), [this](QWidget *before, QWidget *after) {
+        if ((before && before->window() == this) || (after && after->window() == this))
+            selection_->update_paste_action();
+    });
+#endif
     trash_ = std::make_unique<TrashController>(*catalog_, *commands_, TrashViews{
         this, w.listView, w.favorites, w.trashFavorite}, TrashCallbacks{
         .message = [this](const QString &text) { status_->setOperationMessage(text); },
@@ -514,7 +538,10 @@ void MainWindow::apply_style(const ViewerStyle &style) {
 void MainWindow::retranslate_modules() {
     if (preview_) preview_->retranslate();
     if (places_) places_->retranslate();
-    if (status_) { status_->setInterfaceFont(qApp->font()); status_->retranslate(); }
+    if (status_) {
+        status_->setInterfaceFont(shell_->widgets().listView->font());
+        status_->retranslate();
+    }
     if (commands_) commands_->update_actions();
     if (catalog_ && selection_) catalog_->update_tools();
 }
@@ -675,7 +702,7 @@ void MainWindow::show_components_dialog() {
 #ifdef Q_OS_WIN
         result.push_back({QStringLiteral("Everything"), ui_text(UiTextId::everything_purpose),
             QUrl(QStringLiteral("https://www.voidtools.com/downloads/")), everything_available(refresh), false});
-#else
+#elif defined(Q_OS_LINUX)
         result.push_back({QStringLiteral("bubblewrap"), ui_text(UiTextId::bubblewrap_purpose),
             QUrl(QStringLiteral("https://github.com/containers/bubblewrap")), bubblewrap_available(), true});
         result.push_back({QStringLiteral("plocate"), ui_text(UiTextId::plocate_purpose),

@@ -2,6 +2,11 @@
 #include "../sha256.hpp"
 
 #include "posix/file_identity.hpp"
+#include "posix/mount.hpp"
+#include "atomic_rename.hpp"
+#ifdef __APPLE__
+#include "macos_attributes.hpp"
+#endif
 #include "vove/platform/read_only_source.hpp"
 
 #include <array>
@@ -17,13 +22,9 @@
 #include <unistd.h>
 #include <utility>
 
-#ifdef __linux__
-#include <sys/syscall.h>
-#include <sys/vfs.h>
-#endif
-
 namespace vove::fileops::detail {
 namespace {
+using platform::posix_identity::modified;
 
 class ScopedDescriptor {
   public:
@@ -195,7 +196,11 @@ struct DescriptorDigest {
         total += bytes;
         offset += count;
     }
-    return {.digest = digest.digest(), .bytes = total};
+    auto proof = digest.digest();
+#ifdef __APPLE__
+    if (const auto code = posix::attribute_proof(descriptor, proof)) return {.error = code};
+#endif
+    return {.digest = proof, .bytes = total};
 }
 
 [[nodiscard]] std::string revision(const struct stat &status, const int descriptor) {
@@ -204,7 +209,7 @@ struct DescriptorDigest {
 
 [[nodiscard]] SourceSnapshot snapshot(const struct stat &status, const int descriptor) {
     return {.size_bytes = static_cast<std::uint64_t>(status.st_size),
-            .modified_unix_ns = timestamp_ns(status.st_mtim),
+            .modified_unix_ns = timestamp_ns(modified(status)),
             .source_revision_utf8 = revision(status, descriptor)};
 }
 
@@ -550,21 +555,26 @@ struct RemoteFilesystemResult {
     int error{};
 };
 
+[[nodiscard]] bool trash_volume_matches(const int descriptor, const std::string_view expected) {
+#ifdef __APPLE__
+    struct statfs fs{};
+    if (::fstatfs(descriptor, &fs) != 0) return false;
+    const auto key = platform::verified_storage_key(fs);
+    return key && *key == expected;
+#else
+    return expected.empty() ||
+           platform::storage_identity(static_cast<platform::NativeFileObject>(descriptor)) == expected;
+#endif
+}
+
 [[nodiscard]] RemoteFilesystemResult remote_smb_descriptor(const int descriptor) noexcept {
-#ifdef __linux__
     struct statfs filesystem{};
     if (::fstatfs(descriptor, &filesystem) != 0) {
         return {.state = RemoteFilesystemState::error, .error = errno};
     }
-    constexpr auto cifs_magic = static_cast<decltype(filesystem.f_type)>(0xFF534D42UL);
-    constexpr auto smb2_magic = static_cast<decltype(filesystem.f_type)>(0xFE534D42UL);
-    return {.state = filesystem.f_type == cifs_magic || filesystem.f_type == smb2_magic
-                         ? RemoteFilesystemState::smb
-                         : RemoteFilesystemState::other};
-#else
-    static_cast<void>(descriptor);
-    return {.state = RemoteFilesystemState::other};
-#endif
+    if (platform::smb_mount(filesystem)) return {.state = RemoteFilesystemState::smb};
+    if (platform::local_mount(filesystem)) return {.state = RemoteFilesystemState::other};
+    return {.state = RemoteFilesystemState::error, .error = ENOTSUP};
 }
 
 } // namespace
@@ -588,6 +598,31 @@ void set_before_create_directory_commit_hook(const BeforeCreateDirectoryCommitHo
 
 void set_after_create_directory_commit_hook(const AfterCreateDirectoryCommitHook hook) noexcept {
     after_create_directory_commit_hook.store(hook, std::memory_order_release);
+}
+#endif
+
+#ifdef __APPLE__
+bool local_alias_rename_published(const RenameRequest &request) {
+    // On a case-insensitive volume both lookups can succeed after a rename.
+    // Require one exact directory entry, not just two matching stat results.
+    if (request.source.parent_path() != request.destination.parent_path() ||
+        request.source.filename() == request.destination.filename())
+        return false;
+    int error{};
+    const auto parent = open_directory(request.destination.parent_path(), error);
+    struct statfs fs{};
+    if (!parent || ::fstatfs(parent.get(), &fs) != 0 || !(fs.f_flags & MNT_LOCAL))
+        return false;
+    if (directory_exact_name(parent.get(), request.source.filename()).state != ExactNameState::absent ||
+        directory_exact_name(parent.get(), request.destination.filename()).state != ExactNameState::present)
+        return false;
+    struct stat status{};
+    const auto target = open_object_at(parent.get(), request.destination.filename(), status, error,
+                                       request.object_kind);
+    return target && same_object_identity(revision(status, target.get()),
+                                          request.expected_source.source_revision_utf8) &&
+           path_still_names_directory(request.destination.parent_path(), parent.get()).state ==
+               DirectoryPathState::matches;
 }
 #endif
 
@@ -626,7 +661,7 @@ OperationResult verify_rename_destination_anchor(const RenameRequest &request) {
 }
 
 OperationResult rename_no_replace(const RenameRequest &request) {
-#if !defined(__linux__) || !defined(SYS_renameat2)
+#if !defined(__APPLE__) && (!defined(__linux__) || !defined(SYS_renameat2))
     return {.operation_id = request.operation_id,
             .status = OperationStatus::unsupported,
             .evidence = OperationEvidence::no_commit,
@@ -649,9 +684,7 @@ OperationResult rename_no_replace(const RenameRequest &request) {
     }
     const auto trash_mode =
         request.mode == RenameMode::trash_internal || request.mode == RenameMode::trash_restore;
-    if (trash_mode && !request.source_parent_identity_utf8.empty() &&
-        platform::storage_identity(static_cast<platform::NativeFileObject>(
-            destination_parent.get())) != request.source_parent_identity_utf8) {
+    if (trash_mode && !trash_volume_matches(destination_parent.get(), request.source_parent_identity_utf8)) {
         return changed_result(request.operation_id, "trash destination storage identity changed");
     }
     if (!trash_mode) {
@@ -679,14 +712,12 @@ OperationResult rename_no_replace(const RenameRequest &request) {
     if (!source) {
         return failure(request.operation_id, error, "source file is unavailable");
     }
-    if (trash_mode && !request.source_parent_identity_utf8.empty() &&
-        platform::storage_identity(static_cast<platform::NativeFileObject>(source.get())) !=
-            request.source_parent_identity_utf8) {
+    if (trash_mode && !trash_volume_matches(source.get(), request.source_parent_identity_utf8)) {
         return changed_result(request.operation_id, "trash storage identity changed");
     }
     const auto stale_ordinary_directory =
         !trash_mode && request.object_kind == OperationObjectKind::directory &&
-        (timestamp_ns(source_status.st_mtim) != request.expected_source.modified_unix_ns ||
+        (timestamp_ns(modified(source_status)) != request.expected_source.modified_unix_ns ||
          !same_source_revision(revision(source_status, source.get()),
                                request.expected_source.source_revision_utf8));
     if (!snapshot_matches_object(source_status, source.get(), request.expected_source,
@@ -723,7 +754,6 @@ OperationResult rename_no_replace(const RenameRequest &request) {
                              "destination parent path is unavailable");
     }
 
-    constexpr unsigned int rename_no_replace_flag = 1U;
     const auto replacement = request.mode == RenameMode::transfer_publish_replace ||
                              request.mode == RenameMode::transfer_atomic_replace;
     ScopedDescriptor existing;
@@ -806,10 +836,15 @@ OperationResult rename_no_replace(const RenameRequest &request) {
         }
     }
     auto case_alias_rename = false;
-    auto committed =
-        ::syscall(SYS_renameat2, source_parent.get(), request.source.filename().c_str(),
-                  destination_parent.get(), request.destination.filename().c_str(),
-                  replacement ? 0U : rename_no_replace_flag) == 0;
+    const auto publish = [&](bool replace) {
+        const auto from = request.source.filename();
+        const auto to = request.destination.filename();
+        return (replace ? ::renameat(source_parent.get(), from.c_str(), destination_parent.get(),
+                                     to.c_str())
+                        : posix::rename_exclusive(source_parent.get(), from.c_str(),
+                                                  destination_parent.get(), to.c_str())) == 0;
+    };
+    auto committed = publish(replacement);
     if (!committed) {
         auto code = errno;
         if (code == EEXIST) {
@@ -821,8 +856,12 @@ OperationResult rename_no_replace(const RenameRequest &request) {
                 ::fstatat(destination_parent.get(), request.destination.filename().c_str(),
                           &existing_status, AT_SYMLINK_NOFOLLOW) == 0 &&
                 S_ISREG(existing_status.st_mode) &&
+#ifdef __APPLE__
+                existing_status.st_dev == source_status.st_dev &&
+                existing_status.st_ino == source_status.st_ino &&
+#endif
                 existing_status.st_size == source_status.st_size &&
-                timestamp_ns(existing_status.st_mtim) == timestamp_ns(source_status.st_mtim);
+                timestamp_ns(modified(existing_status)) == timestamp_ns(modified(source_status));
             const auto source_exact =
                 directory_exact_name(source_parent.get(), request.source.filename());
             const auto destination_exact =
@@ -852,9 +891,7 @@ OperationResult rename_no_replace(const RenameRequest &request) {
                                      request.operation_id, source_name_before_alias.error,
                                      "source name could not be confirmed before case-only rename");
                 }
-                committed = ::syscall(SYS_renameat2, source_parent.get(),
-                                      request.source.filename().c_str(), destination_parent.get(),
-                                      request.destination.filename().c_str(), 0U) == 0;
+                committed = publish(true);
             }
             if (case_alias_rename && !committed) {
                 code = errno;
@@ -879,7 +916,7 @@ OperationResult rename_no_replace(const RenameRequest &request) {
                                 destination_status.st_ino == source_status.st_ino;
     auto confirmed_case_alias = false;
     if (destination && case_alias_rename && destination_status.st_size == source_status.st_size &&
-        timestamp_ns(destination_status.st_mtim) == timestamp_ns(source_status.st_mtim)) {
+        timestamp_ns(modified(destination_status)) == timestamp_ns(modified(source_status))) {
         const auto destination_exact =
             directory_exact_name(destination_parent.get(), request.destination.filename());
         const auto source_exact =
@@ -985,9 +1022,8 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
     if (!source) {
         return failure(request.operation_id, error, "source file is unavailable");
     }
-    if (request.mode == DeleteMode::trash_purge && !request.source_parent_identity_utf8.empty() &&
-        platform::storage_identity(static_cast<platform::NativeFileObject>(source.get())) !=
-            request.source_parent_identity_utf8) {
+    if (request.mode == DeleteMode::trash_purge &&
+        !trash_volume_matches(source.get(), request.source_parent_identity_utf8)) {
         return changed_result(request.operation_id, "trash storage identity changed");
     }
     if (!snapshot_matches_object(source_status, source.get(), request.expected_source,
@@ -1048,6 +1084,28 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
         if (!snapshot_matches(guard_status, guard.get(), request.expected_guard)) {
             return changed_result(request.operation_id, "publication guard identity changed");
         }
+#ifdef VOVE_FILEOP_TEST_HOOKS
+        if (const auto hook = before_transfer_source_delete_hook.load(std::memory_order_acquire)) {
+            hook();
+        }
+#endif
+#ifdef __APPLE__
+        // A reconciled rename can have the same object ID but a changed resource fork.
+        // Compare both pinned copies before the final metadata and pathname checks.
+        const auto original = digest_descriptor(source.get());
+        if (!original.ok()) {
+            return failure(request.operation_id, original.error, "cannot verify the staged source");
+        }
+        const auto published = digest_descriptor(guard.get());
+        if (!published.ok()) {
+            return failure(request.operation_id, published.error, "cannot verify the published file");
+        }
+        if (original.bytes != request.expected_source.size_bytes ||
+            published.bytes != original.bytes || published.digest != original.digest) {
+            return changed_result(request.operation_id, "published data or metadata differs from source");
+        }
+#endif
+        // A pinned descriptor can outlive its original name during a long verification.
         const auto guard_parent_path =
             path_still_names_directory(request.guard_path.parent_path(), guard_parent.get());
         if (guard_parent_path.state != DirectoryPathState::matches) {
@@ -1057,22 +1115,6 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
                        : failure(request.operation_id, guard_parent_path.error,
                                  "publication guard parent path is unavailable");
         }
-    }
-    const auto source_parent_path =
-        path_still_names_directory(request.source.parent_path(), source_parent.get());
-    if (source_parent_path.state != DirectoryPathState::matches) {
-        return source_parent_path.state == DirectoryPathState::mismatch
-                   ? changed_result(request.operation_id, "source parent path changed")
-                   : failure(request.operation_id, source_parent_path.error,
-                             "source parent path is unavailable");
-    }
-    if (request.mode == DeleteMode::transfer_source_commit) {
-#ifdef VOVE_FILEOP_TEST_HOOKS
-        if (const auto hook = before_transfer_source_delete_hook.load(std::memory_order_acquire)) {
-            hook();
-        }
-#endif
-        struct stat guard_status{};
         if (::fstat(guard.get(), &guard_status) != 0) {
             return failure(request.operation_id, errno, "publication guard could not be reread");
         }
@@ -1113,6 +1155,14 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
         }
         source_status = protected_status;
     }
+    const auto source_parent_path =
+        path_still_names_directory(request.source.parent_path(), source_parent.get());
+    if (source_parent_path.state != DirectoryPathState::matches) {
+        return source_parent_path.state == DirectoryPathState::mismatch
+                   ? changed_result(request.operation_id, "source parent path changed")
+                   : failure(request.operation_id, source_parent_path.error,
+                             "source parent path is unavailable");
+    }
     const auto source_name = name_still_names_object(source_parent.get(), request.source.filename(),
                                                      source.get(), request.object_kind);
     if (source_name.state != NamedObjectState::matches) {
@@ -1121,6 +1171,15 @@ OperationResult permanent_delete_remote(const DeleteRequest &request) {
                                     "source name changed before delete commit")
                    : failure(request.operation_id, source_name.error,
                              "source name could not be confirmed before delete commit");
+    }
+    if (request.mode == DeleteMode::transfer_source_commit) {
+        struct stat final_source{};
+        if (::fstat(source.get(), &final_source) != 0) {
+            return failure(request.operation_id, errno, "transfer source could not be reread");
+        }
+        if (!snapshot_matches(final_source, source.get(), request.expected_source)) {
+            return changed_result(request.operation_id, "transfer source changed before deletion");
+        }
     }
     const auto unlink_flags =
         request.object_kind == OperationObjectKind::directory ? AT_REMOVEDIR : 0;

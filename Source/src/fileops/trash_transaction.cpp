@@ -21,6 +21,11 @@ namespace vove::fileops {
 namespace {
 
 constexpr std::uint32_t transactionMagic = 0x31525456U;
+#ifdef __APPLE__
+constexpr std::string_view posixSmbPrefix = "mac-smb:";
+#else
+constexpr std::string_view posixSmbPrefix = "linux-smb:";
+#endif
 constexpr std::uint32_t previousTransactionVersion = 8;
 constexpr std::uint32_t legacyTransactionVersion = 7;
 constexpr std::uint32_t directoryTransactionVersion = 9;
@@ -483,7 +488,7 @@ bool valid_trash_transaction(const TrashTransaction &transaction, std::string &d
             item.security_state != TrashSecurityState::original ||
             !valid_utf8(item.storage_identity_utf8) ||
             (!item.storage_identity_utf8.empty() &&
-             !item.storage_identity_utf8.starts_with("linux-smb:"))) {
+             !item.storage_identity_utf8.starts_with(posixSmbPrefix))) {
             detail_utf8 = "POSIX trash transaction carries a foreign security state";
             return false;
         }
@@ -520,7 +525,7 @@ bool trusted_posix_trash_storage(const TrashTransaction &transaction,
                (item.current_snapshot.source_revision_utf8.starts_with("posix:") ||
                 item.current_snapshot.source_revision_utf8.starts_with("posix2:")) &&
                (item.storage_identity_utf8.empty() ||
-                item.storage_identity_utf8.starts_with("linux-smb:")) &&
+                item.storage_identity_utf8.starts_with(posixSmbPrefix)) &&
                item.original_security_descriptor_sddl_utf8.empty() &&
                item.security_state == TrashSecurityState::original;
     });

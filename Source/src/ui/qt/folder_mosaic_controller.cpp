@@ -532,7 +532,9 @@ void FolderMosaicController::finish_terminal(
                             .presentation_edge = active_->request.presentation_edge,
                             .status = status,
                             .image = {},
-                            .nested = active_->request.nested};
+                            .nested = active_->request.nested,
+                            // Failure inside a child does not invalidate the parent's listing.
+                            .has_subfolders = active_->request.nested};
     source_->cancel(active_->source_generation);
     previewClient_.cancel_generation(active_->preview_generation);
     active_.reset();
@@ -571,7 +573,10 @@ void FolderMosaicController::finish_if_ready() {
                           .image = active_->terminal_failure
                                        ? QImage{}
                                        : compose(*result, active_->images, edge, bounds),
-                          .nested = active_->request.nested};
+                          .nested = active_->request.nested,
+                          // A nested sample is only started after seeing a directory at the root.
+                          .has_subfolders = !active_->terminal_failure &&
+                                             (active_->has_subfolders || active_->request.nested)};
     const auto retry = active_->transient_failure || active_->enumeration_timed_out;
     auto retry_request = active_->request;
     if (status == preview::helper_protocol::ResponseStatus::success_decoded && !retry) {
@@ -592,6 +597,7 @@ void FolderMosaicController::finish_if_ready() {
                                 .edge = active_->request.presentation_edge,
                                 .needs_nested = !active_->request.nested && active_->has_subfolders &&
                                                 result->candidate_count == 0,
+                                .has_subfolders = reply.has_subfolders,
                                 .image_key = reply.image.cacheKey()});
     }
     source_->cancel(active_->source_generation);
@@ -692,6 +698,7 @@ void FolderMosaicController::finish_refinement(const std::uint64_t generation, Q
                            .source_revision = request.source_revision,
                            .presentation_edge = request.presentation_edge,
                            .image = std::move(image),
+                           .has_subfolders = completed->has_subfolders,
                            .refinement_key = request.refinement_key});
         }
     }

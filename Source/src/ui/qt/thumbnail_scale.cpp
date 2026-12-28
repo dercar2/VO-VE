@@ -9,6 +9,9 @@
 #include <QStyle>
 #include <QStyleOptionSlider>
 #include <QToolButton>
+#ifdef Q_OS_MACOS
+#include "macos_artwork.hpp"
+#endif
 
 #include <array>
 
@@ -47,6 +50,13 @@ class StepButton final : public QToolButton {
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.translate(width() / 2.0, height() / 2.0);
+#ifdef Q_OS_MACOS
+        painter.setPen(QPen(mac::button_ink(*this), 1.3, Qt::SolidLine, Qt::RoundCap));
+        painter.drawEllipse(QPointF{}, 7.5, 7.5);
+        painter.drawLine(-3, 0, 3, 0);
+        if (increase_) painter.drawLine(0, -3, 0, 3);
+        return;
+#endif
         if (!isEnabled()) {
             painter.setOpacity(0.4);
         }
@@ -104,6 +114,21 @@ class ScaleSlider final : public QSlider {
             style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, this);
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
+#ifdef Q_OS_MACOS
+        const auto middle = QRectF(handle).center().x();
+        const qreal y = height() / 2.0;
+        const auto ink = palette().color(QPalette::Link);
+        auto track = ink;
+        track.setAlpha(70);
+        painter.setPen(QPen(track, 3, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(QPointF(3, y), QPointF(width() - 3, y));
+        painter.setPen(QPen(ink, 3, Qt::SolidLine, Qt::RoundCap));
+        painter.drawLine(QPointF(option.upsideDown ? width() - 3 : 3, y), QPointF(middle, y));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(keyboard_focus(this) || isSliderDown() ? palette().highlight() : palette().windowText());
+        painter.drawEllipse(QPointF(middle, y), 6.5, 6.5);
+        return;
+#endif
         painter.translate(0, (height() - artwork_height) / 2);
         if (!isEnabled()) {
             painter.setOpacity(0.4);

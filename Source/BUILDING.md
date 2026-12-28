@@ -1,39 +1,18 @@
-# Building VO-VE
+# VO-VE 1.2.2 for macOS · Alpha 1
 
-Generated from clean tracked WORK at commit 9732f7ce7c6f681f1a36c9b024b7ecdad5f47bc0.
-Build label: FILEOPS-20261227
-In the public tag archive, this snapshot is the Source/ directory.
-See PUBLIC-DISTRIBUTION.md (added during release assembly) for pinned supplement URLs
-and SHA-256 digests. LICENSE, THIRD_PARTY_NOTES.md and dependency notices accompany the source.
+The source kit for both DMGs is delivered in two parts:
 
-Run from this snapshot directory with CMake, Ninja and C and C++20 compilers:
+1. Extract the [source tree for this tag](https://github.com/dercar2/VO-VE/archive/refs/tags/v1.2.2-macos-alpha.1.zip).
+2. Extract [VO-VE-1.2.2-macOS-Alpha-1-Dependency-Sources.zip](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Dependency-Sources.zip) next to `Source/`, so that `Source/`, `Dependencies/` and `Payload/` share the same parent. The supplement includes the Mac-specific Qt modules and notices.
 
-    cmake --preset source-release
-    cmake --build --preset source-release
+Supplement SHA-256: `7938b42d45ed04c9fdd0f9a2f3cfc4de7f66f901c24550e70b0a1970b7a3e1f7`.
 
-This lean snapshot excludes developer tests, benchmarks and experimental interfaces.
-The source-release preset builds the headless libraries/helpers. For the complete viewer,
-use the linux-release preset on Linux, or enable the options below on Windows.
-The Zstd 1.5.7 decoder is included in third_party/zstd; no system Zstd package is required.
+Follow [BUILDING.txt](BUILDING.txt) from that parent directory. It lists prerequisites, native build commands and the Intel-to-arm64 cross-build procedure. Keep output directories separate. The SDK and build tools are not included.
 
-For the full viewer on Windows, provision LLVM-MinGW 20260407 and Qt 6.10.3.
-On Linux, provision Qt/OpenSSL development packages and bubblewrap for verification.
-Both platforms need the HEIC/WebP/JPEG XL contours in docs/dependencies, MuPDF via
-scripts/build_mupdf_contour.ps1 (Windows) or .sh (Linux), and the pinned Rust
-bridge via scripts/build_resvg_bridge.ps1 or .sh. These pin libheif 1.23.1,
-libde265 1.1.1, dav1d 1.5.4, WebP 1.6.0, libjxl 0.12.0, Highway 1.2.0,
-MuPDF 1.28.0 and Rust 1.98.0. The MuPDF scripts
-also enforce native compiler/make versions; retain their verification checks.
-Supply VOVE_HEIC_DECODE_ROOT,
-VOVE_WEBP_DECODE_ROOT, VOVE_JPEGXL_DECODE_ROOT, VOVE_MUPDF_SOURCE_ROOT, VOVE_MUPDF_SOURCE_ARCHIVE,
-VOVE_MUPDF_LIBRARY, VOVE_MUPDF_THIRD_LIBRARY and VOVE_RESVG_BRIDGE_LIBRARY paths.
-Configure a Release build with VOVE_BUILD_QT_APP, VOVE_BUILD_MUPDF_DOCUMENT_WORKER,
-VOVE_BUILD_RESVG_SVG_WORKER and VOVE_RELEASE_BUILD enabled, and VOVE_BUILD_TESTS
-and VOVE_BUILD_BENCHMARKS disabled. Dependency/tool caches are not in this snapshot;
-offline rebuilding requires those inputs to have been provisioned locally.
-The compiled UI artwork is included. The brand directory contains only the three approved
-AI logo originals; it is not a runtime asset directory. Other authoring designs and fonts
-are not required to compile the viewer. Regenerating or verifying installer artwork needs
-the pinned inputs listed in packaging/windows/artwork/installer-artwork-manifest.json;
-provision those separately before running the Windows installer script.
-Run packaging scripts only after a full release build.
+To reproduce the images, copy `Payload/Licenses` from the supplement into `Source/packaging/macos/alpha/Payload/` alongside the Russian readme. On a Mac run:
+
+```sh
+bash Source/packaging/macos/alpha/images.sh /path/to/intel/VO-VE.app /path/to/arm64/VO-VE.app "$PWD/images"
+```
+
+Use an output directory that does not exist yet. The images use local app signatures, not Apple Developer ID or notarization. See `Payload/Licenses/COMPONENTS.txt` for component details. Keep both parts of the source kit available with redistributions.

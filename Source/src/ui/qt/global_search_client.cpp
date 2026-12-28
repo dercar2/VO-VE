@@ -324,6 +324,9 @@ QString GlobalSearchClient::helper_path() const {
 #ifdef _WIN32
     return QDir(QCoreApplication::applicationDirPath())
         .filePath(QStringLiteral("vove-everything-helper.exe"));
+#elif defined(Q_OS_MACOS)
+    return QDir(QCoreApplication::applicationDirPath())
+        .filePath(QStringLiteral("vove-spotlight-helper"));
 #else
     return QDir(QCoreApplication::applicationDirPath())
         .filePath(QStringLiteral("vove-plocate-helper"));

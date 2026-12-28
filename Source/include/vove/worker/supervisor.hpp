@@ -29,6 +29,7 @@ struct SandboxReport {
     bool network_isolated{};
     bool filesystem_isolated{};
     bool memory_limited{};
+    bool resident_memory_monitored{};
     bool cpu_limited{};
     std::string detail;
 };
@@ -44,6 +45,7 @@ enum class SupervisorError : std::uint8_t {
     timed_out,
     resource_limit,
     worker_crashed,
+    memory_limit,
 };
 
 struct SupervisorRequest {

@@ -43,6 +43,10 @@ ReleaseConfiguration compiled_release_configuration() {
     result.platform = QStringLiteral("windows-x64");
 #elif defined(Q_OS_LINUX) && defined(Q_PROCESSOR_X86_64)
     result.platform = QStringLiteral("linux-x64");
+#elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_X86_64)
+    result.platform = QStringLiteral("macos-x64");
+#elif defined(Q_OS_MACOS) && defined(Q_PROCESSOR_ARM_64)
+    result.platform = QStringLiteral("macos-arm64");
 #else
     result.platform = QStringLiteral("unsupported");
 #endif

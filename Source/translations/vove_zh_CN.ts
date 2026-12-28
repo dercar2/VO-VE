@@ -4,6 +4,14 @@
 <context>
     <name>AboutDialog</name>
     <message>
+        <source>Global name search with Spotlight.</source>
+        <translation>使用 Spotlight 全局搜索名称。</translation>
+    </message>
+    <message>
+        <source>macOS - Spotlight: global search. Security: update-signature verification.</source>
+        <translation>macOS：Spotlight 用于全局搜索，Security 用于验证更新签名。</translation>
+    </message>
+    <message>
         <location filename="../src/ui/qt/about_dialog.cpp" line="92"/>
         <source>Who it is for</source>
         <translation>适用人群</translation>
@@ -455,6 +463,14 @@ preview</source>
 </context>
 <context>
     <name>MainWindow</name>
+    <message>
+        <source>Spotlight is unavailable.</source>
+        <translation>Spotlight 不可用。</translation>
+    </message>
+    <message>
+        <source>No Spotlight index entries for this folder.%1</source>
+        <translation>Spotlight 索引中没有此文件夹的条目。%1</translation>
+    </message>
     <message>
         <source>File renamed, but the next file is unavailable. Close this dialog and refresh the folder.</source>
         <translation>文件已重命名，但下一个文件不可用。请关闭此对话框并刷新文件夹。</translation>
@@ -2921,12 +2937,19 @@ Stage: %2</source>
     </message>
 </context>
 <context>
+    <name>Startup</name>
+    <message>
+        <source>Review Login Items in System Settings.</source>
+        <translation>请在系统设置中检查登录项。</translation>
+    </message>
+</context>
+<context>
     <name>TranslationMetadata</name>
     <message>
         <location filename="../src/ui/qt/translation_manager.cpp" line="12"/>
         <location filename="../src/ui/qt/translation_manager.cpp" line="19"/>
         <source>VOVE_TRANSLATION_PACK_COMPLETE</source>
-        <translation>zh-CN|d700159527fe6c62bc2c04866fcfc34a474576c79bb44a5c27b6c1f093c51f6b</translation>
+        <translation>zh-CN|1f107a7aba9ca0a18bb5550859b6986f1de6470a5a10bf501b30c98988f603bf</translation>
     </message>
 </context>
 <context>
@@ -3423,6 +3446,14 @@ Stage: %2</source>
 </context>
 <context>
     <name>WindowControls</name>
+    <message>
+        <source>Enter Full Screen</source>
+        <translation>进入全屏幕</translation>
+    </message>
+    <message>
+        <source>Exit Full Screen</source>
+        <translation>退出全屏幕</translation>
+    </message>
     <message>
         <location filename="../src/ui/qt/window_controls.cpp" line="138"/>
         <source>Minimize</source>

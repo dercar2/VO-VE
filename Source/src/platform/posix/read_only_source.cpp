@@ -1,6 +1,7 @@
 #include "vove/platform/read_only_source.hpp"
 
 #include "file_identity.hpp"
+#include "mount.hpp"
 
 #include <cerrno>
 #include <cstring>
@@ -66,6 +67,20 @@ namespace {
     return encoded;
 }
 
+#ifdef __APPLE__
+[[nodiscard]] std::string smb_identity(const struct statfs &fs) {
+    if (!smb_mount(fs)) return {};
+    // Darwin writes //user@server/share. Never persist the login portion of a mount.
+    std::string_view source(fs.f_mntfromname);
+    if (!source.starts_with("//")) return {};
+    source.remove_prefix(2);
+    const auto at = source.substr(0, source.find('/')).rfind('@');
+    if (at != source.npos) source.remove_prefix(at + 1);
+    const auto slash = source.find('/');
+    if (slash == source.npos || slash == 0 || slash + 1 == source.size()) return {};
+    return "mac-smb:" + hex_encode(fs.f_mntonname) + ':' + hex_encode(source);
+}
+#else
 [[nodiscard]] std::string decode_mount_field(const std::string_view value) {
     std::string decoded;
     decoded.reserve(value.size());
@@ -95,7 +110,9 @@ namespace {
     return true;
 }
 
-[[nodiscard]] std::string linux_mount_identity(const std::filesystem::path &path) {
+#endif
+
+[[nodiscard]] std::string mount_identity(const std::filesystem::path &path) {
 #ifdef __linux__
     auto absolute = path;
     if (!absolute.is_absolute()) {
@@ -143,13 +160,16 @@ namespace {
                             : std::string{};
     }
     return best_identity;
+#elif defined(__APPLE__)
+    struct statfs fs{};
+    return ::statfs(path.c_str(), &fs) == 0 ? smb_identity(fs) : std::string{};
 #else
     static_cast<void>(path);
     return {};
 #endif
 }
 
-[[nodiscard]] std::string linux_mount_identity(const int descriptor) {
+[[nodiscard]] std::string mount_identity(const int descriptor) {
 #ifdef __linux__
     std::ifstream descriptor_info("/proc/self/fdinfo/" + std::to_string(descriptor));
     std::string line;
@@ -192,6 +212,9 @@ namespace {
         return "linux-smb:" + hex_encode(root) + ':' + hex_encode(mount_point) + ':' +
                hex_encode(source);
     }
+#elif defined(__APPLE__)
+    struct statfs fs{};
+    if (::fstatfs(descriptor, &fs) == 0) return smb_identity(fs);
 #else
     static_cast<void>(descriptor);
 #endif
@@ -199,6 +222,15 @@ namespace {
 }
 
 } // namespace
+
+#ifdef __APPLE__
+std::optional<std::string> verified_storage_key(const struct statfs &fs) {
+    if (local_mount(fs)) return std::string{};
+    auto key = smb_identity(fs);
+    if (key.empty()) return std::nullopt;
+    return key;
+}
+#endif
 
 ReadOnlySource::ReadOnlySource(Snapshot snapshot)
     : object_(snapshot.object), size_bytes_(snapshot.size_bytes),
@@ -262,8 +294,7 @@ SourceIdentityResult ReadOnlySource::identity_result() const noexcept {
     if (!S_ISREG(status.st_mode) || status.st_size < 0) {
         return {.status = SourceIdentityStatus::changed};
     }
-    const auto modified =
-        static_cast<std::int64_t>(status.st_mtim.tv_sec) * 1'000'000'000LL + status.st_mtim.tv_nsec;
+    const auto modified = posix_identity::timestamp_ns(posix_identity::modified(status));
     try {
         const auto unchanged = static_cast<std::uint64_t>(status.st_size) == size_bytes_ &&
                                modified == modified_unix_ns_ &&
@@ -337,8 +368,7 @@ SourceOpenResult open_read_only_source(const std::filesystem::path &path,
                         .detail = "source exceeds the configured byte limit"};
         return result;
     }
-    const auto modified =
-        static_cast<std::int64_t>(status.st_mtim.tv_sec) * 1'000'000'000LL + status.st_mtim.tv_nsec;
+    const auto modified = posix_identity::timestamp_ns(posix_identity::modified(status));
     result.source = ReadOnlySource(ReadOnlySource::Snapshot{
         .object = static_cast<NativeFileObject>(descriptor),
         .size_bytes = size,
@@ -397,7 +427,7 @@ DirectoryRevisionResult query_directory_revision(const std::filesystem::path &pa
 std::string storage_identity(const NativeFileObject object) noexcept {
     try {
         return object == kInvalidNativeFileObject ? std::string{}
-                                                  : linux_mount_identity(static_cast<int>(object));
+                                                  : mount_identity(static_cast<int>(object));
     } catch (...) {
         return {};
     }
@@ -405,7 +435,7 @@ std::string storage_identity(const NativeFileObject object) noexcept {
 
 std::string storage_identity(const std::filesystem::path &path) noexcept {
     try {
-        return path.empty() ? std::string{} : linux_mount_identity(path);
+        return path.empty() ? std::string{} : mount_identity(path);
     } catch (...) {
         return {};
     }

@@ -12,6 +12,8 @@
 #ifdef __linux__
 #include <sys/prctl.h>
 #include <sys/resource.h>
+#elif defined(__APPLE__)
+#include "posix/macos_controls.hpp"
 #endif
 #include <unistd.h>
 #endif
@@ -44,6 +46,8 @@ namespace {
     }
     static_cast<void>(CloseHandle(token));
     return restricted;
+#elif defined(__APPLE__)
+    return macos_worker_controls();
 #elif defined(__linux__)
     rlimit descriptor_limit{};
     return ::prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 1 &&

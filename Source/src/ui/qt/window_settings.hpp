@@ -25,9 +25,15 @@ struct WindowFavorite {
 // Saved preferences only. Operation journals and live controller state are not part of this value.
 struct WindowSettingsSnapshot {
     QByteArray geometry;
+#ifdef Q_OS_MACOS
+    double main_share{0.62};
+    double favorites_share{0.32};
+    int thumbnail_extent{126};
+#else
     double main_share{0.60};
     double favorites_share{0.30};
     int thumbnail_extent{160};
+#endif
     QString filter;
     int sort_field{};
     int sort_direction{};

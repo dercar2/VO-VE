@@ -334,7 +334,7 @@ void PreviewClient::finish_external_component_refresh(QString ghostscript) {
 }
 
 bool PreviewClient::set_monitor_name(const QString &screen_name) {
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     const auto encoded_name = screen_name.toUtf8();
 #else
     QString monitor_key;

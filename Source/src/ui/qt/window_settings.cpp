@@ -23,9 +23,9 @@ WindowSettingsSnapshot WindowSettings::load(QSettings &settings) {
         ? app_language_from_code(settings.value(QStringLiteral("appearance/language")).toString())
         : app_language_from_locale(QLocale());
     result.geometry = settings.value(QStringLiteral("window/geometry")).toByteArray();
-    result.main_share = settings.value(QStringLiteral("window/mainShare"), 0.60).toDouble();
-    result.favorites_share = settings.value(QStringLiteral("window/favoritesShare"), 0.30).toDouble();
-    result.thumbnail_extent = settings.value(QStringLiteral("catalog/thumbnailExtent"), 160).toInt();
+    result.main_share = settings.value(QStringLiteral("window/mainShare"), result.main_share).toDouble();
+    result.favorites_share = settings.value(QStringLiteral("window/favoritesShare"), result.favorites_share).toDouble();
+    result.thumbnail_extent = settings.value(QStringLiteral("catalog/thumbnailExtent"), result.thumbnail_extent).toInt();
     result.filter = settings.value(QStringLiteral("catalog/filter")).toString();
     result.sort_field = settings.value(QStringLiteral("catalog/sortField"), 0).toInt();
     result.sort_direction = settings.value(QStringLiteral("catalog/sortDirection"), 0).toInt();

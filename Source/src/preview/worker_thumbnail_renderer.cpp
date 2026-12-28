@@ -39,6 +39,8 @@
 #include <fcntl.h>
 #ifdef __linux__
 #include <sys/vfs.h>
+#elif defined(__APPLE__)
+#include "../platform/posix/mount.hpp"
 #endif
 #include <sys/stat.h>
 #include <unistd.h>
@@ -288,6 +290,10 @@ ppm_number(const std::optional<std::string_view> token) noexcept {
     };
     return std::find(strong_filesystems.cbegin(), strong_filesystems.cend(), filesystem.f_type) ==
            strong_filesystems.cend();
+#elif defined(__APPLE__)
+    struct statfs filesystem{};
+    return ::fstatfs(static_cast<int>(source.native_object()), &filesystem) != 0 ||
+           !platform::local_mount(filesystem) || std::string_view(filesystem.f_fstypename) != "apfs";
 #else
     static_cast<void>(source);
     return true;
@@ -407,7 +413,7 @@ bounded_fingerprint(const platform::ReadOnlySource &source, Signature *prefix = 
     return std::ranges::find(extensions, std::u8string_view{extension}) != extensions.end();
 }
 
-void append_environment_path(std::vector<std::filesystem::path> &directories, const char *variable,
+[[maybe_unused]] void append_environment_path(std::vector<std::filesystem::path> &directories, const char *variable,
                              const std::filesystem::path &suffix = {}) {
     const auto *value = std::getenv(variable);
     if (value != nullptr && *value != '\0') {
@@ -421,6 +427,9 @@ void append_environment_path(std::vector<std::filesystem::path> &directories, co
     append_environment_path(directories, "WINDIR", "Fonts");
     append_environment_path(directories, "LOCALAPPDATA", "Microsoft/Windows/Fonts");
     append_environment_path(directories, "APPDATA", "Microsoft/Windows/Fonts");
+#elif defined(__APPLE__)
+    directories.emplace_back("/System/Library/Fonts");
+    directories.emplace_back("/Library/Fonts");
 #else
     directories.emplace_back("/usr/share/fonts");
     directories.emplace_back("/usr/local/share/fonts");
@@ -1075,6 +1084,9 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
         if (rendered.error == worker::SupervisorError::timed_out) {
             return failure(ThumbnailPipelineStatus::processing_timed_out, rendered.detail);
         }
+        if (rendered.error == worker::SupervisorError::memory_limit) {
+            return failure(ThumbnailPipelineStatus::memory_limit, rendered.detail);
+        }
         if (rendered.error == worker::SupervisorError::resource_limit) {
             return failure(ThumbnailPipelineStatus::resource_limit, rendered.detail);
         }
@@ -1359,6 +1371,10 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
     if (supervised.error != worker::SupervisorError::none) {
         const auto startup = classify_worker_startup_failure(supervised, preview_worker);
         const auto status = startup.present() ? ThumbnailPipelineStatus::worker_start_failed
+                            : supervised.error == worker::SupervisorError::memory_limit
+                                ? ThumbnailPipelineStatus::memory_limit
+                            : supervised.error == worker::SupervisorError::resource_limit
+                                ? ThumbnailPipelineStatus::resource_limit
                             : supervised.error == worker::SupervisorError::timed_out
                                 ? ThumbnailPipelineStatus::processing_timed_out
                                 : ThumbnailPipelineStatus::internal_error;
@@ -1479,6 +1495,7 @@ classify_worker_startup_failure(const worker::SupervisorResult &result,
         break;
     case worker::SupervisorError::none:
     case worker::SupervisorError::invalid_request:
+    case worker::SupervisorError::memory_limit:
     case worker::SupervisorError::resource_limit:
         return {};
     }

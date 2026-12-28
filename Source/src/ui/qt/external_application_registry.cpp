@@ -69,6 +69,8 @@ constexpr qsizetype maximumIconBytes = static_cast<qsizetype>(256) * 1024;
     if (suffix != QStringLiteral("exe") && suffix != QStringLiteral("com")) {
         return {};
     }
+#elif defined(Q_OS_MACOS)
+    if (kind != ExternalApplicationKind::executable) return {};
 #else
     if (kind == ExternalApplicationKind::desktop_entry &&
         QFileInfo(cleaned).suffix().compare(QStringLiteral("desktop"), Qt::CaseInsensitive) != 0) {
@@ -81,6 +83,11 @@ constexpr qsizetype maximumIconBytes = static_cast<qsizetype>(256) * 1024;
 [[nodiscard]] QString validated_application_path(const ExternalApplication &application) {
     const auto structural = structural_application_path(application.path, application.kind);
     const QFileInfo info(structural);
+#ifdef Q_OS_MACOS
+    if (info.suffix().compare(QStringLiteral("app"), Qt::CaseInsensitive) == 0) {
+        return info.isDir() && info.isBundle() ? info.canonicalFilePath() : QString{};
+    }
+#endif
     if (structural.isEmpty() || !info.exists() || !info.isFile()) {
         return {};
     }
@@ -239,6 +246,14 @@ bool ExternalApplicationRegistry::launch(const ExternalApplication &application,
     // resource must not freeze the UI before the selected application gets a chance to report it.
     const auto absolute_source = QDir::cleanPath(source);
     bool started{};
+#ifdef Q_OS_MACOS
+    if (executable.endsWith(QStringLiteral(".app"), Qt::CaseInsensitive)) {
+        started = QProcess::startDetached(QStringLiteral("/usr/bin/open"),
+                                          {QStringLiteral("-a"), executable, absolute_source});
+    } else {
+        started = QProcess::startDetached(executable, {absolute_source});
+    }
+#else
     if (application.kind == ExternalApplicationKind::desktop_entry) {
         const auto gio = QStandardPaths::findExecutable(QStringLiteral("gio"));
         if (gio.isEmpty()) {
@@ -252,6 +267,7 @@ bool ExternalApplicationRegistry::launch(const ExternalApplication &application,
     } else {
         started = QProcess::startDetached(executable, {QDir::toNativeSeparators(absolute_source)});
     }
+#endif
     if (!started) {
         if (error != nullptr) {
             *error = QStringLiteral("launch_failed");

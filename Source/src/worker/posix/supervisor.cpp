@@ -23,7 +23,13 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#include <spawn.h>
+#include <sys/event.h>
+#else
 #include <sys/prctl.h>
+#endif
 #include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -35,13 +41,30 @@
 #include <sys/syscall.h>
 #endif
 
-// Undefined in production. The POSIX supervisor test provides this weak hook to keep a
-// terminated child pending long enough to exercise the bounded background retry path.
-extern "C" bool vove_test_force_waitpid_pending(bool background_reaper) noexcept
-    __attribute__((weak));
-
 namespace vove::worker {
+#ifdef VOVE_SUPERVISOR_TEST_HOOKS
+// Installed once by the supervisor test before any worker thread starts.
+bool (*force_waitpid_pending_for_test)(bool) noexcept = nullptr;
+#endif
+
 namespace {
+
+pid_t poll_child(pid_t pid, int *status, [[maybe_unused]] bool background) noexcept {
+#ifdef VOVE_SUPERVISOR_TEST_HOOKS
+    if (force_waitpid_pending_for_test && force_waitpid_pending_for_test(background))
+        return 0;
+#endif
+    const auto waited = ::waitpid(pid, status, WNOHANG);
+#ifdef __APPLE__
+    // The group leader and renderer are separate processes. After a group kill
+    // keep the reservation while the renderer is still finishing kernel I/O.
+    if (waited == pid || (waited < 0 && errno == ECHILD)) {
+        if (::kill(-pid, 0) == 0 || errno != ESRCH) return 0;
+        return pid;
+    }
+#endif
+    return waited;
+}
 
 constexpr int kWorkerSourceFd = 3;
 constexpr int kWorkerOutputFd = 4;
@@ -49,9 +72,15 @@ constexpr int kWorkerProfileFd = 5;
 constexpr int kChildStatusFd = 6;
 constexpr int kFirstTemporaryFd = 16;
 constexpr std::uint32_t kChildFailureMagic = 0x5245564FU;
+#ifndef __APPLE__
 constexpr std::chrono::milliseconds kBubblewrapProbeTimeout{2'000};
+#endif
 constexpr std::chrono::milliseconds kReaperRetryDelay{10};
+#ifdef __APPLE__
+constexpr std::size_t kMaximumOutstandingChildren = 8; // watcher + renderer per slot
+#else
 constexpr std::size_t kMaximumOutstandingChildren = 16;
+#endif
 constexpr int kCancellationPollMs = 25;
 constexpr rlim_t kAnimationCpuSeconds = 3'600;
 
@@ -118,8 +147,8 @@ class UniqueFd {
 
     void reset(const int replacement = -1) noexcept {
         if (descriptor_ >= 0) {
-            while (::close(descriptor_) != 0 && errno == EINTR) {
-            }
+            // Linux releases the descriptor even on EINTR; retrying could close a reused fd.
+            static_cast<void>(::close(descriptor_));
         }
         descriptor_ = replacement;
     }
@@ -158,7 +187,7 @@ struct ChildFailure {
 };
 
 struct SandboxChoice {
-    std::optional<std::filesystem::path> bubblewrap;
+    std::optional<std::filesystem::path> launcher;
     SandboxReport report;
 };
 
@@ -210,7 +239,17 @@ struct FrameIoResult {
         return std::nullopt;
     }
 #endif
-    return SocketPair{.parent = UniqueFd{descriptors[0]}, .child = UniqueFd{descriptors[1]}};
+    SocketPair pair{.parent = UniqueFd{descriptors[0]}, .child = UniqueFd{descriptors[1]}};
+#ifdef __APPLE__
+    // Darwin may still block a large AF_UNIX send with MSG_DONTWAIT alone.
+    // Only the supervisor polls deadlines; leave the decoder's endpoint blocking.
+    const auto flags = ::fcntl(pair.parent.get(), F_GETFL);
+    if (flags < 0 || ::fcntl(pair.parent.get(), F_SETFL, flags | O_NONBLOCK) < 0) {
+        detail = errno_message("setting nonblocking worker transport failed");
+        return std::nullopt;
+    }
+#endif
+    return pair;
 }
 
 [[nodiscard]] std::optional<PipePair> make_pipe(std::string &detail) {
@@ -334,6 +373,56 @@ executable_path(const std::filesystem::path &candidate) {
     return canonical;
 }
 
+#ifdef __APPLE__
+[[nodiscard]] std::vector<std::string>
+launcher_arguments(const std::filesystem::path &launcher, const std::filesystem::path &program,
+                   const std::span<const std::string> child_arguments = {}) {
+    // Bind runtime locations as parameters, never interpolate paths into profile syntax.
+    static constexpr auto profile = R"sb(
+        (version 1)
+        (deny default)
+        (allow process-exec (literal (param "PROGRAM")))
+        (allow sysctl-read)
+        ; dyld opens / during startup. This literal grants no access below it.
+        (allow file-read* (literal "/"))
+        ; CFBundle identifies the enclosing application even when Qt has explicit plugin paths.
+        (allow file-read-metadata
+            (literal (param "BUNDLE"))
+            (literal (param "CONTENTS"))
+            (literal (param "BINDIR")))
+        (allow file-read* (literal (param "INFO")))
+        (allow file-read* file-map-executable
+            (literal (param "PROGRAM"))
+            (subpath (param "FRAMEWORKS"))
+            (subpath (param "PLUGINS"))
+            (subpath "/System/Library")
+            (subpath "/Library/Fonts")
+            (subpath "/usr/lib")
+            (subpath "/usr/share")
+            (literal "/dev/urandom") (literal "/dev/random")
+            (literal "/private/etc/localtime"))
+        (allow file-read* file-write-data (literal "/dev/null"))
+    )sb";
+    auto runtime = program.parent_path().parent_path();
+    auto frameworks = runtime / "Frameworks";
+    auto plugins = runtime / "PlugIns";
+#ifdef VOVE_MAC_QT_SDK
+    if (runtime.filename() != "Contents") {
+        frameworks = std::filesystem::path(VOVE_MAC_QT_SDK) / "lib";
+        plugins = std::filesystem::path(VOVE_MAC_QT_SDK) / "plugins";
+    }
+#endif
+    std::vector<std::string> arguments{launcher.string(), "-D", "PROGRAM=" + program.string(),
+        "-D", "BINDIR=" + program.parent_path().string(),
+        "-D", "CONTENTS=" + runtime.string(),
+        "-D", "BUNDLE=" + runtime.parent_path().string(),
+        "-D", "INFO=" + (runtime / "Info.plist").string(),
+        "-D", "FRAMEWORKS=" + frameworks.string(), "-D", "PLUGINS=" + plugins.string(),
+        "-p", profile, program.string()};
+    arguments.insert(arguments.end(), child_arguments.begin(), child_arguments.end());
+    return arguments;
+}
+#else
 [[nodiscard]] std::optional<std::filesystem::path> find_bubblewrap() {
     constexpr std::array<std::string_view, 3> candidates{"/usr/bin/bwrap", "/bin/bwrap",
                                                          "/usr/local/bin/bwrap"};
@@ -357,7 +446,7 @@ void append_read_only_bind_if_present(std::vector<std::string> &arguments,
 }
 
 [[nodiscard]] std::vector<std::string>
-bubblewrap_arguments(const std::filesystem::path &bubblewrap, const std::filesystem::path &program,
+launcher_arguments(const std::filesystem::path &bubblewrap, const std::filesystem::path &program,
                      const std::span<const std::string> child_arguments = {}) {
     std::vector<std::string> arguments;
     arguments.reserve(48);
@@ -397,6 +486,7 @@ bubblewrap_arguments(const std::filesystem::path &bubblewrap, const std::filesys
     arguments.insert(arguments.end(), child_arguments.begin(), child_arguments.end());
     return arguments;
 }
+#endif
 
 [[nodiscard]] std::vector<char *> argument_pointers(std::vector<std::string> &arguments) {
     std::vector<char *> pointers;
@@ -504,9 +594,10 @@ bubblewrap_arguments(const std::filesystem::path &bubblewrap, const std::filesys
     auto *header = CMSG_FIRSTHDR(&message);
     header->cmsg_level = SOL_SOCKET;
     header->cmsg_type = SCM_RIGHTS;
-    header->cmsg_len = CMSG_LEN(sizeof(int) * object_count);
+    header->cmsg_len = static_cast<decltype(header->cmsg_len)>(CMSG_LEN(sizeof(int) * object_count));
     std::memcpy(CMSG_DATA(header), objects.data(), sizeof(int) * object_count);
-    message.msg_controllen = CMSG_SPACE(sizeof(int) * object_count);
+    message.msg_controllen =
+        static_cast<decltype(message.msg_controllen)>(CMSG_SPACE(sizeof(int) * object_count));
 
     ssize_t sent{};
     do {
@@ -614,8 +705,11 @@ bubblewrap_arguments(const std::filesystem::path &bubblewrap, const std::filesys
 }
 
 [[nodiscard]] bool set_child_limits(const WorkerJob &job, const bool using_bubblewrap) noexcept {
+#ifndef __APPLE__
     const auto memory = static_cast<rlim_t>(std::min<std::uint64_t>(
         job.limits.memory_limit_bytes, static_cast<std::uint64_t>(RLIM_INFINITY)));
+    if (!set_limit_at_most(RLIMIT_AS, memory, memory, 1)) return false;
+#endif
     const auto output = static_cast<rlim_t>(std::min<std::uint64_t>(
         job.limits.maximum_output_bytes, static_cast<std::uint64_t>(RLIM_INFINITY)));
     const auto cpu_seconds =
@@ -630,8 +724,7 @@ bubblewrap_arguments(const std::filesystem::path &bubblewrap, const std::filesys
     // RLIMIT_NPROC counts every thread of the real user, not just this job. Preserve the
     // inherited account limit while bubblewrap starts; a desktop/browser can already exceed 64.
     const auto required_descriptors = static_cast<rlim_t>(using_bubblewrap ? 32 : 6);
-    return set_limit_at_most(RLIMIT_AS, memory, memory, 1) &&
-           set_limit_at_most(RLIMIT_CPU, cpu_seconds, cpu_hard, 1) &&
+    return set_limit_at_most(RLIMIT_CPU, cpu_seconds, cpu_hard, 1) &&
            set_limit_at_most(RLIMIT_FSIZE, output, output, 1) &&
            set_limit_at_most(RLIMIT_NOFILE, 64, 64, required_descriptors) &&
            (using_bubblewrap || set_limit_at_most(RLIMIT_NPROC, 1, 1, 1));
@@ -667,6 +760,21 @@ void report_child_failure(const int status_descriptor, const ChildStage stage,
 }
 
 [[nodiscard]] bool close_unrelated_descriptors() noexcept {
+    for (int fd = kWorkerSourceFd; fd < kChildStatusFd; ++fd) {
+        if (::close(fd) != 0 && errno != EBADF) return false;
+    }
+#ifdef __APPLE__
+    // Enumerate before lowering RLIMIT_NOFILE; reject incomplete snapshots.
+    std::array<proc_fdinfo, 512> fds{};
+    const auto bytes = ::proc_pidinfo(::getpid(), PROC_PIDLISTFDS, 0, fds.data(),
+                                      static_cast<int>(sizeof(fds)));
+    if (bytes <= 0 || static_cast<std::size_t>(bytes) >= sizeof(fds)) return false;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(bytes) / sizeof(proc_fdinfo); ++i) {
+        const auto fd = fds[i].proc_fd;
+        if (fd > kChildStatusFd && ::close(fd) != 0 && errno != EBADF) return false;
+    }
+    return true;
+#else
 #if defined(__linux__) && defined(SYS_close_range)
     if (::syscall(SYS_close_range, static_cast<unsigned int>(kChildStatusFd + 1), UINT_MAX, 0U) ==
         0) {
@@ -690,34 +798,99 @@ void report_child_failure(const int status_descriptor, const ChildStage stage,
         }
     }
     return true;
+#endif
 }
 
-[[noreturn]] void execute_child(const int transport, const int status_descriptor,
-                                const WorkerJob &job, std::vector<std::string> arguments,
-                                const bool using_bubblewrap) noexcept {
-    const auto transport_copy = duplicate_temporary(transport);
-    const auto status_copy = duplicate_temporary(status_descriptor);
-    static_cast<void>(::close(kWorkerSourceFd));
-    static_cast<void>(::close(kWorkerOutputFd));
-    static_cast<void>(::close(kWorkerProfileFd));
-    const auto null_descriptor = ::open("/dev/null", O_RDWR | O_CLOEXEC);
-    if (transport_copy < 0 || status_copy < 0 || null_descriptor < 0) {
-        child_fail(status_descriptor, ChildStage::duplicate_descriptors, errno);
-    }
-
-    if (::setpgid(0, 0) != 0) {
-        child_fail(status_copy, ChildStage::process_group, errno);
-    }
+void prepare_child(int status_copy) noexcept {
+    if (::setpgid(0, 0) != 0) child_fail(status_copy, ChildStage::process_group, errno);
+#ifdef __APPLE__
+    if (::getppid() <= 1) child_fail(status_copy, ChildStage::parent_death, ESRCH);
+#else
     if (::prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || ::getppid() == 1) {
         child_fail(status_copy, ChildStage::parent_death, errno == 0 ? ESRCH : errno);
     }
     if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
         child_fail(status_copy, ChildStage::no_new_privileges, errno);
     }
-    if (!set_child_limits(job, using_bubblewrap)) {
-        child_fail(status_copy, ChildStage::resource_limits, errno);
+#endif
+}
+
+#ifdef __APPLE__
+constexpr int kMacMemoryLimitExit = 124;
+#endif
+
+[[noreturn]] void execute_program(const WorkerJob &job, const std::vector<char *> &pointers,
+                                   const bool launched_with_profile) noexcept {
+    if (!close_unrelated_descriptors()) {
+        child_fail(kChildStatusFd, ChildStage::close_descriptors, errno);
+    }
+    if (!set_child_limits(job, launched_with_profile)) {
+        child_fail(kChildStatusFd, ChildStage::resource_limits, errno);
+    }
+    auto environment = minimal_environment();
+#ifdef __APPLE__
+    // Darwin rejects setrlimit(RLIMIT_AS). Keep the group leader outside the
+    // renderer, drop its document descriptors and watch actual + peak RSS.
+    const auto owner = ::getppid();
+    if (owner <= 1) child_fail(kChildStatusFd, ChildStage::parent_death, ESRCH);
+    pid_t renderer{};
+    const int error = ::posix_spawn(&renderer, pointers.front(), nullptr, nullptr,
+                                    pointers.data(), environment.data());
+    if (error) child_fail(kChildStatusFd, ChildStage::execute, error);
+    ::close(kChildStatusFd);
+    ::close(STDIN_FILENO);
+    ::close(STDOUT_FILENO);
+    const auto memory = job.limits.memory_limit_bytes;
+    const auto queue = ::kqueue();
+    struct kevent change{};
+    EV_SET(&change, static_cast<uintptr_t>(renderer), EVFILT_PROC, EV_ADD | EV_ONESHOT,
+           NOTE_EXIT, 0, nullptr);
+    const bool notify = queue >= 0 && ::kevent(queue, &change, 1, nullptr, 0, nullptr) == 0;
+    int missed{};
+    for (;;) {
+        rusage usage{};
+        int status{};
+        const auto done = ::wait4(renderer, &status, WNOHANG, &usage);
+        if (done == renderer) {
+            if (static_cast<std::uint64_t>(usage.ru_maxrss) > memory) _exit(kMacMemoryLimitExit);
+            if (WIFEXITED(status)) _exit(WEXITSTATUS(status));
+            if (WIFSIGNALED(status)) _exit(128 + WTERMSIG(status));
+            _exit(125);
+        }
+        if (done < 0 && errno != EINTR) _exit(125);
+        proc_taskinfo task{};
+        const auto size = static_cast<int>(sizeof(task));
+        const bool observed = ::proc_pidinfo(renderer, PROC_PIDTASKINFO, 0, &task, size) == size;
+        missed = observed ? 0 : missed + 1;
+        const bool over = observed && task.pti_resident_size > memory;
+        if (over || ::getppid() != owner || missed >= 3) {
+            ::kill(renderer, SIGKILL);
+            while (::waitpid(renderer, nullptr, 0) < 0 && errno == EINTR) {}
+            _exit(over ? kMacMemoryLimitExit : 125);
+        }
+        const timespec delay{.tv_sec = 0, .tv_nsec = 10'000'000};
+        struct kevent event{};
+        if (!notify || ::kevent(queue, nullptr, 0, &event, 1, &delay) < 0) {
+            ::nanosleep(&delay, nullptr);
+        }
+    }
+#else
+    ::execve(pointers.front(), pointers.data(), environment.data());
+    child_fail(kChildStatusFd, ChildStage::execute, errno);
+#endif
+}
+
+[[noreturn]] void execute_child(const int transport, const int status_descriptor,
+                                const WorkerJob &job, const std::vector<char *> &pointers,
+                                const bool using_bubblewrap) noexcept {
+    const auto transport_copy = duplicate_temporary(transport);
+    const auto status_copy = duplicate_temporary(status_descriptor);
+    const auto null_descriptor = ::open("/dev/null", O_RDWR | O_CLOEXEC);
+    if (transport_copy < 0 || status_copy < 0 || null_descriptor < 0) {
+        child_fail(status_descriptor, ChildStage::duplicate_descriptors, errno);
     }
 
+    prepare_child(status_copy);
     if (::dup2(transport_copy, STDIN_FILENO) < 0 || ::dup2(transport_copy, STDOUT_FILENO) < 0) {
         child_fail(status_copy, ChildStage::install_transport, errno);
     }
@@ -727,19 +900,12 @@ void report_child_failure(const int status_descriptor, const ChildStage stage,
     if (::dup2(status_copy, kChildStatusFd) < 0 || !set_close_on_exec(kChildStatusFd, true)) {
         child_fail(status_copy, ChildStage::install_status, errno);
     }
-    if (!close_unrelated_descriptors()) {
-        child_fail(kChildStatusFd, ChildStage::close_descriptors, errno);
-    }
-
-    auto pointers = argument_pointers(arguments);
-    auto environment = minimal_environment();
-    ::execve(pointers.front(), pointers.data(), environment.data());
-    child_fail(kChildStatusFd, ChildStage::execute, errno);
+    execute_program(job, pointers, using_bubblewrap);
 }
 
 [[noreturn]] void execute_external_child(const int source, const int output,
                                          const int status_descriptor, const WorkerJob &job,
-                                         std::vector<std::string> arguments,
+                                         const std::vector<char *> &pointers,
                                          const bool using_bubblewrap) noexcept {
     const auto source_copy = duplicate_temporary(source);
     const auto output_copy = duplicate_temporary(output);
@@ -749,18 +915,7 @@ void report_child_failure(const int status_descriptor, const ChildStage stage,
         child_fail(status_descriptor, ChildStage::duplicate_descriptors, errno);
     }
 
-    if (::setpgid(0, 0) != 0) {
-        child_fail(status_copy, ChildStage::process_group, errno);
-    }
-    if (::prctl(PR_SET_PDEATHSIG, SIGKILL) != 0 || ::getppid() == 1) {
-        child_fail(status_copy, ChildStage::parent_death, errno == 0 ? ESRCH : errno);
-    }
-    if (::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) {
-        child_fail(status_copy, ChildStage::no_new_privileges, errno);
-    }
-    if (!set_child_limits(job, using_bubblewrap)) {
-        child_fail(status_copy, ChildStage::resource_limits, errno);
-    }
+    prepare_child(status_copy);
     if (::dup2(source_copy, STDIN_FILENO) < 0 || ::dup2(output_copy, STDOUT_FILENO) < 0 ||
         ::dup2(null_descriptor, STDERR_FILENO) < 0) {
         child_fail(status_copy, ChildStage::install_transport, errno);
@@ -768,14 +923,7 @@ void report_child_failure(const int status_descriptor, const ChildStage stage,
     if (::dup2(status_copy, kChildStatusFd) < 0 || !set_close_on_exec(kChildStatusFd, true)) {
         child_fail(status_copy, ChildStage::install_status, errno);
     }
-    if (!close_unrelated_descriptors()) {
-        child_fail(kChildStatusFd, ChildStage::close_descriptors, errno);
-    }
-
-    auto pointers = argument_pointers(arguments);
-    auto environment = minimal_environment();
-    ::execve(pointers.front(), pointers.data(), environment.data());
-    child_fail(kChildStatusFd, ChildStage::execute, errno);
+    execute_program(job, pointers, using_bubblewrap);
 }
 
 [[nodiscard]] int decoded_exit_code(const int status) noexcept {
@@ -892,10 +1040,7 @@ class BoundedProcessReaper {
                 int status{};
                 pid_t waited{};
                 do {
-                    waited = vove_test_force_waitpid_pending != nullptr &&
-                                     vove_test_force_waitpid_pending(true)
-                                 ? 0
-                                 : ::waitpid(pending_[index], &status, WNOHANG);
+                    waited = poll_child(pending_[index], &status, true);
                 } while (waited < 0 && errno == EINTR);
 
                 if (waited == 0) {
@@ -934,10 +1079,7 @@ void terminate_process_group(const pid_t pid,
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds{250};
     while (std::chrono::steady_clock::now() < deadline) {
         int status{};
-        const auto waited =
-            vove_test_force_waitpid_pending != nullptr && vove_test_force_waitpid_pending(false)
-                ? 0
-                : ::waitpid(pid, &status, WNOHANG);
+        const auto waited = poll_child(pid, &status, false);
         if (waited == pid || (waited < 0 && errno == ECHILD)) {
             return;
         }
@@ -974,6 +1116,7 @@ wait_for_process(const pid_t pid, const std::chrono::steady_clock::time_point de
     }
 }
 
+#ifndef __APPLE__
 [[nodiscard]] bool probe_bubblewrap(const std::filesystem::path &bubblewrap,
                                     BoundedProcessReaper::Reservation &reservation,
                                     CancellationState *cancel = nullptr) {
@@ -981,7 +1124,8 @@ wait_for_process(const pid_t pid, const std::chrono::steady_clock::time_point de
     if (!true_path.has_value()) {
         return false;
     }
-    auto arguments = bubblewrap_arguments(bubblewrap, *true_path);
+    auto arguments = launcher_arguments(bubblewrap, *true_path);
+    const auto pointers = argument_pointers(arguments);
     const auto pid = ::fork();
     if (pid < 0) {
         return false;
@@ -1002,7 +1146,6 @@ wait_for_process(const pid_t pid, const std::chrono::steady_clock::time_point de
         if (!close_unrelated_descriptors()) {
             _exit(126);
         }
-        auto pointers = argument_pointers(arguments);
         auto environment = minimal_environment();
         ::execve(pointers.front(), pointers.data(), environment.data());
         _exit(127);
@@ -1030,7 +1173,7 @@ wait_for_process(const pid_t pid, const std::chrono::steady_clock::time_point de
 
     const auto bubblewrap = find_bubblewrap();
     if (bubblewrap.has_value() && probe_bubblewrap(*bubblewrap, reservation, cancel)) {
-        choice.bubblewrap = bubblewrap;
+        choice.launcher = bubblewrap;
         choice.report.level = SandboxLevel::strict;
         choice.report.process_contained = true;
         choice.report.identity_restricted = true;
@@ -1046,6 +1189,25 @@ wait_for_process(const pid_t pid, const std::chrono::steady_clock::time_point de
     }
     return choice;
 }
+#else
+[[nodiscard]] SandboxChoice choose_sandbox(BoundedProcessReaper::Reservation &,
+                                           CancellationState * = nullptr) {
+    SandboxChoice choice;
+    choice.launcher = executable_path("/usr/bin/sandbox-exec");
+    if (!choice.launcher) {
+        choice.report.detail = "macOS worker launcher unavailable";
+        return choice;
+    }
+    choice.report.level = SandboxLevel::strict;
+    choice.report.process_contained = true;
+    choice.report.network_isolated = true;
+    choice.report.filesystem_isolated = true;
+    choice.report.resident_memory_monitored = true;
+    choice.report.cpu_limited = true;
+    choice.report.detail = "macOS deny-default profile, process group, CPU limits and RSS monitoring";
+    return choice;
+}
+#endif
 
 [[nodiscard]] std::optional<ChildFailure>
 read_child_status(const int descriptor, const std::chrono::steady_clock::time_point deadline,
@@ -1117,8 +1279,8 @@ launch_worker(const SupervisorRequest &request, const std::filesystem::path &wor
     }
 
     std::vector<std::string> arguments;
-    if (sandbox.bubblewrap.has_value()) {
-        arguments = bubblewrap_arguments(*sandbox.bubblewrap, worker);
+    if (sandbox.launcher.has_value()) {
+        arguments = launcher_arguments(*sandbox.launcher, worker);
     } else {
         arguments.push_back(worker.string());
     }
@@ -1127,6 +1289,7 @@ launch_worker(const SupervisorRequest &request, const std::filesystem::path &wor
         set_cancelled_result(result, request, cancel);
         return std::nullopt;
     }
+    const auto pointers = argument_pointers(arguments);
     const auto pid = ::fork();
     if (pid < 0) {
         result.error = SupervisorError::launch_failed;
@@ -1137,7 +1300,7 @@ launch_worker(const SupervisorRequest &request, const std::filesystem::path &wor
         status->read_end.reset();
         transport->parent.reset();
         execute_child(transport->child.get(), status->write_end.get(), request.job,
-                      std::move(arguments), sandbox.bubblewrap.has_value());
+                      pointers, sandbox.launcher.has_value());
     }
 
     transport->child.reset();
@@ -1350,7 +1513,15 @@ SupervisorResult run_worker_once(const SupervisorRequest &request) {
     }
 
     const auto sandbox = choose_sandbox(*reservation, &cancel);
+#ifndef __APPLE__
     result.sandbox = sandbox.report;
+#else
+    if (!sandbox.launcher) {
+        result.error = SupervisorError::sandbox_unavailable;
+        result.detail = sandbox.report.detail;
+        return result;
+    }
+#endif
     if (cancel.poll()) {
         set_cancelled_result(result, request, cancel);
         return result;
@@ -1375,9 +1546,6 @@ SupervisorResult run_worker_once(const SupervisorRequest &request) {
     if (!child.has_value()) {
         return result;
     }
-    result.sandbox = child->sandbox;
-    if (streaming)
-        result.sandbox.detail += "; GIF CPU lifetime capped at 3600 seconds";
     const auto io_failure = [&](const IoStatus status, std::string detail,
                                 const SupervisorError ordinary_error) {
         if (status == IoStatus::cancelled) {
@@ -1408,14 +1576,22 @@ SupervisorResult run_worker_once(const SupervisorRequest &request) {
         }
         const auto reap_deadline =
             std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds{100});
-        if (const auto exit = wait_for_process(child->pid, reap_deadline); exit.has_value()) {
+        if (const auto exit = wait_for_process(child->pid, reap_deadline, &cancel); exit.has_value()) {
             result.exit_code = *exit;
+#ifdef __APPLE__
+            if (*exit == kMacMemoryLimitExit) {
+                result.error = SupervisorError::memory_limit;
+                result.detail = "worker exceeded the resident memory limit during startup";
+                return result;
+            }
+#endif
             constexpr auto handshake_rejected_exit = 3;
             if (*exit != 0 && *exit != handshake_rejected_exit) {
                 result.error = SupervisorError::worker_crashed;
                 result.detail = "worker exited before completing the handshake";
             }
         } else {
+            if (cancel.stopped) set_cancelled_result(result, request, cancel);
             terminate_process_group(child->pid, *reservation);
         }
         return result;
@@ -1444,6 +1620,9 @@ SupervisorResult run_worker_once(const SupervisorRequest &request) {
     }
 
     result.handshake_completed = true;
+    result.sandbox = child->sandbox;
+    if (streaming)
+        result.sandbox.detail += "; GIF CPU lifetime capped at 3600 seconds";
     if (cancel.poll()) {
         terminate_process_group(child->pid, *reservation);
         set_cancelled_result(result, request, cancel);
@@ -1465,7 +1644,7 @@ SupervisorResult run_worker_once(const SupervisorRequest &request) {
     child_job.profile_token = profile ? static_cast<OpaqueToken>(kWorkerProfileFd) : 0;
     if (streaming) {
         child_job.limits.wall_timeout_ms = static_cast<std::uint32_t>(frame_timeout.count());
-        deadline = std::chrono::steady_clock::now() + frame_timeout;
+        // The first frame shares its deadline with startup and the handshake.
     }
     const auto encoded_job = encode_worker_job(child_job);
     io_status = send_all(child->transport.get(), encoded_job, deadline, result.detail, &cancel);
@@ -1487,6 +1666,22 @@ SupervisorResult run_worker_once(const SupervisorRequest &request) {
         frame = receive_frame(child->transport.get(), deadline, &cancel);
         if (frame.status != IoStatus::success) {
             io_failure(frame.status, std::move(frame.detail), SupervisorError::transport_error);
+#ifdef __APPLE__
+            if (frame.status == IoStatus::closed) {
+                const auto exit = wait_for_process(child->pid,
+                    std::min(deadline, std::chrono::steady_clock::now() + std::chrono::milliseconds{100}),
+                    &cancel);
+                if (exit) {
+                    result.exit_code = *exit;
+                    if (*exit == kMacMemoryLimitExit) {
+                        result.error = SupervisorError::memory_limit;
+                        result.detail = "worker exceeded the resident memory limit";
+                    }
+                    return result;
+                }
+                if (cancel.stopped) set_cancelled_result(result, request, cancel);
+            }
+#endif
             terminate_process_group(child->pid, *reservation);
             return result;
         }
@@ -1587,6 +1782,13 @@ SupervisorResult run_worker_once(const SupervisorRequest &request) {
         return result;
     }
     result.exit_code = *exit;
+#ifdef __APPLE__
+    if (*exit == kMacMemoryLimitExit) {
+        result.error = SupervisorError::memory_limit;
+        result.detail = "worker exceeded the resident memory limit";
+        return result;
+    }
+#endif
     if (*exit != 0) {
         result.error = SupervisorError::worker_crashed;
         result.detail = "worker exited abnormally after returning a result";
@@ -1634,7 +1836,15 @@ ExternalRendererResult run_external_renderer_once(const ExternalRendererRequest 
     }
 
     const auto sandbox = choose_sandbox(*reservation);
+#ifndef __APPLE__
     result.sandbox = sandbox.report;
+#else
+    if (!sandbox.launcher) {
+        result.error = SupervisorError::sandbox_unavailable;
+        result.detail = sandbox.report.detail;
+        return result;
+    }
+#endif
     if (!reservation->active()) {
         result.error = SupervisorError::launch_failed;
         result.detail = "bubblewrap probe did not terminate promptly and was deferred for cleanup";
@@ -1647,8 +1857,8 @@ ExternalRendererResult run_external_renderer_once(const ExternalRendererRequest 
     }
 
     std::vector<std::string> arguments;
-    if (sandbox.bubblewrap.has_value()) {
-        arguments = bubblewrap_arguments(*sandbox.bubblewrap, *executable,
+    if (sandbox.launcher.has_value()) {
+        arguments = launcher_arguments(*sandbox.launcher, *executable,
                                          std::span<const std::string>{request.arguments_utf8});
     } else {
         arguments.reserve(request.arguments_utf8.size() + 1U);
@@ -1674,6 +1884,7 @@ ExternalRendererResult run_external_renderer_once(const ExternalRendererRequest 
                                .limits = request.limits,
                                .page_index = 0,
                                .password_utf8 = {}};
+    const auto pointers = argument_pointers(arguments);
     const auto pid = ::fork();
     if (pid < 0) {
         result.error = SupervisorError::launch_failed;
@@ -1683,7 +1894,7 @@ ExternalRendererResult run_external_renderer_once(const ExternalRendererRequest 
     if (pid == 0) {
         status->read_end.reset();
         execute_external_child(source, output, status->write_end.get(), limits_job,
-                               std::move(arguments), sandbox.bubblewrap.has_value());
+                               pointers, sandbox.launcher.has_value());
     }
     status->write_end.reset();
     static_cast<void>(::setpgid(pid, pid));
@@ -1730,6 +1941,13 @@ ExternalRendererResult run_external_renderer_once(const ExternalRendererRequest 
     result.exit_code = *exit;
     if (*exit != 0) {
         discard_external_output(output);
+#ifdef __APPLE__
+        if (*exit == kMacMemoryLimitExit) {
+            result.error = SupervisorError::memory_limit;
+            result.detail = "external renderer exceeded the resident memory limit";
+            return result;
+        }
+#endif
         result.error = *exit == 128 + SIGXFSZ ? SupervisorError::resource_limit
                                               : SupervisorError::worker_crashed;
         result.detail = *exit == 128 + SIGXFSZ ? "external renderer exceeded the output limit"
@@ -1737,6 +1955,7 @@ ExternalRendererResult run_external_renderer_once(const ExternalRendererRequest 
         return result;
     }
 
+    result.sandbox = sandbox.report;
     if (!external_output_size(output, result.bytes_written, result.detail)) {
         discard_external_output(output);
         result.error = SupervisorError::transport_error;

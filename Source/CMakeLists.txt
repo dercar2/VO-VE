@@ -42,6 +42,34 @@ include(ReleaseOptimization)
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/MuPdfContourLock.cmake")
 find_package(Threads REQUIRED)
 
+if(APPLE)
+    # CLT 16.4 ships the C++20 cancellation types behind a library flag. Probe
+    # first so newer libc++ builds use their ordinary stable implementation.
+    include(CheckCXXSourceCompiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_LIBRARIES Threads::Threads)
+    set(_vove_stop_test [[
+        #include <thread>
+        #include <stop_token>
+        int main() {
+            std::jthread task([](std::stop_token) {});
+            task.request_stop();
+        }
+    ]])
+    check_cxx_source_compiles("${_vove_stop_test}" VOVE_HAS_JTHREAD)
+    if(NOT VOVE_HAS_JTHREAD)
+        set(CMAKE_REQUIRED_FLAGS "-fexperimental-library")
+        check_cxx_source_compiles("${_vove_stop_test}" VOVE_HAS_FLAGGED_JTHREAD)
+        if(NOT VOVE_HAS_FLAGGED_JTHREAD)
+            message(FATAL_ERROR "VO-VE requires C++20 jthread and stop_token on macOS")
+        endif()
+        add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-fexperimental-library>")
+    endif()
+    unset(_vove_stop_test)
+    cmake_pop_check_state()
+endif()
+
 if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     foreach(test_mode IN ITEMS
             pass wrong-version tampered-archive tampered-header
@@ -203,6 +231,9 @@ add_library(vove-color STATIC
 if(WIN32)
     target_sources(vove-color PRIVATE src/color/monitor_profile_windows.cpp)
     target_link_libraries(vove-color PRIVATE gdi32)
+elseif(APPLE)
+    target_sources(vove-color PRIVATE src/color/monitor_profile_macos.cpp)
+    target_link_libraries(vove-color PRIVATE "-framework CoreGraphics" "-framework CoreFoundation")
 else()
     target_sources(vove-color PRIVATE src/color/monitor_profile_posix.cpp)
     target_link_libraries(vove-color PRIVATE ${CMAKE_DL_LIBS})
@@ -455,13 +486,12 @@ if(WIN32)
     target_compile_definitions(vove-worker-supervisor PRIVATE
         _WIN32_WINNT=0x0A00
         WINVER=0x0A00)
-    if(BUILD_TESTING AND VOVE_BUILD_TESTS)
-        target_compile_definitions(vove-worker-supervisor PRIVATE
-            VOVE_SUPERVISOR_TEST_HOOKS=1)
-    endif()
     target_link_libraries(vove-worker-supervisor PRIVATE advapi32 userenv)
 else()
     target_sources(vove-worker-supervisor PRIVATE src/worker/posix/supervisor.cpp)
+endif()
+if(BUILD_TESTING AND VOVE_BUILD_TESTS)
+    target_compile_definitions(vove-worker-supervisor PRIVATE VOVE_SUPERVISOR_TEST_HOOKS=1)
 endif()
 target_link_libraries(vove-worker-supervisor PUBLIC vove-worker-protocol)
 add_library(vove::worker_supervisor ALIAS vove-worker-supervisor)
@@ -647,6 +677,12 @@ if(WIN32)
         user32)
     vove_enable_warnings(vove-everything-helper)
     vove_copy_cxx_runtime(vove-everything-helper)
+elseif(APPLE)
+    add_executable(vove-spotlight-helper src/search/spotlight_helper/main.cpp)
+    target_include_directories(vove-spotlight-helper PRIVATE src/search)
+    target_link_libraries(vove-spotlight-helper PRIVATE vove::search
+        "-framework CoreServices" "-framework CoreFoundation")
+    vove_enable_warnings(vove-spotlight-helper)
 else()
     add_executable(vove-plocate-helper
         src/search/plocate_helper/main.cpp)
@@ -732,7 +768,7 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
         endif()
         add_test(NAME vove-everything-helper-tests COMMAND vove-everything-helper-tests)
         set_tests_properties(vove-everything-helper-tests PROPERTIES TIMEOUT 15)
-    else()
+    elseif(NOT APPLE)
         add_executable(vove-plocate-provider-fixture
             tests/search/plocate_provider_fixture.cpp)
         vove_enable_warnings(vove-plocate-provider-fixture)
@@ -960,6 +996,12 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     add_test(NAME vove-worker-supervisor-tests
         COMMAND vove-worker-supervisor-tests)
     set_tests_properties(vove-worker-supervisor-tests PROPERTIES RUN_SERIAL TRUE)
+    if(APPLE)
+        add_executable(vove-macos-storage-tests tests/platform/macos_storage_test.cpp)
+        target_link_libraries(vove-macos-storage-tests PRIVATE vove::platform)
+        vove_enable_warnings(vove-macos-storage-tests)
+        add_test(NAME vove-macos-storage-tests COMMAND vove-macos-storage-tests)
+    endif()
 
     add_executable(vove-catalog-protocol-tests tests/platform/catalog_protocol_test.cpp)
     target_include_directories(vove-catalog-protocol-tests PRIVATE
@@ -1472,6 +1514,10 @@ endif()
 
 if(VOVE_BUILD_QT_APP)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Gui LinguistTools Network Widgets)
+    if(APPLE AND NOT VOVE_RELEASE_BUILD)
+        get_filename_component(_qt_sdk "${Qt6_DIR}/../../.." REALPATH)
+        target_compile_definitions(vove-worker-supervisor PRIVATE "VOVE_MAC_QT_SDK=\"${_qt_sdk}\"")
+    endif()
     if(BUILD_TESTING AND VOVE_BUILD_TESTS)
         find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
     endif()
@@ -1763,6 +1809,14 @@ if(VOVE_BUILD_QT_APP)
     target_include_directories(vove-cdr-worker PRIVATE src/worker)
     target_link_libraries(vove-cdr-worker PRIVATE
         vove-cdr-executor vove::worker_runtime)
+    if(APPLE)
+        target_link_libraries(vove-cdr-worker PRIVATE Qt6::Core)
+        if(NOT VOVE_RELEASE_BUILD)
+            foreach(target vove-cdr-worker vove-raster-worker)
+                target_compile_definitions(${target} PRIVATE "VOVE_MAC_QT_SDK=\"${_qt_sdk}\"")
+            endforeach()
+        endif()
+    endif()
     vove_enable_warnings(vove-cdr-worker)
     if(MINGW)
         target_link_options(vove-cdr-worker PRIVATE -static)
@@ -1858,6 +1912,7 @@ if(VOVE_BUILD_QT_APP)
                 "-DVOVE_MUPDF_SOURCE_ARCHIVE=${VOVE_MUPDF_SOURCE_ARCHIVE}"
                 "-DVOVE_MUPDF_LIBRARY=${VOVE_MUPDF_LIBRARY}"
                 "-DVOVE_MUPDF_THIRD_LIBRARY=${VOVE_MUPDF_THIRD_LIBRARY}"
+                "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/VerifyMuPdfContour.cmake"
             COMMENT "Verifying the pinned MuPDF contour"
             VERBATIM)
@@ -2299,6 +2354,7 @@ foreach(vove_runtime_target IN ITEMS
         vove-catalog-helper
         vove-fileop-helper
         vove-preview-helper
+        vove-spotlight-helper
         vove-raster-worker
         vove-xcf-worker
         vove-document-worker
@@ -2327,8 +2383,11 @@ if(VOVE_RELEASE_BUILD)
         message(FATAL_ERROR
             "VOVE_RELEASE_BUILD requires the Qt application, MuPDF PDF/AI worker and resvg SVG worker")
     endif()
-    if(UNIX AND NOT APPLE AND NOT VOVE_EXPECT_STRICT_SANDBOX)
-        message(FATAL_ERROR "Linux release builds require the strict bubblewrap contract")
+    if(UNIX AND NOT VOVE_EXPECT_STRICT_SANDBOX)
+        message(FATAL_ERROR "Unix release builds require the strict worker sandbox")
+    endif()
+    if(APPLE)
+        configure_file(packaging/macos/Info.plist.in Info.plist @ONLY)
     endif()
 
     set(vove_required_runtime_targets
@@ -2344,6 +2403,8 @@ if(VOVE_RELEASE_BUILD)
         vove-svg-worker)
     if(WIN32)
         list(APPEND vove_required_runtime_targets vove-everything-helper)
+    elseif(APPLE)
+        list(APPEND vove_required_runtime_targets vove-spotlight-helper)
     elseif(UNIX AND NOT APPLE)
         list(APPEND vove_required_runtime_targets vove-plocate-helper)
     endif()

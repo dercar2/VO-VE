@@ -21,6 +21,8 @@
 #define NOMINMAX
 #include <windows.h>
 #include <bcrypt.h>
+#elif defined(__APPLE__)
+#include <stdlib.h>
 #else
 #include <cerrno>
 #include <sys/random.h>
@@ -594,6 +596,8 @@ bool generate_directory_transfer_ownership_token(DirectoryTransferOwnershipToken
             error = std::make_error_code(std::errc::io_error);
             return false;
         }
+#elif defined(__APPLE__)
+        ::arc4random_buf(token.data(), token.size());
 #else
         std::size_t offset{};
         while (offset < token.size()) {

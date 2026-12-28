@@ -21,9 +21,11 @@
 #include <utility>
 #include <vector>
 
-#ifdef __linux__
-#include <linux/magic.h>
-#include <sys/vfs.h>
+#include "posix/mount.hpp"
+#include "flush_file.hpp"
+#ifdef __APPLE__
+#include "macos_attributes.hpp"
+#include <sys/attr.h>
 #endif
 
 namespace vove::fileops::detail {
@@ -123,19 +125,38 @@ class ScopedDescriptor final {
     }
 }
 
+[[nodiscard]] int preserve_modified_time(int descriptor, const struct stat &source) noexcept {
+#ifdef __APPLE__
+    struct statfs filesystem{};
+    if (::fstatfs(descriptor, &filesystem) != 0)
+        return errno;
+    if (std::string_view(filesystem.f_fstypename) == "apfs") {
+        // APFS can backdate birth time along with mtime. Set both together so
+        // the reserved identity survives normal copies and interrupted streams.
+        struct stat target{};
+        if (::fstat(descriptor, &target) != 0)
+            return errno;
+        struct attrlist attributes{};
+        attributes.bitmapcount = ATTR_BIT_MAP_COUNT;
+        attributes.commonattr = ATTR_CMN_CRTIME | ATTR_CMN_MODTIME;
+        std::array<timespec, 2> dates{target.st_birthtimespec, source.st_mtimespec};
+        return ::fsetattrlist(descriptor, &attributes, dates.data(), sizeof(dates), 0) == 0
+                   ? 0
+                   : errno;
+    }
+#endif
+    const std::array<timespec, 2> times{timespec{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
+                                        platform::posix_identity::modified(source)};
+    return ::futimens(descriptor, times.data()) == 0 ? 0 : errno;
+}
+
 [[nodiscard]] bool cifs_timestamp_fallback_allowed(const int descriptor, const int code) noexcept {
-#ifdef __linux__
     if (code != EPERM && code != EACCES && code != EINVAL && code != EOPNOTSUPP) {
         return false;
     }
     struct statfs filesystem{};
     return descriptor >= 0 && ::fstatfs(descriptor, &filesystem) == 0 &&
-           (filesystem.f_type == CIFS_SUPER_MAGIC || filesystem.f_type == SMB2_SUPER_MAGIC);
-#else
-    static_cast<void>(descriptor);
-    static_cast<void>(code);
-    return false;
-#endif
+           platform::smb_mount(filesystem);
 }
 
 [[nodiscard]] FileTransferStreamResult failure(const FileTransferStreamRequest &request,
@@ -190,7 +211,7 @@ class ScopedDescriptor final {
 
 [[nodiscard]] SourceSnapshot snapshot(const struct stat &status, const int descriptor) {
     return {.size_bytes = static_cast<std::uint64_t>(status.st_size),
-            .modified_unix_ns = timestamp_ns(status.st_mtim),
+            .modified_unix_ns = timestamp_ns(platform::posix_identity::modified(status)),
             .source_revision_utf8 = revision(status, descriptor)};
 }
 
@@ -277,18 +298,8 @@ struct PathResult {
 }
 
 [[nodiscard]] bool descriptor_is_cifs(const int descriptor) noexcept {
-#ifdef __linux__
     struct statfs filesystem{};
-    if (::fstatfs(descriptor, &filesystem) != 0) {
-        return false;
-    }
-    constexpr auto cifsMagic = static_cast<decltype(filesystem.f_type)>(0xFF534D42UL);
-    constexpr auto smb2Magic = static_cast<decltype(filesystem.f_type)>(0xFE534D42UL);
-    return filesystem.f_type == cifsMagic || filesystem.f_type == smb2Magic;
-#else
-    static_cast<void>(descriptor);
-    return false;
-#endif
+    return ::fstatfs(descriptor, &filesystem) == 0 && platform::smb_mount(filesystem);
 }
 
 enum class ExactNameState : std::uint8_t {
@@ -573,6 +584,12 @@ class PosixFileAuditSession final : public FileTransferStreamSession {
             }
         }
 
+        auto proof = digest.digest();
+#ifdef __APPLE__
+        if (const auto code = posix::attribute_proof(source_.get(), proof)) {
+            return audit_failure(code, "could not verify published macOS file attributes");
+        }
+#endif
         const auto current = snapshot_for_descriptor(source_.get());
         const auto named = name_names_descriptor(source_chain_.front().descriptor.get(),
                                                  request_.source.filename(), source_.get());
@@ -598,7 +615,7 @@ class PosixFileAuditSession final : public FileTransferStreamSession {
                 .evidence = OperationEvidence::committed,
                 .source_snapshot = current.snapshot,
                 .temp_snapshot = current.snapshot,
-                .content_sha256 = digest.digest(),
+                .content_sha256 = proof,
                 .bytes_written = total,
                 .detail_utf8 = {}};
     }
@@ -704,15 +721,18 @@ class PosixFileTransferSession final : public FileTransferStreamSession {
                                       "source ended before the expected content was read");
         }
 
+        auto proof = digest.digest();
+#ifdef __APPLE__
+        if (const auto code = posix::copy_attributes(source_.get(), temp_.get(), proof)) {
+            return stream_failure(code, "could not preserve macOS file attributes");
+        }
+#endif
         const auto sourceState = verify_source();
         if (!sourceState.ok()) {
             return sourceState;
         }
-        const std::array<timespec, 2> times{timespec{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
-                                            source_snapshot_.status.st_mtim};
         bool timestampPreserved = true;
-        if (::futimens(temp_.get(), times.data()) != 0) {
-            const auto code = errno;
+        if (const auto code = preserve_modified_time(temp_.get(), source_snapshot_.status)) {
             if (!cifs_timestamp_fallback_allowed(temp_.get(), code)) {
                 return stream_failure(code, "temporary destination timestamp could not be set");
             }
@@ -720,7 +740,7 @@ class PosixFileTransferSession final : public FileTransferStreamSession {
         }
         int syncResult{};
         do {
-            syncResult = ::fsync(temp_.get());
+            syncResult = posix::flush_file(temp_.get());
         } while (syncResult != 0 && errno == EINTR);
         if (syncResult != 0) {
             return stream_failure(errno, "temporary destination flush failed");
@@ -758,7 +778,7 @@ class PosixFileTransferSession final : public FileTransferStreamSession {
         result.evidence = OperationEvidence::committed;
         result.source_snapshot = source_snapshot_.snapshot;
         result.temp_snapshot = tempSnapshot.snapshot;
-        result.content_sha256 = digest.digest();
+        result.content_sha256 = proof;
         result.bytes_written = total;
         if (!timestampPreserved) {
             result.detail_utf8 = "SMB storage did not permit preserving the source timestamp";
@@ -960,7 +980,7 @@ FileTransferBeginResult begin_file_transfer_stream(const FileTransferStreamReque
         const auto markerError = write_all(temp.get(), std::span<const std::byte>(marker));
         int fileSync{};
         do {
-            fileSync = markerError == 0 ? ::fsync(temp.get()) : -1;
+            fileSync = markerError == 0 ? posix::flush_file(temp.get()) : -1;
         } while (markerError == 0 && fileSync != 0 && errno == EINTR);
         const auto syncError = markerError != 0 ? markerError : (fileSync == 0 ? 0 : errno);
         if (syncError != 0) {

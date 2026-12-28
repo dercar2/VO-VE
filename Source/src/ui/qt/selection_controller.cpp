@@ -477,7 +477,11 @@ void SelectionController::reveal_file_in_file_manager(const QString &path) {
 void SelectionController::prompt_add_external_application(const QString &file_path) {
     if (!callbacks_.native_open_allowed || !callbacks_.native_open_allowed() || !view_) return;
     const auto path = QFileDialog::getOpenFileName(view_, tr("Add Application"),
+#ifdef Q_OS_MACOS
+        QStringLiteral("/Applications"), QStringLiteral("*.app"));
+#else
         QStandardPaths::writableLocation(QStandardPaths::ApplicationsLocation));
+#endif
     if (path.isEmpty()) return;
     const auto result = register_external_application({.name = {}, .path = path, .icon_png = application_icon_png(path)});
     if (result != AddExternalApplicationResult::added) {

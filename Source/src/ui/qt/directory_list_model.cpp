@@ -71,6 +71,7 @@ QVariant DirectoryListModel::data(const QModelIndex &index, const int role) cons
     case SourceColorProfileRole:
     case SourceProfileFingerprintRole:
     case PreviewProvenanceRole:
+    case HasSubfoldersRole:
     case StartupDiagnosticRole: {
         const auto found = previews_.constFind(static_cast<qulonglong>(entry->id));
         if (found == previews_.cend() || found->source_size != entry->size_bytes ||
@@ -83,6 +84,9 @@ QVariant DirectoryListModel::data(const QModelIndex &index, const int role) cons
         }
         if (role == PreviewStatusRole) {
             return found->status;
+        }
+        if (role == HasSubfoldersRole) {
+            return entry->kind == core::EntryKind::directory && found->has_subfolders;
         }
         if (role == StartupDiagnosticRole) {
             return found->status ==
@@ -425,21 +429,31 @@ void DirectoryListModel::set_preview(const qulonglong id, const qulonglong sourc
                                      QString source_color_profile,
                                      QString source_profile_fingerprint, const int provenance,
                                      preview::WorkerStartupDiagnostic startup_diagnostic) {
+    set_preview(id, {.source_size = source_size, .modified_unix_ns = modified_unix_ns,
+                     .source_revision = std::move(source_revision), .image = std::move(image),
+                     .status = status, .presentation_edge = presentation_edge, .page_count = page_count,
+                     .source_color_model = std::move(source_color_model),
+                     .source_color_profile = std::move(source_color_profile),
+                     .source_profile_fingerprint = std::move(source_profile_fingerprint),
+                     .provenance = provenance, .startup_diagnostic = startup_diagnostic});
+}
+
+void DirectoryListModel::set_preview(const qulonglong id, PreviewRecord record) {
     const auto row = row_for_id(id);
     if (row < 0) {
         return;
     }
     const auto *entry = entry_at(index(row, 0));
-    if (entry == nullptr || entry->size_bytes != source_size ||
-        entry->modified_unix_ns != modified_unix_ns ||
-        QString::fromUtf8(entry->source_revision_utf8) != source_revision) {
+    if (entry == nullptr || entry->size_bytes != record.source_size ||
+        entry->modified_unix_ns != record.modified_unix_ns ||
+        QString::fromUtf8(entry->source_revision_utf8) != record.source_revision) {
         return;
     }
-    const auto response_status = static_cast<preview::helper_protocol::ResponseStatus>(status);
+    const auto response_status = static_cast<preview::helper_protocol::ResponseStatus>(record.status);
     if (response_status != preview::helper_protocol::ResponseStatus::worker_start_failed ||
-        !startup_diagnostic.valid())
-        startup_diagnostic = {};
-    const auto empty_folder = entry->kind == core::EntryKind::directory && image.isNull() &&
+        !record.startup_diagnostic.valid())
+        record.startup_diagnostic = {};
+    const auto empty_folder = entry->kind == core::EntryKind::directory && record.image.isNull() &&
                               response_status == preview::helper_protocol::ResponseStatus::success_decoded;
     const auto invalidates_pixels = empty_folder ||
         response_status == preview::helper_protocol::ResponseStatus::source_changed ||
@@ -451,9 +465,10 @@ void DirectoryListModel::set_preview(const qulonglong id, const qulonglong sourc
         response_status == preview::helper_protocol::ResponseStatus::timed_out ||
         response_status == preview::helper_protocol::ResponseStatus::source_unavailable;
     const auto existing = previews_.constFind(id);
-    if (image.isNull() && existing != previews_.cend() && existing->source_size == source_size &&
-        existing->modified_unix_ns == modified_unix_ns &&
-        existing->source_revision == source_revision && !existing->image.isNull()) {
+    const bool same_source = existing != previews_.cend() && existing->source_size == record.source_size &&
+        existing->modified_unix_ns == record.modified_unix_ns &&
+        existing->source_revision == record.source_revision;
+    if (record.image.isNull() && same_source && !existing->image.isNull()) {
         if (marks_preserved_pixels_offline) {
             auto preserved = *existing;
             preserved.status =
@@ -467,29 +482,16 @@ void DirectoryListModel::set_preview(const qulonglong id, const qulonglong sourc
             return;
         }
     }
-    if (!invalidates_pixels && existing != previews_.cend() &&
-        existing->source_size == source_size && existing->modified_unix_ns == modified_unix_ns &&
-        existing->source_revision == source_revision &&
-        existing->presentation_edge > presentation_edge && !existing->image.isNull()) {
+    if (!invalidates_pixels && same_source &&
+        existing->presentation_edge > record.presentation_edge && !existing->image.isNull()) {
         return;
     }
-    previews_.insert(id, {.source_size = source_size,
-                          .modified_unix_ns = modified_unix_ns,
-                          .source_revision = std::move(source_revision),
-                          .image = std::move(image),
-                          .status = status,
-                          .presentation_edge = presentation_edge,
-                          .page_count = page_count,
-                          .source_color_model = std::move(source_color_model),
-                          .source_color_profile = std::move(source_color_profile),
-                          .source_profile_fingerprint = std::move(source_profile_fingerprint),
-                          .provenance = provenance,
-                          .startup_diagnostic = startup_diagnostic});
+    previews_.insert(id, std::move(record));
     const auto changed = index(row, 0);
     emit dataChanged(changed, changed,
                      {ThumbnailRole, PreviewStatusRole, PageCountRole, SourceColorModelRole,
                       SourceColorProfileRole, SourceProfileFingerprintRole, PreviewProvenanceRole,
-                      StartupDiagnosticRole, Qt::ToolTipRole});
+                      StartupDiagnosticRole, HasSubfoldersRole, Qt::ToolTipRole});
 }
 
 void DirectoryListModel::clear_preview(const qulonglong id) {
@@ -502,7 +504,7 @@ void DirectoryListModel::clear_preview(const qulonglong id) {
         emit dataChanged(changed, changed,
                          {ThumbnailRole, PreviewStatusRole, PageCountRole, SourceColorModelRole,
                           SourceColorProfileRole, SourceProfileFingerprintRole,
-                          PreviewProvenanceRole, StartupDiagnosticRole, Qt::ToolTipRole});
+                          PreviewProvenanceRole, StartupDiagnosticRole, HasSubfoldersRole, Qt::ToolTipRole});
     }
 }
 
@@ -520,7 +522,7 @@ QList<qulonglong> DirectoryListModel::clear_previews_with_status(const int statu
         emit dataChanged(index(0, 0), index(rowCount() - 1, 0),
                          {ThumbnailRole, PreviewStatusRole, PageCountRole, SourceColorModelRole,
                           SourceColorProfileRole, SourceProfileFingerprintRole,
-                          PreviewProvenanceRole, StartupDiagnosticRole, Qt::ToolTipRole});
+                          PreviewProvenanceRole, StartupDiagnosticRole, HasSubfoldersRole, Qt::ToolTipRole});
     }
     return removed;
 }
@@ -534,7 +536,7 @@ void DirectoryListModel::clear_previews() {
         emit dataChanged(index(0, 0), index(rowCount() - 1, 0),
                          {ThumbnailRole, PreviewStatusRole, PageCountRole, SourceColorModelRole,
                           SourceColorProfileRole, SourceProfileFingerprintRole,
-                          PreviewProvenanceRole, StartupDiagnosticRole, Qt::ToolTipRole});
+                          PreviewProvenanceRole, StartupDiagnosticRole, HasSubfoldersRole, Qt::ToolTipRole});
     }
 }
 

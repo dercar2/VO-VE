@@ -9,6 +9,9 @@ namespace vove::fileops::detail {
 
 [[nodiscard]] OperationResult rename_no_replace(const RenameRequest &request);
 [[nodiscard]] OperationResult verify_rename_destination_anchor(const RenameRequest &request);
+#ifdef __APPLE__
+[[nodiscard]] bool local_alias_rename_published(const RenameRequest &request);
+#endif
 [[nodiscard]] OperationResult permanent_delete_remote(const DeleteRequest &request);
 [[nodiscard]] OperationResult create_directory_relative(const CreateDirectoryRequest &request);
 [[nodiscard]] OperationResult
@@ -17,7 +20,7 @@ verify_private_empty_directory_relative(const CreateDirectoryRequest &request);
 remove_empty_directory_relative(const CreateDirectoryRequest &request);
 
 #ifdef VOVE_FILEOP_TEST_HOOKS
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
 void set_observed_smb_key_for_test(const char *key) noexcept;
 #endif
 using BeforeDirectoryPinHook = void (*)(const std::filesystem::path &source_path);

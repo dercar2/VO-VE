@@ -15,7 +15,11 @@ int main(int argc, char *argv[]) {
     if (argc == 3 && std::strcmp(argv[1], "watch-directory") == 0) {
         return vove::ui::run_directory_watch_helper(argc, argv);
     }
+#ifdef Q_OS_MACOS
+    QCoreApplication application(argc, argv);
+#else
     QGuiApplication application(argc, argv);
+#endif
     const auto arguments = application.arguments();
     if (arguments.size() != 3) {
         return EXIT_FAILURE;
@@ -26,7 +30,12 @@ int main(int argc, char *argv[]) {
         return EXIT_FAILURE;
     }
     if (action == QStringLiteral("open")) {
+#ifdef Q_OS_MACOS
+        return QProcess::execute(QStringLiteral("/usr/bin/open"), {path}) == 0
+                   ? EXIT_SUCCESS : EXIT_FAILURE;
+#else
         return QDesktopServices::openUrl(QUrl::fromLocalFile(path)) ? EXIT_SUCCESS : EXIT_FAILURE;
+#endif
     }
     if (action != QStringLiteral("reveal")) {
         return EXIT_FAILURE;
@@ -38,6 +47,9 @@ int main(int argc, char *argv[]) {
                        explorer, {QStringLiteral("/select,") + QDir::toNativeSeparators(path)})
                ? EXIT_SUCCESS
                : EXIT_FAILURE;
+#elif defined(Q_OS_MACOS)
+    return QProcess::execute(QStringLiteral("/usr/bin/open"), {QStringLiteral("-R"), path}) == 0
+               ? EXIT_SUCCESS : EXIT_FAILURE;
 #else
     const auto parent = QFileInfo(path).absolutePath();
     return QDesktopServices::openUrl(QUrl::fromLocalFile(parent)) ? EXIT_SUCCESS : EXIT_FAILURE;

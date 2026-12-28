@@ -1,0 +1,44 @@
+VO-VE 1.2.2 for macOS - Alpha 1 - source kit
+
+The Source directory is the production subset of the input tree for both
+images. It deliberately omits test fixtures, benchmarks and private material.
+This kit builds release binaries; the developer-only verify, test-desktop
+and test-package targets need the full test tree.
+
+Prerequisites: macOS 15, Apple CLT 16.4 (SDK 15.5), Bash, CMake, Ninja,
+Python 3 with Meson 1.9.2, NASM 3.02, Rust 1.98.0/Cargo, the official Qt
+6.10.3 macOS desktop SDK (universal Qt Base, Qt Image Formats and Linguist
+tools, including macdeployqt and lrelease). The SDK, build tools and
+optional Ghostscript are not runtime files supplied by this kit.
+
+In the Dependencies directory the upstream source archives retain their
+original names. The Qt modules are included as source, not a built SDK.
+Use the source tarballs directly, without modifying or recompressing them.
+Rust crate sources are in crates/. For an offline build, use Cargo's
+vendoring format based on Source/third_party/resvg_bridge/Cargo.lock
+and place the resulting directory at Dependencies/vendor. Alternatively,
+populate the local Cargo cache for that lockfile before the frozen build.
+
+From the unzipped kit, choose a fresh, writable, local build directory.
+Set CMAKE_PREFIX_PATH to the installed macOS Qt SDK, and ensure the
+compilers and tools are on PATH. The following builds for the host:
+
+  export CMAKE_PREFIX_PATH="/path/to/Qt/6.10.3/macos"
+  export VOVE_MAC_ARCHIVES="$PWD/Dependencies"
+  export VOVE_MAC_BUILD_DIR="$PWD/out"
+  export MACOSX_DEPLOYMENT_TARGET=15.0 SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+  export VOVE_MAC_ARCH="$(uname -m)"
+  core="$VOVE_MAC_BUILD_DIR/core"
+  if [ "$VOVE_MAC_ARCH" != "$(uname -m)" ]; then core="$VOVE_MAC_BUILD_DIR/cross-$VOVE_MAC_ARCH/core"; fi
+  cmake -S Source -B "$core" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_OSX_ARCHITECTURES="$VOVE_MAC_ARCH" -DVOVE_BUILD_TESTS=OFF \
+    -DBUILD_TESTING=OFF -DVOVE_BUILD_BENCHMARKS=OFF -DVOVE_BUILD_QT_APP=OFF
+  bash Source/scripts/build_macos.sh deps
+  bash Source/scripts/build_macos.sh release
+  bash Source/scripts/build_macos.sh package
+
+For an Intel host targeting Apple Silicon set VOVE_MAC_ARCH=arm64 before
+selecting the core directory, and install Rust's aarch64-apple-darwin target.
+The last command prints the path to the locally signed VO-VE.app.
+The same package and scripts are used on both architectures. Do not mix
+architecture-specific build caches or binary libraries.

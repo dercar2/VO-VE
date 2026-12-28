@@ -64,6 +64,10 @@ set(_smoke_cmake_args
   "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF"
   "-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF")
 
+if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+  list(APPEND _common_cmake_args "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
+  list(APPEND _smoke_cmake_args "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
+endif()
 if(CMAKE_TOOLCHAIN_FILE)
   list(APPEND _common_cmake_args "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
   list(APPEND _smoke_cmake_args "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
@@ -151,7 +155,7 @@ ExternalProject_Add(vove_webp_decode_smoke
   USES_TERMINAL_BUILD TRUE
   USES_TERMINAL_TEST TRUE)
 
-add_custom_target(vove-webp-decode-verify ALL
+add_custom_target(vove-webp-decode-audit
   COMMAND "${CMAKE_COMMAND}"
     "-DWEBP_CACHE=${_webp_build_dir}/CMakeCache.txt"
     "-DWEBP_BUILD_DIR=${_webp_build_dir}"
@@ -165,5 +169,8 @@ add_custom_target(vove-webp-decode-verify ALL
     "-DMAX_INSTALLED_KIB=${VOVE_WEBP_MAX_INSTALLED_KIB}"
     "-DNM=${CMAKE_NM}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/verify-contour.cmake"
-  DEPENDS vove_webp_decode_smoke
+  DEPENDS vove_webp_decode_relocate
   VERBATIM)
+
+add_custom_target(vove-webp-decode-verify ALL
+  DEPENDS vove-webp-decode-audit vove_webp_decode_smoke)

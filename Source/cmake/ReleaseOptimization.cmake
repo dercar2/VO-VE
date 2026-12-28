@@ -11,7 +11,11 @@ if(VOVE_RELEASE_SECTION_GC AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     add_compile_options(
         "$<$<CONFIG:Release>:-ffunction-sections>"
         "$<$<CONFIG:Release>:-fdata-sections>")
-    add_link_options("$<$<CONFIG:Release>:-Wl,--gc-sections>")
+    if(APPLE)
+        add_link_options("$<$<CONFIG:Release>:-Wl,-dead_strip>")
+    else()
+        add_link_options("$<$<CONFIG:Release>:-Wl,--gc-sections>")
+    endif()
 endif()
 
 if(VOVE_RELEASE_IPO)
@@ -27,7 +31,10 @@ function(vove_release_link_map target)
         return()
     endif()
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
-        if(WIN32)
+        if(APPLE)
+            target_link_options("${target}" PRIVATE
+                "$<$<CONFIG:Release>:-Wl,-map,$<TARGET_FILE_DIR:${target}>/${target}.map>")
+        elseif(WIN32)
             target_link_options("${target}" PRIVATE
                 "$<$<CONFIG:Release>:-Wl,-Map,$<TARGET_FILE_DIR:${target}>/${target}.map>")
         else()

@@ -30,6 +30,8 @@
 #include <csignal>
 #include <sys/prctl.h>
 #include <unistd.h>
+#elif defined(__APPLE__)
+#include "../../platform/posix/macos_parent.hpp"
 #endif
 
 namespace {
@@ -44,6 +46,8 @@ void use_binary_stdio() {
 bool arm_parent_death() {
 #ifdef __linux__
     return prctl(PR_SET_PDEATHSIG, SIGKILL) == 0 && getppid() != 1;
+#elif defined(__APPLE__)
+    return vove::platform::watch_parent();
 #else
     return true;
 #endif

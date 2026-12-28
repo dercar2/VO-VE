@@ -43,6 +43,8 @@ constexpr std::string_view kProtocolMarker{"VOVEDIAG/1"};
 constexpr std::string_view platform_name() noexcept {
 #ifdef _WIN32
     return "windows";
+#elif defined(__APPLE__)
+    return "macos";
 #else
     return "linux";
 #endif
@@ -290,6 +292,11 @@ bool DiagnosticSink::activate_from_environment() noexcept {
             return false;
         }
         candidate->endpoint = raw;
+#ifdef __APPLE__
+        // Darwin can deliver SIGPIPE outside the thread that blocked it.
+        if (::fcntl(raw, F_SETNOSIGPIPE, 1) == -1)
+            return false;
+#endif
         const auto descriptor_flags = ::fcntl(raw, F_GETFD);
         const auto status_flags = ::fcntl(raw, F_GETFL);
         if (descriptor_flags == -1 || status_flags == -1 ||
