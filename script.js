@@ -79,12 +79,12 @@ async function showInterface(theme, target, manual = false) {
     for (const option of platformSwitch.querySelectorAll('button')) {
       option.setAttribute('aria-pressed', String(option.value === platform));
     }
-    for (const link of movies) {
+    for (const link of tours) {
       const name = link === searchFilm ? 'filter' : 'folders';
-      link.href = new URL(name + '.mp4?v=50fps', base).href;
+      link.href = new URL('screen-' + name + '.webp', base).href;
       link.querySelector('source').srcset = new URL('screen-' + name + '.webp', base).href;
       link.querySelector('img').src = new URL(name + '-start.webp', base).href;
-      syncMovie(link);
+      syncTour(link);
     }
     const workspace = document.querySelector('.workspace');
     workspace.href = new URL('screen-holiday.webp', base).href;
@@ -259,99 +259,184 @@ tabs.forEach((tab, index) => {
 const viewer = document.querySelector('dialog');
 const full = viewer.querySelector('img');
 const searchFilm = document.querySelector('.shot.search');
-const movies = document.querySelectorAll('.demo-film');
-const nearbyMovies = new Set();
-const movieSources = new WeakMap();
-let enlargedMovie;
+const tours = document.querySelectorAll('.demo-film');
+const nearby = new Set();
+const scenesByLink = new WeakMap();
+let enlargedTour;
 
-function createMovie(search) {
-  const video = document.createElement('video');
-  video.muted = video.defaultMuted = video.loop = video.playsInline = true;
-  video.hidden = true;
-  video.setAttribute('aria-hidden', 'true');
-  video.addEventListener('playing', () => {
-    video.hidden = false;
-  });
-  video.addEventListener('error', () => { video.hidden = true; });
+function layer(parent, name, style = {}) {
+  const part = document.createElement('div');
+  part.className = name;
+  Object.assign(part.style, style);
+  parent.append(part);
+  return part;
+}
+const pct = (n, extent) => n * 100 / extent + '%';
+const texture = src => 'url("' + src + '")';
+
+// Each layer uses the same clock. A still frame costs no JavaScript per repaint.
+function composeTour(scene, search) {
+  const {stage, start, steps, result, mac} = scene;
+  const duration = search ? 11040 : 14860;
+  const animate = (element, cues) => {
+    const frames = cues.map(([ms, props, easing = 'ease-in-out']) => ({offset: ms / duration, easing, ...props}));
+    const animation = element.animate(frames, {duration, iterations: Infinity});
+    animation.pause();
+    scene.tracks.push(animation);
+  };
+  const expose = (part, from, until, fade = 0) => animate(part, [
+    [0, {opacity:0}], [from, {opacity:0}], [from + fade, {opacity:1}],
+    [until, {opacity:1}], [until + fade, {opacity:0}], [duration, {opacity:0}]
+  ]);
   if (search) {
-    // Keep the camera aligned with typing across buffering, loops and dialog moves.
-    const align = () => {
-      const camera = video.getAnimations()[0];
-      if (camera) camera.currentTime = video.currentTime * 1000;
-    };
-    video.addEventListener('playing', align);
-    video.addEventListener('animationstart', align);
-    video.addEventListener('seeked', align);
-    video.addEventListener('waiting', () => { video.style.animationPlayState = 'paused'; });
-    video.addEventListener('playing', () => { video.style.animationPlayState = 'running'; });
-  }
-  return video;
-}
-
-// A short clip can have most of its bytes in one transition. Buffer it before
-// playback instead of trusting the browser's average bitrate estimate.
-async function prepareMovie(link, video) {
-  const source = {url: link.href, controller: new AbortController()};
-  movieSources.set(video, source);
-  if (location.protocol !== 'file:') {
-    try {
-      const response = await fetch(source.url, {signal: source.controller.signal});
-      if (!response.ok) throw new Error('Video unavailable');
-      const blob = await response.blob();
-      if (source.controller.signal.aborted) return;
-      source.objectURL = URL.createObjectURL(blob);
-    } catch {
-      if (source.controller.signal.aborted) return;
-      // Allow the native media loader to retry if fetch is unavailable.
+    const [w,h,bar,foot,x0,y0,dx,dy,tw] = mac
+      ? [773,652,49,26,42,54,166,184,148] : [858,600,30,21,34,33,208,182,182];
+    const stripHeight = 4 * (bar + foot) + dy;
+    const times = [2600,3680,4760,5840];
+    // Each character identifies a poster in the original grid (0..9, a, b).
+    const rows = english
+      ? (mac ? ['012345678','1234567','234567','2345'] : ['0123457','2345','2345','2345'])
+      : ['23456789b','3456789','345678','3456'];
+    layer(stage, 'toolbar', {backgroundImage:texture(start),backgroundSize:'100% 100%'});
+    const grid = layer(stage, 'filter-grid', {top:pct(bar,h),bottom:pct(foot,h)});
+    // The toolbar and status line are thin slices of the actual four captures.
+    times.forEach((time,i) => {
+      for (const [top,height,offset] of [[0,bar,0],[h-foot,foot,bar]]) {
+        const part = layer(stage, 'strip', {top:pct(top,h),height:pct(height,h),
+          backgroundImage:texture(steps),backgroundSize:'100% '+pct(stripHeight,height),
+          backgroundPosition:'0 '+pct(i*(bar+foot)+offset,stripHeight-height)});
+        expose(part, time, times[i+1] || 10640);
+      }
+    });
+    const cruise = english ? 2 : 6;
+    for(let id=0;id<12;id++) {
+      const col=id%4, row=Math.floor(id/4), x=x0+col*dx, y=y0+row*dy;
+      const tile = layer(grid, 'tile', {
+        left:pct(x,w),top:pct(y-bar,h-bar-foot),width:pct(tw,w),height:pct(dy,h-bar-foot),
+        backgroundImage:texture(start),backgroundSize:pct(w,tw)+' '+pct(h,dy),
+        backgroundPosition:pct(x,w-tw)+' '+pct(y,h-dy)
+      });
+      if(id===cruise) {
+        const plain = layer(tile, 'plain', {backgroundImage:texture(steps),
+          backgroundSize:pct(w,tw)+' '+pct(stripHeight,dy),backgroundPosition:'0 100%'});
+        expose(plain, times[0],10640);
+      }
+      const at = (index,opacity) => ({opacity,transform:'translate('+
+        pct((index%4-col)*dx,tw)+','+pct((Math.floor(index/4)-row)*dy,dy)+')'});
+      let slot = id;
+      const path = [[0,at(id,1)]];
+      for(const [i,order] of rows.entries()) {
+        const next=order.indexOf(id.toString(16)), time=times[i];
+        if(next===slot) continue;
+        path.push([time,at(slot,1)]);
+        if(next<0) {
+          path.push([time+180,at(slot,0)]);
+          slot=-1;
+          break;
+        }
+        // Wrap to the next row without sweeping across other posters.
+        if(Math.floor(next/4)!==Math.floor(slot/4)) {
+          path.push([time+145,at(slot,0)],[time+155,at(next,0)]);
+        }
+        path.push([time+410,at(next,1)]);
+        slot=next;
+      }
+      if(slot>=0)path.push([10460,at(slot,1)],[10630,at(slot,0)]);
+      path.push([10640,at(id,0)],[duration,at(id,1)]);
+      animate(tile,path);
     }
+    const wide={transform:'scale(1)'}, close={transform:'scale(var(--closeup))'};
+    animate(stage,[[0,wide],[880,wide],[2540,close],[6740,close],[8390,wide],[duration,wide]]);
+    return;
   }
-  video.src = source.objectURL || source.url;
-  syncMovie(link);
+  const points = mac ? [[325,279],[630,154],[134,328],[466,152],[470,319]]
+                     : [[396,209],[161,308],[374,308],[593,125],[400,314]];
+  const slices = mac ? [[534,691],[36,194],[368,526]] : [[36,230],[252,446],[468,662]];
+  layer(stage,'root',{backgroundImage:texture(start),backgroundSize:'100% 100%'});
+  const sheet={backgroundImage:texture(steps),backgroundSize:'100% 400%'};
+  for(let i=0;i<3;i++){
+    const [left,right]=slices[i], change=(i+1)*2540;
+    const highlight=layer(stage,'selection',{...sheet,backgroundPosition:'0 100%',
+      clipPath:'inset(0 '+pct(732-right,732)+' 0 '+pct(left,732)+')'});
+    expose(highlight,change-740,change+140);
+    const level=layer(stage,'folder-level',{...sheet,backgroundPosition:'0 '+pct(i,3)});
+    expose(level,change,duration-340,140);
+  }
+  // Start with the same crop as the last grid, then pull back to the full window.
+  const final=layer(stage,'reveal',{backgroundImage:texture(result),backgroundSize:'100% 100%'});
+  const [x,y,w,h,fw,fh]=mac?[0,204,732,416,1247,702]:[211,202,658,374,1440,820];
+  const crop={transform:'translate('+pct(-x,w)+','+pct(-y,h)+') scale('+fw/w+','+fh/h+')'};
+  expose(final,9420,14480,120);
+  animate(final,[[0,crop],[10460,crop],[11460,{transform:'none'}],[duration,{transform:'none'}]]);
+  const cursor=layer(stage,'cursor');
+  const move=([x,y])=>({transform:'translate('+pct(x,732)+','+pct(y,416)+')'});
+  const path=[[0,{...move(points[0]),opacity:1}]];
+  for(let i=0;i<4;i++){
+    const click=i*2540+1800;
+    path.push([click-880,move(points[i])],[click-240,move(points[i+1])]);
+    const ring=layer(cursor,'pulse');
+    animate(ring,[[0,{opacity:0}],[click,{opacity:0,transform:'translate(-50%,-50%) scale(.2)'}],
+      [click+25,{opacity:1,transform:'translate(-50%,-50%) scale(.28)'}],
+      [click+270,{opacity:0,transform:'translate(-50%,-50%) scale(1)'}],[duration,{opacity:0}]]);
+  }
+  path.push([10160,{...move(points[4]),opacity:1}],[10460,{...move(points[4]),opacity:0}],
+    [14560,{...move(points[0]),opacity:0}],[duration,{...move(points[0]),opacity:1}]);
+  animate(cursor,path);
 }
 
-function syncMovie(link) {
-  const enlarged = link === enlargedMovie;
+function syncTour(link) {
+  const enlarged = link === enlargedTour;
   const host = enlarged ? full.parentElement : link;
-  const image = link.querySelector('img');
-  if (enlarged) full.src = reduced.matches ? link.querySelector('source').srcset : image.src;
-  const show = enlarged || link.classList.contains('play');
-  let video = host.querySelector('video');
-  if (video && movieSources.get(video).url !== link.href) {
-    const source = movieSources.get(video);
-    source.controller.abort();
-    if (source.objectURL) URL.revokeObjectURL(source.objectURL);
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
-    video.remove();
-    video = null;
-  }
+  const start = link.querySelector('img').src;
+  const result = link.href;
+  if (enlarged) full.src = reduced.matches ? result : start;
+  const visible = enlarged || link.classList.contains('play');
   const enabled = !reduced.matches && !document.hidden && (!viewer.open || enlarged);
-  if (!video && enabled && (show || nearbyMovies.has(link))) {
-    video = createMovie(link === searchFilm);
-    video.preload = 'auto';
-    host.append(video);
-    prepareMovie(link, video);
-    return;
+  let scene = scenesByLink.get(link);
+  if (scene && (scene.start !== start || reduced.matches)) {
+    scene.tracks.forEach(track => track.cancel());
+    scene.stage.remove();
+    scenesByLink.delete(link);
+    scene = null;
   }
-  if (!video?.src) return;
-  if (!show || !enabled) {
-    video.pause();
-    if (!show || reduced.matches) {
-      video.hidden = true;
-      if (video.currentTime) video.currentTime = 0;
-    }
-    return;
+  if (!scene && enabled && (visible || nearby.has(link))) {
+    const stage = layer(host,'stage');
+    stage.setAttribute('aria-hidden','true');
+    stage.hidden = true;
+    const steps = start.replace('-start.webp','-steps.webp');
+    scene = {stage,start,steps,result,mac:platform==='mac',tracks:[]};
+    scenesByLink.set(link,scene);
+    // The full-window reveal is only needed after 9.42 s; its background
+    // can load while the cursor travels through the first three folders.
+    Promise.all([start,steps].map(src=>{
+      const img = new Image();
+      img.src = src;
+      return img.decode();
+    })).then(()=>{
+      if (scenesByLink.get(link) !== scene) return;
+      scene.ready = true;
+      syncTour(link);
+    }).catch(()=>{ /* Keep the native still when a sheet is unavailable. */ });
   }
-  video.play().catch(() => {
-    if (video.paused) video.hidden = true;
-  });
+  if (!scene?.ready) return;
+  if (scene.stage.parentElement !== host) host.append(scene.stage);
+  if (visible && enabled) {
+    scene.stage.hidden = false;
+    if (!scene.tracks.length) composeTour(scene,link === searchFilm);
+    scene.tracks.forEach(track=>track.play());
+  } else {
+    scene.tracks.forEach(track=>{
+      track.pause();
+      if (!visible) track.currentTime = 0;
+    });
+    scene.stage.hidden = !visible;
+  }
 }
-function syncMovies() {
-  movies.forEach(syncMovie);
+function syncTours() {
+  tours.forEach(syncTour);
 }
-reduced.addEventListener('change', syncMovies);
-document.addEventListener('visibilitychange', syncMovies);
+reduced.addEventListener('change', syncTours);
+document.addEventListener('visibilitychange', syncTours);
 for (const link of document.querySelectorAll('.shot')) {
   link.addEventListener('click', event => {
     if (!viewer.showModal || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -361,15 +446,13 @@ for (const link of document.querySelectorAll('.shot')) {
     full.parentElement.classList.toggle('search', link === searchFilm);
     full.parentElement.classList.toggle('demo-film', link.classList.contains('demo-film'));
     if (link.classList.contains('demo-film')) {
-      enlargedMovie = link;
-      const video = link.querySelector('video');
-      if (video) full.parentElement.append(video);
+      enlargedTour = link;
     } else {
       full.src = image.currentSrc || image.src;
     }
     full.alt = image.alt;
     viewer.showModal();
-    syncMovies();
+    syncTours();
     viewer.querySelector('.zoom').scrollLeft = 0;
   });
 }
@@ -377,10 +460,8 @@ viewer.addEventListener('click', event => {
   if (event.target === viewer) viewer.close();
 });
 viewer.addEventListener('close', () => {
-  const video = viewer.querySelector('video');
-  if (video) enlargedMovie.append(video);
-  enlargedMovie = null;
-  syncMovies();
+  enlargedTour = null;
+  syncTours();
   full.removeAttribute('src');
 });
 
@@ -472,7 +553,7 @@ document.addEventListener('visibilitychange', syncFilm);
 function setPlayback(element, play) {
   if (element.classList.contains('play') === play) return;
   element.classList.toggle('play', play);
-  if (element.classList.contains('demo-film')) syncMovie(element);
+  if (element.classList.contains('demo-film')) syncTour(element);
   if (element === mosaicDemo) playFolders(play);
   if (element === pageDemo) playPages(play);
   if (element === scenes) {
@@ -488,18 +569,18 @@ if ('IntersectionObserver' in window) {
   });
   heroVisibility.observe(document.querySelector('.hero'));
 
-  // Buffer ahead of scrolling, but keep playback gated by actual visibility below.
+  // Decode the static sheets nearby; start the timeline only once in view.
   const warmup = new IntersectionObserver(entries => {
     for (const {target, isIntersecting} of entries) {
       if (isIntersecting) {
-        nearbyMovies.add(target);
-        syncMovie(target);
+        nearby.add(target);
+        syncTour(target);
       } else {
-        nearbyMovies.delete(target);
+        nearby.delete(target);
       }
     }
   }, {rootMargin:'800px 0px'});
-  movies.forEach(link => warmup.observe(link));
+  tours.forEach(link => warmup.observe(link));
 
   const visibility = new IntersectionObserver(entries => {
     for (const entry of entries) {

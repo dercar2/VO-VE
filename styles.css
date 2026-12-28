@@ -163,14 +163,18 @@ html:not(.mac) .mac-only,html.mac .desktop-only{display:none}
 .shot img{width:100%}
 .shot:not(.boat-frame,.demo-film) img,.shot.boat-frame,.shot.demo-film,dialog .search{border:1px solid var(--ink);border-radius:5px}
 .shot.boat-frame,.demo-film{position:relative;overflow:hidden}
-.demo-film video{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
-.search video{transform-origin:2% 0;--closeup:2.08;animation:search-focus 11.04s ease-in-out infinite}
-.mac .search video{transform-origin:61% 0}
-.mac .shot.search img{aspect-ratio:773/652}
-@keyframes search-focus{
-  0%,8%,76%,100%{transform:scale(1)}
-  23%,61%{transform:scale(var(--closeup))}
+.demo-film .stage,.stage div{position:absolute;inset:0;pointer-events:none}
+.stage{overflow:hidden;isolation:isolate}
+.stage div{background-repeat:no-repeat;transform-origin:0 0}
+.stage .cursor::before{
+  content:"";display:block;width:4.92%;aspect-ratio:36/44;position:absolute;left:-.27%;top:-.48%;
+  background:url(assets/images/demo-pointer.svg) center/contain no-repeat
 }
+.stage .pulse{width:10%;height:auto;aspect-ratio:1;border:3px solid var(--gold);border-radius:50%;transform-origin:center}
+.stage .filter-grid{background:#213840}
+.search .stage{transform-origin:2% 0;--closeup:2.08}
+.mac .search .stage{transform-origin:61% 0}
+.mac .shot.search img{aspect-ratio:773/652}
 dialog .search{width:min(858px,96vw,calc(min(82dvh,100dvh - 112px) * 858 / 600))}
 .mac dialog .search{width:min(773px,96vw,min(82dvh,100dvh - 112px) * 773 / 652)}
 dialog .demo-film:not(.search){width:min(732px,96vw,min(82dvh,100dvh - 112px) * 732 / 416)}
@@ -660,7 +664,7 @@ body:has(dialog[open]){overflow:hidden}
   dialog .boat-frame{width:calc(min(68dvh,var(--frame-h) * 1px) * var(--frame-w) / var(--frame-h))}
 }
 @media(max-width:465px){
-  .search video{transform-origin:5% 0;--closeup:2.2}
+  .search .stage{transform-origin:5% 0;--closeup:2.2}
   .mosaic-demo{grid-template-columns:32% 1fr}
   .mosaic-list{gap:12px;padding:13px 0;font-size:.81rem}
   .mosaic-pane figcaption{font-size:1.05rem}
