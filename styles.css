@@ -122,7 +122,7 @@ html:not(.mac) .mac-only,html.mac .desktop-only{display:none}
 .platform button small{font-size:.73rem;font-weight:400}
 .platform button[aria-pressed=true]{color:#9e2112;text-shadow:0 0 5px #ffffde,0 0 12px #fff}
 .platform button:focus-visible{outline-color:#9c3018;outline-offset:-3px}
-.platform button[aria-pressed=false]:hover{color:#8f2013}
+.platform button[aria-pressed=false]:hover{color:var(--blue)}
 @container (max-width:470px){
   .platform button{font-size:.91rem}
   .stations{font-size:.6rem;inset-inline:3%}
@@ -256,9 +256,9 @@ dialog button{display:grid;width:44px;height:44px;place-items:center;background:
   :lang(en).workspace{--workspace-image:url(en/images/screen-holiday.webp)}
   .workspace::before{clip-path:inset(0 0 calc(100% - var(--bar)));--offset:translateY(-13%)}
   .workspace::after{clip-path:inset(var(--bar) 0 0 var(--catalog));--offset:translateX(5%)}
-  html:not(.no-js) .workspace:not(.play) img{transform:translateX(-3%);clip-path:inset(var(--bar) calc(100% - var(--catalog)) 0 0)}
+  html:not(.no-js) .workspace:not(.play) img{border-color:transparent;transform:translateX(-3%);clip-path:inset(var(--bar) calc(100% - var(--catalog)) 0 0)}
   .workspace.play::before,.workspace.play::after{--offset:none;visibility:hidden;transition:transform 1.25s cubic-bezier(.22,.7,.25,1),visibility 0s 1.25s}
-  .workspace.play img{clip-path:inset(0);transition:transform 1.25s cubic-bezier(.22,.7,.25,1),clip-path 0s 1.25s}
+  .workspace.play img{clip-path:inset(0);transition:transform 1.25s cubic-bezier(.22,.7,.25,1),clip-path 0s 1.25s,border-color .42s ease-out 1.25s}
 }
 .mosaic-demo{display:grid;grid-template-columns:26% 1fr;width:min(100%,580px);margin:auto;background:#f1e4bb;color:#2f525b;border-radius:5px}
 .mosaic-list{display:grid;align-content:space-evenly;gap:14px;padding:18px 0;border-right:1px solid currentColor}
