@@ -14,7 +14,7 @@
 - Сайт: [vo-ve.ru](https://vo-ve.ru)
 - Сообщить о проблеме: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
-**[VO-VE для macOS 15+ · Альфа 1](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.1)** · [Apple Silicon (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Apple-Silicon.dmg) · [Intel (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Intel.dmg)
+**[VO-VE для macOS 15+ · Альфа 2](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.2)** · [Apple Silicon (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.2/VO-VE-1.2.2-macOS-Alpha-2-Apple-Silicon.dmg) · [Intel (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.2/VO-VE-1.2.2-macOS-Alpha-2-Intel.dmg)
 
 Проверяли только на виртуальной машине с Intel. Запуск на Apple Silicon и работу с NAS ещё не проверяли. Используйте локальные копии файлов. Обе сборки без нотариализации Apple и не прошли проверку Gatekeeper. macOS может заблокировать запуск.
 
@@ -117,4 +117,4 @@ VO-VE распространяется по лицензии **GPL-3.0-or-later*
 
 Сторонние компоненты сохраняют собственные лицензии и уведомления.
 В частности, PDF-worker включает MuPDF под AGPL-3.0-or-later; условия этой части не заменяются одной только GPL проекта. Полные тексты и уведомления доступны во вложении `VO-VE-0.2.13-notices.zip` и должны сопровождать бинарники при дальнейшем распространении.
-Для альфы macOS используйте папку `Licenses` на образе DMG и исходники зависимостей со [страницы выпуска для Mac](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.1).
+Для альфы macOS используйте папку `Licenses` на образе DMG и исходники зависимостей по ссылке на [странице выпуска для Mac](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.2).
