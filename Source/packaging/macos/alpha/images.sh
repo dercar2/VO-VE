@@ -35,8 +35,8 @@ for arch in x86_64 arm64; do
     test -s "$stage/Licenses/COMPONENTS.txt"
     ditto "$app" "$stage/VO-VE.app"
     ln -s /Applications "$stage/Applications"
-    name="VO-VE-$version-macOS-Alpha-1-$label.dmg"
-    hdiutil create -quiet -fs HFS+ -format UDZO -volname "VO-VE Alpha 1 $label" \
+    name="VO-VE-$version-macOS-Alpha-2-$label.dmg"
+    hdiutil create -quiet -fs HFS+ -format UDZO -volname "VO-VE Alpha 2 $label" \
         -srcfolder "$stage" "$out/$name"
     hdiutil verify -quiet "$out/$name"
     hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "$out/$name"

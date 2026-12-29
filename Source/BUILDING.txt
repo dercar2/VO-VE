@@ -1,4 +1,4 @@
-VO-VE 1.2.2 for macOS - Alpha 1 - source kit
+VO-VE 1.2.2 for macOS - Alpha 2 - source kit
 
 The Source directory is the production subset of the input tree for both
 images. It deliberately omits test fixtures, benchmarks and private material.

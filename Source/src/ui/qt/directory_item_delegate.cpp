@@ -5,6 +5,9 @@
 #include "external_component_detection.hpp"
 #include "vove/core/directory_entry.hpp"
 #include "vove/preview/helper_protocol.hpp"
+#ifdef Q_OS_MACOS
+#include "window_settings.hpp"
+#endif
 
 #include <QAbstractItemView>
 #include <QColor>
@@ -19,6 +22,7 @@
 #include <QPainterPath>
 #ifdef Q_OS_MACOS
 #include <QItemSelectionModel>
+#include <QPixmap>
 #endif
 #include <QScrollBar>
 #include <QStyle>
@@ -43,6 +47,41 @@ QColor selection_ink(const QPalette &palette, bool frame = false) {
 }
 
 #ifdef Q_OS_MACOS
+QImage mac_folder_pattern(AppTheme theme) {
+    // The four source PNGs have different margins. Use one alpha mask for every theme.
+    const QImage artwork(QStringLiteral(":/artwork/empty-folder-breeze.png"));
+    if (artwork.isNull()) return {};
+    auto tile = artwork.copy(92, 94, 116, 99).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    {
+        // North, Vanilla, Breeze, Twilight. Navy needs extra contrast on the Breeze canvas.
+        const std::array inks{
+            std::array{QColor(121, 121, 121, 51), QColor(191, 191, 191, 51)},
+            std::array{QColor(51, 96, 115, 51), QColor(123, 178, 182, 51)},
+            std::array{QColor(5, 31, 45, 115), QColor(81, 143, 158, 51)},
+            std::array{QColor(83, 83, 83, 51), QColor(153, 153, 153, 51)}};
+        const auto &[first, second] = inks.at(static_cast<std::size_t>(theme));
+        QPainter ink(&tile);
+        ink.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        ink.fillRect(0, 0, 58, 49, first);
+        ink.fillRect(58, 0, 58, 49, second);
+        ink.fillRect(0, 49, 58, 50, second);
+        ink.fillRect(58, 49, 58, 50, first);
+    }
+
+    QImage pattern(504, 504, QImage::Format_ARGB32_Premultiplied);
+    pattern.fill(Qt::transparent);
+    QRect field(0, 0, tile.width() * 3, tile.height() * 7 / 2);
+    field.moveCenter(pattern.rect().center());
+    QPainter painter(&pattern);
+    if (theme != AppTheme::blue) {
+        painter.translate(0, pattern.height());
+        painter.scale(1, -1);
+    }
+    painter.drawTiledPixmap(field, QPixmap::fromImage(tile));
+    painter.end();
+    return pattern;
+}
+
 // Logical points. The slot is independent of aspect ratio, selection and page count.
 struct MacGrid {
     int edge;
@@ -326,9 +365,17 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
         const int accentX = isRightToLeft() ? width() - accentWidth : 0;
         auto border = palette().text().color();
         border.setAlpha(78);
-        painter.fillRect(rect(), palette().base());
+        // Extend the leading corners past the widget clip so the accent stays square.
+        constexpr qreal radius = 5;
+        auto frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        if (isRightToLeft()) frame.adjust(0, 0, radius, 0);
+        else frame.adjust(-radius, 0, 0, 0);
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(palette().base());
         painter.setPen(border);
-        painter.drawRect(rect().adjusted(0, 0, -1, -1));
+        painter.drawRoundedRect(frame, radius, radius);
+        painter.restore();
 #else
         constexpr int accentX = 0;
         painter.fillRect(rect(), palette().text());
@@ -426,8 +473,12 @@ void DirectoryItemDelegate::set_placeholder_theme(const AppTheme theme) {
 #endif
     const std::array names{"north", "vanilla", "breeze", "twilight"};
     const auto name = QString::fromLatin1(names.at(static_cast<std::size_t>(theme)));
-    folderPlaceholder_.load(QStringLiteral(":/artwork/empty-folder-%1.png").arg(name));
     filePlaceholder_.load(QStringLiteral(":/artwork/empty-file-%1.png").arg(name));
+#ifdef Q_OS_MACOS
+    folderPlaceholder_ = mac_folder_pattern(theme);
+#else
+    folderPlaceholder_.load(QStringLiteral(":/artwork/empty-folder-%1.png").arg(name));
+#endif
 }
 
 void DirectoryItemDelegate::set_folder_colors(const QColor &frame, const QColor &text) {
@@ -555,7 +606,8 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
 #endif
 
     const auto image = index.data(DirectoryListModel::ThumbnailRole).value<QImage>();
-    const auto raw_preview_status = index.data(DirectoryListModel::PreviewStatusRole).toInt();
+    const auto preview_status = index.data(DirectoryListModel::PreviewStatusRole);
+    const auto raw_preview_status = preview_status.toInt();
     const auto status = static_cast<preview::helper_protocol::ResponseStatus>(raw_preview_status);
     if (!image.isNull()) {
 #ifdef Q_OS_MACOS
@@ -595,9 +647,12 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
             const auto &placeholder = directory ? folderPlaceholder_ : filePlaceholder_;
             if (!placeholder.isNull()) {
 #ifdef Q_OS_MACOS
-                const auto size = placeholder.size().scaled(item.artwork.size(), Qt::KeepAspectRatio);
-                painter->drawImage(QStyle::alignedRect(option.direction, Qt::AlignCenter, size,
-                                                       item.artwork), placeholder);
+                if (preview_status.isValid() &&
+                    raw_preview_status != DirectoryListModel::VerificationPendingStatus) {
+                    const auto size = placeholder.size().scaled(item.artwork.size(), Qt::KeepAspectRatio);
+                    painter->drawImage(QStyle::alignedRect(option.direction, Qt::AlignCenter, size,
+                                                           item.artwork), placeholder);
+                }
 #else
                 painter->drawImage(thumbnail, placeholder);
 #endif
@@ -715,7 +770,7 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
         const auto border = selected ? selection_ink(option.palette, true) : folderFrameColor_;
         painter->setPen(QPen(border, 2 * inset));
         painter->setBrush(Qt::NoBrush);
-        painter->drawRoundedRect(QRectF(item.frame).adjusted(inset, inset, -inset, -inset), 4, 4);
+        painter->drawRoundedRect(QRectF(item.frame).adjusted(inset, inset, -inset, -inset), 8, 8);
     }
 #else
     if (directory && !selected) {
