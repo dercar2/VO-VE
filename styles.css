@@ -543,7 +543,15 @@ details p:last-child{margin-bottom:32px}
 .packages small{display:block;font-size:.86rem;font-weight:400;margin-top:4px}
 .packages .icon{flex:none}
 #mac-download{scroll-margin-top:20px}
-.landing p.mac-note{margin-top:20px;font-size:.96rem;line-height:1.55}
+.mac-guide{
+  display:inline-flex;align-items:center;gap:10px;min-height:44px;margin-top:12px;
+  color:#8d321d;font-weight:700;line-height:1.45;text-decoration:none
+}
+.mac-guide .icon{flex:none}
+.mac-guide span{text-wrap:balance}
+.mac-guide b{font-weight:inherit;background:linear-gradient(transparent 52%,#ffedac 52%)}
+.mac-guide:is(:hover,:focus-visible) b{background:var(--gold);color:var(--ink)}
+.landing p.mac-note{margin-top:8px;font-size:.96rem;line-height:1.55}
 .links{flex-wrap:wrap;margin-top:15px;gap:4px 26px}
 .links a{display:flex;align-items:center;min-height:44px}
 footer .wrap{padding-block:40px;gap:20px;justify-content:space-between}
