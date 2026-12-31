@@ -1,18 +1,18 @@
 {
   "schema_version": 2,
   "product": "VO-VE",
-  "product_version": "1.2.2",
-  "download_version": "1.2.2",
+  "product_version": "1.2.3",
+  "download_version": "1.2.3",
   "release_channel": "Release",
-  "source_commit": "bebd9c610080431c3e2ed6994428069cf6869cf1",
-  "generated_on": "2026-12-30",
+  "source_commit": "378ee10a95157d83e8412191b61c39543e93cce7",
+  "generated_on": "2026-12-31",
   "public_release_available": true,
   "platform_packages": [
     {
       "platform": "Windows",
       "architecture": "x64",
       "status": "published_verified",
-      "installer": "VO-VE-1.2.2-windows-x64-setup.exe",
+      "installer": "VO-VE-1.2.3-windows-x64-setup.exe",
       "public": true
     },
     {
@@ -20,18 +20,18 @@
       "tested_distribution": "Debian 13",
       "architecture": "amd64",
       "status": "published_verified",
-      "package": "vo-ve_1.2.2_amd64.deb",
+      "package": "vo-ve_1.2.3_amd64.deb",
       "public": true
     },
     {
       "platform": "macOS",
       "minimum_version": "15",
       "status": "public_alpha",
-      "tag": "v1.2.2-macos-alpha.2",
+      "tag": "v1.2.3-macos-alpha.3",
       "public": true,
       "installers": {
-        "arm64": "VO-VE-1.2.2-macOS-Alpha-2-Apple-Silicon.dmg",
-        "x64": "VO-VE-1.2.2-macOS-Alpha-2-Intel.dmg"
+        "arm64": "VO-VE-1.2.3-macOS-Alpha-3-Apple-Silicon.dmg",
+        "x64": "VO-VE-1.2.3-macOS-Alpha-3-Intel.dmg"
       }
     }
   ],
@@ -141,5 +141,5 @@
   ],
   "not_claimed": ["XCF 20+", "CPT", "AKVIS"],
   "general_boundary": "A file extension alone is not proof of a supported structure. VO-VE validates the signature and container before showing a preview.",
-  "source_of_truth": "https://github.com/dercar2/VO-VE/blob/v1.2.2/README.ru.md#поддерживаемые-форматы"
+  "source_of_truth": "https://github.com/dercar2/VO-VE/blob/v1.2.3/README.ru.md#поддерживаемые-форматы"
 }
