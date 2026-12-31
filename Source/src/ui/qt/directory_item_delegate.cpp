@@ -5,6 +5,9 @@
 #include "external_component_detection.hpp"
 #include "vove/core/directory_entry.hpp"
 #include "vove/preview/helper_protocol.hpp"
+#ifdef Q_OS_MACOS
+#include "window_settings.hpp"
+#endif
 
 #include <QAbstractItemView>
 #include <QColor>
@@ -16,6 +19,11 @@
 #include <QImage>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
+#ifdef Q_OS_MACOS
+#include <QItemSelectionModel>
+#include <QPixmap>
+#endif
 #include <QScrollBar>
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -29,6 +37,157 @@
 namespace vove::ui {
 
 static constexpr int captionAlignment = Qt::AlignLeading | Qt::AlignVCenter;
+
+namespace {
+
+QColor selection_ink(const QPalette &palette, bool frame = false) {
+    if (palette.base().color().lightness() > 127)
+        return frame ? QColor("#FA8515") : QColor("#B45600");
+    return frame ? QColor("#FFA62D") : QColor("#FFAD36");
+}
+
+#ifdef Q_OS_MACOS
+QImage mac_folder_pattern(AppTheme theme) {
+    // The four source PNGs have different margins. Use one alpha mask for every theme.
+    const QImage artwork(QStringLiteral(":/artwork/empty-folder-breeze.png"));
+    if (artwork.isNull()) return {};
+    auto tile = artwork.copy(92, 94, 116, 99).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    {
+        // North, Vanilla, Breeze, Twilight. Navy needs extra contrast on the Breeze canvas.
+        const std::array inks{
+            std::array{QColor(121, 121, 121, 51), QColor(191, 191, 191, 51)},
+            std::array{QColor(51, 96, 115, 51), QColor(123, 178, 182, 51)},
+            std::array{QColor(5, 31, 45, 115), QColor(81, 143, 158, 51)},
+            std::array{QColor(83, 83, 83, 51), QColor(153, 153, 153, 51)}};
+        const auto &[first, second] = inks.at(static_cast<std::size_t>(theme));
+        QPainter ink(&tile);
+        ink.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        ink.fillRect(0, 0, 58, 49, first);
+        ink.fillRect(58, 0, 58, 49, second);
+        ink.fillRect(0, 49, 58, 50, second);
+        ink.fillRect(58, 49, 58, 50, first);
+    }
+
+    QImage pattern(504, 504, QImage::Format_ARGB32_Premultiplied);
+    pattern.fill(Qt::transparent);
+    QRect field(0, 0, tile.width() * 3, tile.height() * 7 / 2);
+    field.moveCenter(pattern.rect().center());
+    QPainter painter(&pattern);
+    if (theme != AppTheme::blue) {
+        painter.translate(0, pattern.height());
+        painter.scale(1, -1);
+    }
+    painter.drawTiledPixmap(field, QPixmap::fromImage(tile));
+    painter.end();
+    return pattern;
+}
+
+// Logical points. The slot is independent of aspect ratio, selection and page count.
+struct MacGrid {
+    int edge;
+    bool compact() const { return edge <= 112; }
+    QSize pitch() const {
+        return QSize(edge + (compact() ? 39 : 40), edge + (compact() ? 50 : 59));
+    }
+    QFont name_font(QFont font) const {
+        font.setPixelSize(compact() ? 14 : 16);
+        return font;
+    }
+    QFont format_font(QFont font) const {
+        font.setPixelSize(compact() ? 12 : 14);
+        font.setBold(true);
+        return font;
+    }
+    static QFont count_font(QFont font) {
+        font.setPixelSize(11);
+        return font;
+    }
+
+    struct Layout {
+        QRect thumbnail, frame, artwork, name, format, badge;
+    };
+
+    Layout layout(const QStyleOptionViewItem &option, const QModelIndex &index) const {
+        const bool folder = index.data(DirectoryListModel::EntryKindRole).toInt() ==
+                            static_cast<int>(core::EntryKind::directory);
+        Layout result;
+        const QRect square(option.rect.x() + (option.rect.width() - edge) / 2,
+                           option.rect.y() + (compact() ? 10 : 14), edge, edge);
+        result.thumbnail = square;
+        result.frame = square.adjusted(-4, -4, 4, 4);
+        result.artwork = folder ? square.adjusted(6, 6, -6, -6) : square;
+        const auto span = folder ? result.frame : square;
+        const QRect line(span.left(), square.bottom() + (compact() ? 8 : 9), span.width(),
+                         compact() ? 18 : 20);
+        auto name = line;
+        result.format = QRect(line.left(), line.bottom() + 1, span.width(), compact() ? 14 : 16);
+        if (!folder) {
+            const auto pages = index.data(DirectoryListModel::PageCountRole).toULongLong();
+            if (pages > 1) {
+                constexpr int side = 15;
+                const auto digits = QFontMetrics(count_font(option.font)).horizontalAdvance(
+                    QString::number(pages));
+                const int width = std::clamp(digits + 6, side, edge / 2);
+                const QRect badge(line.right() - width + 1, line.center().y() - side / 2,
+                                  width, side);
+                result.badge = QStyle::visualRect(option.direction, line, badge);
+                name.adjust(0, 0, -width - 5, 0);
+            }
+        }
+        result.name = QStyle::visualRect(option.direction, line, name);
+        return result;
+    }
+};
+#endif
+
+constexpr int mark_side = 14;
+constexpr int stack_step = 5;
+
+QRect folder_mark(const QStyleOptionViewItem &option, const QModelIndex &index, QRect line) {
+    line = line.intersected(option.rect);
+    if (line.isEmpty()) return {};
+    const int width = mark_side + (index.data(DirectoryListModel::HasSubfoldersRole).toBool()
+                                       ? 2 * stack_step : 0);
+    const int height = std::min(mark_side, line.height());
+    const QRect mark(line.left(), line.top() + (line.height() - height) / 2, width, height);
+    return QStyle::visualRect(option.direction, line, mark);
+}
+
+QPainterPath folder_outline() {
+    QPainterPath path;
+    path.moveTo(1, 3.5);
+    path.quadTo(1, 2, 2.5, 2);
+    path.lineTo(5, 2);
+    path.lineTo(6.7, 3.8);
+    path.lineTo(11.5, 3.8);
+    path.quadTo(13, 3.8, 13, 5.3);
+    path.lineTo(13, 10.5);
+    path.quadTo(13, 12, 11.5, 12);
+    path.lineTo(2.5, 12);
+    path.quadTo(1, 12, 1, 10.5);
+    path.closeSubpath();
+    return path;
+}
+
+void draw_folder_mark(QPainter &painter, const QRect &box, QColor ink, const QColor &background) {
+    if (box.isEmpty()) return;
+    static const auto outline = folder_outline();
+    const bool rtl = painter.layoutDirection() == Qt::RightToLeft;
+    const int last = box.width() == mark_side ? 0 : 2;
+    painter.save();
+    painter.translate(box.topLeft());
+    painter.scale(1, qreal(box.height()) / mark_side);
+    ink.setAlpha(155);
+    painter.setPen(QPen(ink, 1.1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(background);
+    for (int i = last; i >= 0; --i) {
+        const auto x = (rtl ? last - i : i) * stack_step;
+        painter.drawPath(outline.translated(x, last / 2 - i));
+    }
+    painter.restore();
+}
+
+} // namespace
 
 // Window child, not a popup: a long caption may cross the grid edge without taking input.
 class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
@@ -53,6 +212,7 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
         connect(view.model(), &QAbstractItemModel::modelAboutToBeReset, this, &CatalogNameTip::reset);
         connect(view.model(), &QAbstractItemModel::layoutAboutToBeChanged, this, &CatalogNameTip::reset);
         connect(view.model(), &QAbstractItemModel::rowsAboutToBeRemoved, this, &CatalogNameTip::reset);
+        connect(view.selectionModel(), &QItemSelectionModel::selectionChanged, this, &CatalogNameTip::reset);
         connect(&view, &QObject::destroyed, this, &QObject::deleteLater);
         view.viewport()->installEventFilter(this);
         view.window()->installEventFilter(this);
@@ -78,7 +238,12 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
         const auto anchor = view_->viewport()->mapTo(parentWidget(), caption.topLeft());
         const bool directory = index.data(DirectoryListModel::EntryKindRole).toInt() ==
                                static_cast<int>(core::EntryKind::directory);
-        ink_ = delegate_->caption_color(directory);
+        ink_ = view_->selectionModel()->isSelected(index) ? selection_ink(option.palette)
+                                                         : delegate_->caption_color(directory);
+#ifdef Q_OS_MACOS
+        option.font = MacGrid{delegate_->thumbnail_extent()}.name_font(option.font);
+        setLayoutDirection(option.direction);
+#endif
         setFont(option.font);
         setPalette(option.palette);
         setAccessibleName(text);
@@ -90,6 +255,11 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
         constexpr QPoint inset(5, 2);
         const auto origin = anchor - inset;
         anchorX_ = origin.x();
+#ifdef Q_OS_MACOS
+        if (isRightToLeft())
+            anchorX_ = parentWidget()->width() - anchor.x() - caption.width() - inset.x();
+        anchorX_ = std::max(0, anchorX_);
+#endif
         const int maxWidth = parentWidget()->width() - 2 * inset.x() - 2;
         const int room = std::max(1, maxWidth - (path.isEmpty() ? anchorX_ : 0));
         const QFontMetrics metrics(option.font);
@@ -143,19 +313,23 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
         }
     }
 
-  private:
-    int revealX(int width) const {
-        // Grow right from the caption, then slide left only at the window edge.
-        return pathRect_.isEmpty() ? anchorX_
-            : std::max(0, std::min(anchorX_, parentWidget()->width() - width - 2));
-    }
-
     void reset() {
         gap_.stop();
         reveal_.stop();
         pathPan_.stop();
         current_ = QPersistentModelIndex{};
         hide();
+    }
+
+  private:
+    int revealX(int width) const {
+        // Grow from the caption's leading edge, sliding only for a global path.
+        const int offset = pathRect_.isEmpty() ? anchorX_
+            : std::max(0, std::min(anchorX_, parentWidget()->width() - width - 2));
+#ifdef Q_OS_MACOS
+        if (isRightToLeft()) return parentWidget()->width() - offset - width;
+#endif
+        return offset;
     }
 
     bool eventFilter(QObject *watched, QEvent *event) override {
@@ -187,31 +361,58 @@ class DirectoryItemDelegate::CatalogNameTip final : public QWidget {
 
     void paintEvent(QPaintEvent *) override {
         QPainter painter(this);
+#ifdef Q_OS_MACOS
+        const int accentX = isRightToLeft() ? width() - accentWidth : 0;
+        auto border = palette().text().color();
+        border.setAlpha(78);
+        // Extend the leading corners past the widget clip so the accent stays square.
+        constexpr qreal radius = 5;
+        auto frame = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+        if (isRightToLeft()) frame.adjust(0, 0, radius, 0);
+        else frame.adjust(-radius, 0, 0, 0);
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setBrush(palette().base());
+        painter.setPen(border);
+        painter.drawRoundedRect(frame, radius, radius);
+        painter.restore();
+#else
+        constexpr int accentX = 0;
         painter.fillRect(rect(), palette().text());
         painter.fillRect(rect().adjusted(accentWidth, 1, -1, -1), palette().base());
+#endif
         painter.setPen(ink_);
         const int limit = std::max(1, parentWidget()->width() - 2 * textRect_.left() - 2);
+        auto name = textRect_;
+#ifdef Q_OS_MACOS
+        if (isRightToLeft())
+            name.moveLeft(width() - textRect_.left() - std::min(limit, textRect_.width()));
+#endif
         if (textRect_.width() > limit && !pathRect_.isEmpty()) {
             painter.save();
-            painter.translate(textRect_.topLeft());
+            painter.translate(name.topLeft());
             painter.scale(qreal(limit) / textRect_.width(), 1);
             painter.drawText(QRect(QPoint(), textRect_.size()), flags_, accessibleName());
             painter.restore();
         } else {
-            painter.drawText(textRect_, flags_, accessibleName());
+            painter.drawText(name, flags_, accessibleName());
         }
         const int split = pathRect_.isEmpty() ? height() : dividerY() + 1;
-        painter.fillRect(0, 0, accentWidth, split, QColor(255, 127, 0));
+        painter.fillRect(accentX, 0, accentWidth, split, QColor(255, 127, 0));
         if (!pathRect_.isEmpty()) {
             auto rule = palette().text().color();
             rule.setAlpha(42);
-            painter.fillRect(accentWidth, dividerY(), width() - accentWidth - 1, 1, rule);
-            painter.fillRect(0, split, accentWidth, height() - split, QColor("#5BA9B3"));
+            painter.fillRect(accentX ? 1 : accentWidth, dividerY(), width() - accentWidth - 1, 1, rule);
+            painter.fillRect(accentX, split, accentWidth, height() - split, QColor("#5BA9B3"));
             painter.setFont(pathFont_);
             painter.setPen(palette().text().color());
             painter.setClipRect(rect().adjusted(pathRect_.left(), 0, -pathRect_.left(), 0));
             const int offset = pathRect_.width() > limit ? pathPan_.currentValue().toInt() : 0;
-            painter.drawText(pathRect_.translated(-offset, 0), flags_, accessibleDescription());
+            auto path = pathRect_.translated(-offset, 0);
+#ifdef Q_OS_MACOS
+            path = QStyle::visualRect(layoutDirection(), rect(), path);
+#endif
+            painter.drawText(path, flags_, accessibleDescription());
         }
     }
 
@@ -248,7 +449,17 @@ bool DirectoryItemDelegate::helpEvent(QHelpEvent *event, QAbstractItemView *view
 
 DirectoryItemDelegate::DirectoryItemDelegate(QObject *parent) : QStyledItemDelegate(parent) {}
 
+void DirectoryItemDelegate::set_search_paths_visible(bool visible) {
+#ifdef Q_OS_MACOS
+    if (nameTip_ && visible != searchPathsVisible_) nameTip_->reset();
+#endif
+    searchPathsVisible_ = visible;
+}
+
 void DirectoryItemDelegate::set_thumbnail_extent(const int extent) {
+#ifdef Q_OS_MACOS
+    if (nameTip_ && extent != extent_) nameTip_->reset();
+#endif
     extent_ = std::clamp(extent, 64, 320);
 }
 
@@ -257,10 +468,17 @@ int DirectoryItemDelegate::thumbnail_extent() const noexcept {
 }
 
 void DirectoryItemDelegate::set_placeholder_theme(const AppTheme theme) {
+#ifdef Q_OS_MACOS
+    if (nameTip_) nameTip_->reset();
+#endif
     const std::array names{"north", "vanilla", "breeze", "twilight"};
     const auto name = QString::fromLatin1(names.at(static_cast<std::size_t>(theme)));
-    folderPlaceholder_.load(QStringLiteral(":/artwork/empty-folder-%1.png").arg(name));
     filePlaceholder_.load(QStringLiteral(":/artwork/empty-file-%1.png").arg(name));
+#ifdef Q_OS_MACOS
+    folderPlaceholder_ = mac_folder_pattern(theme);
+#else
+    folderPlaceholder_.load(QStringLiteral(":/artwork/empty-folder-%1.png").arg(name));
+#endif
 }
 
 void DirectoryItemDelegate::set_folder_colors(const QColor &frame, const QColor &text) {
@@ -277,6 +495,25 @@ void DirectoryItemDelegate::set_file_label_colors(const QColor &text, const QCol
     pageBorderColor_ = page_border;
 }
 
+#ifdef Q_OS_MACOS
+QRect DirectoryItemDelegate::name_rect(const QStyleOptionViewItem &option,
+                                       const QModelIndex &index) const {
+    return MacGrid{extent_}.layout(option, index).name;
+}
+
+QRegion DirectoryItemDelegate::item_hit_region(const QStyleOptionViewItem &option,
+                                               const QModelIndex &index) const {
+    const auto item = MacGrid{extent_}.layout(option, index);
+    QRegion hit(item.frame);
+    hit += item.name;
+    hit += item.badge;
+    if (index.data(DirectoryListModel::EntryKindRole).toInt() == static_cast<int>(core::EntryKind::directory))
+        hit += folder_mark(option, index, item.format);
+    else if (!QFileInfo(index.data(Qt::DisplayRole).toString()).suffix().isEmpty())
+        hit += item.format;
+    return hit;
+}
+#else
 QRect DirectoryItemDelegate::thumbnail_rect(const QStyleOptionViewItem &option) const {
     return {option.rect.x() + 16, option.rect.y() + 8, extent_, std::max(48, extent_ * 3 / 4)};
 }
@@ -336,12 +573,14 @@ QRegion DirectoryItemDelegate::item_hit_region(const QStyleOptionViewItem &optio
     hit += badge;
     const auto directory = index.data(DirectoryListModel::EntryKindRole).toInt() ==
                            static_cast<int>(core::EntryKind::directory);
-    if (!directory && !QFileInfo(index.data(Qt::DisplayRole).toString()).suffix().isEmpty()) {
-        hit += QRect(thumbnail.left(), name.bottom() + 1, extent_,
-                     QFontMetrics(option.font).height() + 2);
-    }
+    const QRect line(thumbnail.left(), name.bottom() + 1, extent_, name.height());
+    if (directory)
+        hit += folder_mark(option, index, line);
+    else if (!QFileInfo(index.data(Qt::DisplayRole).toString()).suffix().isEmpty())
+        hit += line;
     return hit;
 }
+#endif
 
 void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem &option,
                                   const QModelIndex &index) const {
@@ -354,17 +593,30 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
 
     const bool directory = index.data(DirectoryListModel::EntryKindRole).toInt() ==
                            static_cast<int>(core::EntryKind::directory);
+#ifdef Q_OS_MACOS
+    const MacGrid grid{extent_};
+    const auto item = grid.layout(option, index);
+    const auto thumbnail = item.thumbnail;
+    painter->setRenderHint(QPainter::SmoothPixmapTransform, true);
+#else
     const auto thumbnail = thumbnail_rect(option);
     if (selected) {
         painter->fillRect(thumbnail, option.palette.alternateBase());
     }
+#endif
 
     const auto image = index.data(DirectoryListModel::ThumbnailRole).value<QImage>();
-    const auto raw_preview_status = index.data(DirectoryListModel::PreviewStatusRole).toInt();
+    const auto preview_status = index.data(DirectoryListModel::PreviewStatusRole);
+    const auto raw_preview_status = preview_status.toInt();
     const auto status = static_cast<preview::helper_protocol::ResponseStatus>(raw_preview_status);
     if (!image.isNull()) {
+#ifdef Q_OS_MACOS
+        const auto size = image.size().scaled(item.artwork.size(), Qt::KeepAspectRatio);
+        const auto image_rect = QStyle::alignedRect(option.direction, Qt::AlignCenter, size, item.artwork);
+#else
         const auto size = image.size().scaled(thumbnail.size(), Qt::KeepAspectRatio);
         const QRect image_rect(thumbnail.center() - QPoint(size.width() / 2, size.height() / 2), size);
+#endif
         // Folder mosaics already contain a white canvas for each individual artwork.
         if (!directory) {
             painter->fillRect(image_rect, Qt::white);
@@ -394,7 +646,16 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
         } else {
             const auto &placeholder = directory ? folderPlaceholder_ : filePlaceholder_;
             if (!placeholder.isNull()) {
+#ifdef Q_OS_MACOS
+                if (preview_status.isValid() &&
+                    raw_preview_status != DirectoryListModel::VerificationPendingStatus) {
+                    const auto size = placeholder.size().scaled(item.artwork.size(), Qt::KeepAspectRatio);
+                    painter->drawImage(QStyle::alignedRect(option.direction, Qt::AlignCenter, size,
+                                                           item.artwork), placeholder);
+                }
+#else
                 painter->drawImage(thumbnail, placeholder);
+#endif
             }
         }
     }
@@ -426,20 +687,34 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
     if (!suffix.isEmpty()) {
         base_name.chop(suffix.size() + 1);
     }
+#ifdef Q_OS_MACOS
+    const auto name_font = grid.name_font(option.font);
+    const QFontMetrics metrics(name_font);
+    const auto extension_font = grid.format_font(option.font);
+    const auto page_badge = item.badge;
+    const auto name_rect = item.name;
+    const auto extension_rect = item.format;
+#else
+    const auto &name_font = option.font;
     const QFontMetrics metrics(option.font);
     auto extension_font = option.font;
     extension_font.setBold(true);
     const auto page_badge = page_badge_rect(option, index);
     const auto name_rect = caption_rect(option, page_badge);
     QRect extension_rect(thumbnail.left(), name_rect.bottom() + 1, extent_, metrics.height() + 2);
+#endif
     if (!page_badge.isEmpty()) {
         const auto text = index.data(DirectoryListModel::PageCountRole).toString();
+#ifdef Q_OS_MACOS
+        auto count_font = MacGrid::count_font(option.font);
+#else
         auto count_font = option.font;
         if (count_font.pointSizeF() > 0) {
             count_font.setPointSizeF(count_font.pointSizeF() * 0.9);
         } else {
             count_font.setPixelSize(std::max(1, qRound(count_font.pixelSize() * 0.9)));
         }
+#endif
         auto glyphs = QFontMetricsF(count_font).tightBoundingRect(text);
         const auto badge_width = page_badge.width();
         const auto badge_height = page_badge.height();
@@ -456,18 +731,31 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
             }
             glyphs = QFontMetricsF(count_font).tightBoundingRect(text);
         }
+#ifdef Q_OS_MACOS
+        auto border = folderFrameColor_;
+        border.setAlpha(96);
+        painter->setPen(QPen(border, 1.0));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRoundedRect(QRectF(page_badge).adjusted(0.5, 0.5, -0.5, -0.5), 2.5, 2.5);
+        painter->setPen(folderFrameColor_);
+#else
         painter->setPen(QPen(pageBorderColor_, 1.0));
         painter->setBrush(pageBackgroundColor_);
         painter->drawRect(QRectF(page_badge).adjusted(0.5, 0.5, -0.5, -0.5));
-        painter->setFont(count_font);
         painter->setPen(pageTextColor_);
+#endif
+        painter->setFont(count_font);
         painter->save();
         painter->setClipRect(page_badge.adjusted(2, 2, -2, -2), Qt::IntersectClip);
         painter->drawText(QRectF(page_badge).center() - glyphs.center(), text);
         painter->restore();
     }
-    painter->setFont(option.font);
-    painter->setPen(caption_color(directory));
+    painter->setFont(name_font);
+    const auto ink = selected ? selection_ink(option.palette) : caption_color(directory);
+    if (directory)
+        draw_folder_mark(*painter, folder_mark(option, index, extension_rect), ink,
+                         option.palette.base().color());
+    painter->setPen(ink);
     painter->drawText(name_rect, captionAlignment,
                       metrics.elidedText(base_name, Qt::ElideRight, name_rect.width()));
 
@@ -476,6 +764,15 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
         painter->setPen(format_color(suffix, option.palette.base().color()));
         painter->drawText(extension_rect, Qt::AlignLeading | Qt::AlignVCenter, suffix.toUpper());
     }
+#ifdef Q_OS_MACOS
+    if (directory || selected) {
+        const qreal inset = selected ? 1.0 : 0.5;
+        const auto border = selected ? selection_ink(option.palette, true) : folderFrameColor_;
+        painter->setPen(QPen(border, 2 * inset));
+        painter->setBrush(Qt::NoBrush);
+        painter->drawRoundedRect(QRectF(item.frame).adjusted(inset, inset, -inset, -inset), 8, 8);
+    }
+#else
     if (directory && !selected) {
         QPen border(folderFrameColor_);
         border.setWidthF(1.5);
@@ -490,13 +787,18 @@ void DirectoryItemDelegate::paint(QPainter *painter, const QStyleOptionViewItem 
         painter->setBrush(Qt::NoBrush);
         painter->drawRect(thumbnail.adjusted(0, 0, -1, -1));
     }
+#endif
     painter->restore();
 }
 
 QSize DirectoryItemDelegate::sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const {
+#ifdef Q_OS_MACOS
+    return MacGrid{extent_}.pitch();
+#else
     constexpr int horizontal_air = 48;
     constexpr int vertical_air_and_labels = 62;
     return {extent_ + horizontal_air, std::max(48, extent_ * 3 / 4) + vertical_air_and_labels};
+#endif
 }
 
 } // namespace vove::ui

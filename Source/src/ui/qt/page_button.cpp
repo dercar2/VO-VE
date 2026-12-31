@@ -1,4 +1,7 @@
 #include "page_button.hpp"
+#ifdef Q_OS_MACOS
+#include "macos_artwork.hpp"
+#endif
 
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -61,6 +64,11 @@ void PageButton::paintEvent(QPaintEvent *) {
     if (!isEnabled()) {
         painter.setOpacity(0.4);
     }
+#ifdef Q_OS_MACOS
+    if ((direction_ == PageDirection::next) != isRightToLeft()) painter.rotate(180);
+    mac::chevron(painter, mac::button_ink(*this), 4);
+    return;
+#endif
     painter.setPen(QPen(QColor(colors.ring), static_cast<int>(theme_) == 1 ? 1.417 : 1.0));
     painter.setBrush(QColor(colors.fill));
     painter.drawPath(disc());

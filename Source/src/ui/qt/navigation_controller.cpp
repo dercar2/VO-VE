@@ -23,14 +23,46 @@
 
 namespace vove::ui {
 namespace {
-bool same_path(const QString &left, const QString &right) {
 #ifdef Q_OS_WIN
-    constexpr auto sensitivity = Qt::CaseInsensitive;
+constexpr auto directory_sensitivity = Qt::CaseInsensitive;
 #else
-    constexpr auto sensitivity = Qt::CaseSensitive;
+constexpr auto directory_sensitivity = Qt::CaseSensitive;
 #endif
+bool same_path(const QString &left, const QString &right) {
     return QDir::cleanPath(QDir::fromNativeSeparators(left)).compare(
-               QDir::cleanPath(QDir::fromNativeSeparators(right)), sensitivity) == 0;
+               QDir::cleanPath(QDir::fromNativeSeparators(right)), directory_sensitivity) == 0;
+}
+QModelIndex find_catalog_row(const DirectoryListModel &model, const QString &path,
+                             const bool directory_only) {
+    const auto wanted = QDir::cleanPath(QDir::fromNativeSeparators(path));
+    const auto sensitivity = directory_only ? directory_sensitivity : Qt::CaseSensitive;
+    const auto candidate = [&](const QModelIndex &index) {
+        const auto *entry = model.entry_at(index);
+        if (!entry || (directory_only && entry->kind != core::EntryKind::directory))
+            return QString{};
+        return QDir::cleanPath(QDir::fromNativeSeparators(QString::fromUtf8(entry->path_utf8)));
+    };
+    for (int row = 0; row < model.rowCount(); ++row) {
+        const auto index = model.index(row, 0);
+        const auto value = candidate(index);
+        if (!value.isEmpty() && value.compare(wanted, sensitivity) == 0) return index;
+    }
+#ifdef Q_OS_MACOS
+    // Finder and readdir may spell the same name differently. Only use this
+    // fallback for UI selection, never for file operations or ambiguous names.
+    const auto composed = wanted.normalized(QString::NormalizationForm_C);
+    QModelIndex match;
+    for (int row = 0; row < model.rowCount(); ++row) {
+        const auto index = model.index(row, 0);
+        const auto value = candidate(index);
+        if (value.isEmpty() || value.normalized(QString::NormalizationForm_C) != composed) continue;
+        if (match.isValid()) return {};
+        match = index;
+    }
+    return match;
+#else
+    return {};
+#endif
 }
 void call(const std::function<void()> &action) { if (action) action(); }
 } // namespace
@@ -100,7 +132,12 @@ void NavigationController::open_path(const QString &path, const bool add_to_hist
     path_ = normalized;
     ready_ = false;
     keyboard_current_ = false;
-    if (views_.address) views_.address->setText(QDir::toNativeSeparators(path_));
+    if (views_.address) {
+#ifdef Q_OS_MACOS
+        views_.address->setProperty("committedLocation", path_);
+#endif
+        views_.address->setText(QDir::toNativeSeparators(path_));
+    }
     if (views_.copy_address) views_.copy_address->setEnabled(true);
     call(actions_.settings_changed);
     if (actions_.open_directory) actions_.open_directory(path_);
@@ -129,7 +166,12 @@ void NavigationController::choose_directory(const QString &title) {
 }
 void NavigationController::show_location_caption(const QString &caption) {
     if (views_.copy_address) views_.copy_address->setEnabled(false);
-    if (views_.address) views_.address->setText(caption);
+    if (views_.address) {
+#ifdef Q_OS_MACOS
+        views_.address->setProperty("committedLocation", caption);
+#endif
+        views_.address->setText(caption);
+    }
 }
 void NavigationController::save() {
     if (!pending_ && (ready_ || model_.rowCount() > 0) &&
@@ -187,18 +229,12 @@ void NavigationController::restore_navigation() {
     if (!same_path(pending.path, path_) || (actions_.restore_allowed && !actions_.restore_allowed())) return;
     QModelIndex child;
     if (!pending.reveal_child.isEmpty()) {
-        for (int row = 0; row < model_.rowCount(); ++row) {
-            const auto index = model_.index(row, 0);
-            const auto *entry = model_.entry_at(index);
-            if (entry && entry->kind == core::EntryKind::directory &&
-                same_path(QString::fromUtf8(entry->path_utf8), pending.reveal_child)) {
-                child = index;
-                pending.grid.current_id = entry->id;
-                if (std::ranges::find(pending.grid.selected_ids, entry->id) == pending.grid.selected_ids.end()) {
-                    if (pending.grid.selected_ids.size() >= 512) pending.grid.selected_ids.pop_back();
-                    pending.grid.selected_ids.push_back(entry->id);
-                }
-                break;
+        child = find_catalog_row(model_, pending.reveal_child, true);
+        if (const auto *entry = model_.entry_at(child)) {
+            pending.grid.current_id = entry->id;
+            if (std::ranges::find(pending.grid.selected_ids, entry->id) == pending.grid.selected_ids.end()) {
+                if (pending.grid.selected_ids.size() >= 512) pending.grid.selected_ids.pop_back();
+                pending.grid.selected_ids.push_back(entry->id);
             }
         }
     }
@@ -270,13 +306,7 @@ void NavigationController::restore_grid(const GridViewState &state) {
                                                state.top_offset + views_.grid->visualRect(index).top());
 }
 QModelIndex NavigationController::index_for_path(const QString &path) const {
-    const auto normalized = QDir::cleanPath(QDir::fromNativeSeparators(path));
-    for (int row = 0; row < model_.rowCount(); ++row) {
-        const auto index = model_.index(row, 0);
-        if (QDir::cleanPath(QDir::fromNativeSeparators(index.data(DirectoryListModel::EntryPathRole).toString())) == normalized)
-            return index;
-    }
-    return {};
+    return find_catalog_row(model_, path, false);
 }
 void NavigationController::reveal_after_refresh(const QStringList &paths, const bool from_search) {
     reveal_paths_.clear();

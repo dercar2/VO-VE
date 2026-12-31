@@ -226,6 +226,7 @@ enum class BasicDirectoryTransferTestFailurePoint : std::uint8_t {
     source_namespace_unsupported,
     source_retirement_namespace_flush,
     source_removal_namespace_flush,
+    source_retirement_receipt_write,
     source_identity_disconnect,
     staging_identity_disconnect,
     directory_revision_disconnect,

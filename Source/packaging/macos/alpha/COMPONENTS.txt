@@ -1,0 +1,22 @@
+VO-VE for macOS - Alpha 3
+
+The VO-VE application code is GPL-3.0-or-later. See LICENSE and THIRD_PARTY_NOTES.md.
+Components retain their own licenses. In particular, the document worker
+contains MuPDF 1.28.0 under AGPL-3.0-or-later. The unmodified shared notices
+archive contains the upstream notices for the common components, including
+MuPDF, the raster decoders and the Rust crates. Its version identifies the
+supplement, not the application. Windows-specific instructions and notices
+about the Windows installer and toolchain do not describe the Mac binaries.
+
+Mac runtime: Qt 6.10.3, open-source distribution. Frameworks: QtCore,
+QtDBus, QtGui, QtNetwork and QtWidgets. Plugins: Cocoa, GIF, JPEG and
+Secure Transport from Qt Base; TIFF from Qt Image Formats, including
+libtiff 4.7.1. See the accompanying TIFF attribution and license texts.
+Ghostscript, Apple SDKs, the development toolchain and fonts are not bundled.
+
+Source code and build scripts for both images:
+https://github.com/dercar2/VO-VE/tree/v1.2.3-macos-alpha.3/Source
+DjVuLibre 3.5.30 (GPL-2.0-or-later) is included in Source/third_party/djvulibre.
+Unchanged dependency sources and notices:
+https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.1/VO-VE-1.2.2-macOS-Alpha-1-Dependency-Sources.zip
+Keep both parts available to everyone who receives either image.

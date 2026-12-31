@@ -1,6 +1,9 @@
 /* Memory-only adapter for the pinned GNU hp2xx 3.4.4 parser.
  * All setjmp/longjmp frames and cleanup are C; callers receive a normal return.
  */
+#ifdef __APPLE__
+#include <xlocale.h>
+#endif
 #include "memory_stdio.h"
 #include <stdint.h>
 #include <errno.h>

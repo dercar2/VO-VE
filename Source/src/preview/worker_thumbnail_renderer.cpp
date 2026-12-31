@@ -39,6 +39,8 @@
 #include <fcntl.h>
 #ifdef __linux__
 #include <sys/vfs.h>
+#elif defined(__APPLE__)
+#include "../platform/posix/mount.hpp"
 #endif
 #include <sys/stat.h>
 #include <unistd.h>
@@ -78,6 +80,9 @@ static_assert(kExtendedTimeoutMs <= worker::kMaximumWallTimeoutMs);
 inline constexpr std::size_t kFingerprintChunkBytes = std::size_t{4} * 1024U;
 inline constexpr std::size_t kMaximumFontInventoryEntries = 100'000;
 inline constexpr std::string_view kFingerprintMarker = "|sample:";
+inline constexpr std::array kDjvuSignature{std::byte{'A'}, std::byte{'T'}, std::byte{'&'},
+                                          std::byte{'T'}, std::byte{'F'}, std::byte{'O'},
+                                          std::byte{'R'}, std::byte{'M'}};
 inline constexpr std::array kPdfSignature{std::byte{0x25}, std::byte{0x50}, std::byte{0x44},
                                           std::byte{0x46}, std::byte{0x2d}};
 inline constexpr std::array kPostScriptSignature{std::byte{0x25}, std::byte{0x21}, std::byte{0x50},
@@ -100,6 +105,7 @@ enum class HandlerKind : std::uint8_t {
     psd,
     raw,
     pdf,
+    djvu,
     postscript,
     cdr,
     indesign,
@@ -288,6 +294,10 @@ ppm_number(const std::optional<std::string_view> token) noexcept {
     };
     return std::find(strong_filesystems.cbegin(), strong_filesystems.cend(), filesystem.f_type) ==
            strong_filesystems.cend();
+#elif defined(__APPLE__)
+    struct statfs filesystem{};
+    return ::fstatfs(static_cast<int>(source.native_object()), &filesystem) != 0 ||
+           !platform::local_mount(filesystem) || std::string_view(filesystem.f_fstypename) != "apfs";
 #else
     static_cast<void>(source);
     return true;
@@ -407,7 +417,7 @@ bounded_fingerprint(const platform::ReadOnlySource &source, Signature *prefix = 
     return std::ranges::find(extensions, std::u8string_view{extension}) != extensions.end();
 }
 
-void append_environment_path(std::vector<std::filesystem::path> &directories, const char *variable,
+[[maybe_unused]] void append_environment_path(std::vector<std::filesystem::path> &directories, const char *variable,
                              const std::filesystem::path &suffix = {}) {
     const auto *value = std::getenv(variable);
     if (value != nullptr && *value != '\0') {
@@ -421,6 +431,9 @@ void append_environment_path(std::vector<std::filesystem::path> &directories, co
     append_environment_path(directories, "WINDIR", "Fonts");
     append_environment_path(directories, "LOCALAPPDATA", "Microsoft/Windows/Fonts");
     append_environment_path(directories, "APPDATA", "Microsoft/Windows/Fonts");
+#elif defined(__APPLE__)
+    directories.emplace_back("/System/Library/Fonts");
+    directories.emplace_back("/Library/Fonts");
 #else
     directories.emplace_back("/usr/share/fonts");
     directories.emplace_back("/usr/local/share/fonts");
@@ -496,6 +509,10 @@ void append_environment_path(std::vector<std::filesystem::path> &directories, co
     case handlers::PublishingContainer::unknown:
         break;
     }
+    if (signature_bytes >= kDjvuSignature.size() &&
+        std::equal(kDjvuSignature.cbegin(), kDjvuSignature.cend(), signature.cbegin())) {
+        return HandlerKind::djvu;
+    }
     if (signature_bytes >= kPdfSignature.size() &&
         std::equal(kPdfSignature.cbegin(), kPdfSignature.cend(), signature.cbegin())) {
         return HandlerKind::pdf;
@@ -568,6 +585,8 @@ uses_fallback_profile(const HandlerKind handler,
         return kRawEmbeddedPreviewHandlerId;
     case HandlerKind::pdf:
         return kMuPdfThumbnailHandlerId;
+    case HandlerKind::djvu:
+        return kDjvuThumbnailHandlerId;
     case HandlerKind::postscript:
         return kPostScriptPreviewHandlerId;
     case HandlerKind::cdr:
@@ -602,6 +621,8 @@ uses_fallback_profile(const HandlerKind handler,
         return kRawEmbeddedPreviewHandlerVersion;
     case HandlerKind::pdf:
         return kMuPdfThumbnailHandlerVersion;
+    case HandlerKind::djvu:
+        return kDjvuThumbnailHandlerVersion;
     case HandlerKind::postscript:
         return kPostScriptPreviewHandlerVersion;
     case HandlerKind::cdr:
@@ -1075,6 +1096,9 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
         if (rendered.error == worker::SupervisorError::timed_out) {
             return failure(ThumbnailPipelineStatus::processing_timed_out, rendered.detail);
         }
+        if (rendered.error == worker::SupervisorError::memory_limit) {
+            return failure(ThumbnailPipelineStatus::memory_limit, rendered.detail);
+        }
         if (rendered.error == worker::SupervisorError::resource_limit) {
             return failure(ThumbnailPipelineStatus::resource_limit, rendered.detail);
         }
@@ -1214,7 +1238,8 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
             return primary;
         }
     }
-    const auto document = handler == HandlerKind::pdf || handler == HandlerKind::postscript;
+    const auto document = handler == HandlerKind::pdf || handler == HandlerKind::djvu ||
+                          handler == HandlerKind::postscript;
     const auto selected_pdf = handler == HandlerKind::pdf && request.selected_view;
     if (handler == HandlerKind::pdf && opened.source->size_bytes() > kMaximumPdfSourceBytes) {
         return failure(ThumbnailPipelineStatus::pdf_input_too_large,
@@ -1232,6 +1257,7 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
         handler_uses_fallback && static_cast<bool>(state.fallback_cmyk_profile);
     const auto maximum_source_bytes =
         handler == HandlerKind::pdf   ? kMaximumPdfSourceBytes
+        : handler == HandlerKind::djvu ? kMaximumContainerSourceBytes
         : handler == HandlerKind::psd ? handlers::raster::kMaximumPsbSourceBytes
         : xcf                         ? handlers::xcf::kMaximumXcfSourceBytes
         : hpgl                        ? kMaximumHpglSourceBytes
@@ -1359,6 +1385,10 @@ resolve_source_identity(const ThumbnailPipelineRequest &request,
     if (supervised.error != worker::SupervisorError::none) {
         const auto startup = classify_worker_startup_failure(supervised, preview_worker);
         const auto status = startup.present() ? ThumbnailPipelineStatus::worker_start_failed
+                            : supervised.error == worker::SupervisorError::memory_limit
+                                ? ThumbnailPipelineStatus::memory_limit
+                            : supervised.error == worker::SupervisorError::resource_limit
+                                ? ThumbnailPipelineStatus::resource_limit
                             : supervised.error == worker::SupervisorError::timed_out
                                 ? ThumbnailPipelineStatus::processing_timed_out
                                 : ThumbnailPipelineStatus::internal_error;
@@ -1479,6 +1509,7 @@ classify_worker_startup_failure(const worker::SupervisorResult &result,
         break;
     case worker::SupervisorError::none:
     case worker::SupervisorError::invalid_request:
+    case worker::SupervisorError::memory_limit:
     case worker::SupervisorError::resource_limit:
         return {};
     }

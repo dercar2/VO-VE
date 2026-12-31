@@ -35,6 +35,7 @@ struct FolderMosaicReply {
         preview::helper_protocol::ResponseStatus::success_decoded};
     QImage image;
     bool nested{};
+    bool has_subfolders{};
     qint64 refinement_key{};
 };
 
@@ -114,6 +115,7 @@ class FolderMosaicController final : public QObject {
         QString source_revision;
         std::uint16_t edge{};
         bool needs_nested{};
+        bool has_subfolders{};
         qint64 image_key{};
     };
 

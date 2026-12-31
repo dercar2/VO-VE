@@ -37,6 +37,9 @@ QColor format_color(const QString &suffix, const QColor &background) {
     if (extension == QStringLiteral("dxf")) {
         return QColor(QLatin1String(light ? "#006FC7" : "#67B9F2"));
     }
+    if (extension == QStringLiteral("djvu") || extension == QStringLiteral("djv")) {
+        return QColor(QLatin1String(light ? "#00796C" : "#62D4BD"));
+    }
     if (extension == QStringLiteral("pdf")) {
         return QColor(QLatin1String(light ? "#F01936" : "#FF6B6B"));
     }

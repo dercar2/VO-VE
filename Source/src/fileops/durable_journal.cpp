@@ -22,6 +22,8 @@
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
+#include "posix/atomic_rename.hpp"
+#include "posix/flush_file.hpp"
 #include <unistd.h>
 #if defined(__linux__)
 #include <linux/fs.h>
@@ -418,7 +420,7 @@ std::error_code write_file_durably(const std::filesystem::path &path,
         }
         offset += static_cast<std::size_t>(written);
     }
-    while (fsync(file) != 0) {
+    while (posix::flush_file(file) != 0) {
         if (errno == EINTR) {
             continue;
         }
@@ -498,7 +500,7 @@ RemovePathResult remove_empty_removal_staging(const std::filesystem::path &path)
 MatchedRemoveResult remove_path_if_bytes_match(const std::filesystem::path &path,
                                                const std::span<const std::byte> expected,
                                                const std::size_t maximum_bytes) {
-#if defined(__linux__) && defined(SYS_renameat2)
+#if defined(__APPLE__) || (defined(__linux__) && defined(SYS_renameat2))
     const auto staging_path = removal_staging_path(path);
     const auto claimed_path = removal_claim_path(path);
     bool already_claimed{};
@@ -632,8 +634,7 @@ MatchedRemoveResult remove_path_if_bytes_match(const std::filesystem::path &path
 #endif
 
         constexpr auto candidate_name = "candidate";
-        if (syscall(SYS_renameat2, parent_fd, filename.c_str(), staging_fd, candidate_name,
-                    RENAME_NOREPLACE) != 0) {
+        if (posix::rename_exclusive(parent_fd, filename.c_str(), staging_fd, candidate_name) != 0) {
             const auto rename_error = errno;
             close(staging_fd);
             static_cast<void>(unlinkat(parent_fd, staging_name.c_str(), AT_REMOVEDIR));
@@ -656,8 +657,8 @@ MatchedRemoveResult remove_path_if_bytes_match(const std::filesystem::path &path
                                claimed.st_dev == opened.st_dev && claimed.st_ino == opened.st_ino;
     if (!claim_matches) {
         const auto restored =
-            !already_claimed && syscall(SYS_renameat2, staging_fd, candidate_name, parent_fd,
-                                        filename.c_str(), RENAME_NOREPLACE) == 0;
+            !already_claimed && posix::rename_exclusive(staging_fd, candidate_name, parent_fd,
+                                                       filename.c_str()) == 0;
         const auto restore_error = restored ? 0 : errno;
         std::error_code cleanup_error;
         if (restored) {
@@ -721,8 +722,8 @@ MatchedRemoveResult remove_path_if_bytes_match(const std::filesystem::path &path
 
     if (unlinkat(staging_fd, candidate_name, 0) != 0) {
         const auto error = posix_error();
-        static_cast<void>(syscall(SYS_renameat2, staging_fd, candidate_name, parent_fd,
-                                  filename.c_str(), RENAME_NOREPLACE));
+        static_cast<void>(posix::rename_exclusive(staging_fd, candidate_name, parent_fd,
+                                                filename.c_str()));
         close(staging_fd);
         static_cast<void>(unlinkat(parent_fd, staging_name.c_str(), AT_REMOVEDIR));
         close(parent_fd);

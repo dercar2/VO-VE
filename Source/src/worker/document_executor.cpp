@@ -1,5 +1,6 @@
 #include "document_executor.hpp"
 
+#include "djvu_decoder.hpp"
 #include "eps_profile.hpp"
 #include "mupdf_adapter.h"
 #include "vove/cache/qoi_codec.hpp"
@@ -513,6 +514,34 @@ WorkerResult execute_document_job_native(const NativeJobIo io, const WorkerJob &
                        "document signature could not be read");
     }
     const std::string_view header(prefix.data(), received);
+    if (header.starts_with("AT&TFORM")) {
+        const auto page = handlers::document::render_djvu(source.get(), *bytes, job.page_index,
+                                                           job.limits.canonical_edge);
+        if (page.status != ResultStatus::success) {
+            return failure(job, page.status, "DjVu page could not be decoded");
+        }
+        const auto encoded = cache::encode_qoi_rgba8(
+            page.rgba, page.width, page.height, static_cast<std::size_t>(page.width) * 4U);
+        if (!encoded.ok() || encoded.bytes.empty() ||
+            encoded.bytes.size() > job.limits.maximum_output_bytes) {
+            return failure(job, ResultStatus::resource_limit, "DjVu preview exceeds output limit");
+        }
+        if (!write_all(io.output, encoded.bytes)) {
+            return failure(job, ResultStatus::internal_error, "DjVu preview write failed");
+        }
+        return {.job_id = job.job_id,
+                .status = ResultStatus::success,
+                .width = page.width,
+                .height = page.height,
+                .color_model = ColorModel::unknown,
+                .provenance = PreviewProvenance::primary_render,
+                .color_profile_utf8 = {},
+                .source_profile_fingerprint = {},
+                .page_index = job.page_index,
+                .page_count = page.pages,
+                .bytes_written = encoded.bytes.size(),
+                .diagnostic_utf8 = {}};
+    }
     if (header.starts_with("%!PS")) {
         const auto postscript = extract_postscript_preview(
             source.get(), {.source_bytes = *bytes, .canonical_edge = job.limits.canonical_edge});

@@ -37,6 +37,7 @@ class DirectoryListModel final : public QAbstractListModel, public catalog::Dire
         SourceProfileFingerprintRole,
         PreviewProvenanceRole,
         StartupDiagnosticRole,
+        HasSubfoldersRole,
     };
     static constexpr int VerificationPendingStatus = -1;
 
@@ -48,11 +49,12 @@ class DirectoryListModel final : public QAbstractListModel, public catalog::Dire
         int status{};
         std::uint16_t presentation_edge{};
         std::uint32_t page_count{};
-        QString source_color_model;
-        QString source_color_profile;
-        QString source_profile_fingerprint;
+        QString source_color_model{};
+        QString source_color_profile{};
+        QString source_profile_fingerprint{};
         int provenance{};
         preview::WorkerStartupDiagnostic startup_diagnostic{};
+        bool has_subfolders{};
     };
 
     struct Snapshot {
@@ -87,6 +89,7 @@ class DirectoryListModel final : public QAbstractListModel, public catalog::Dire
     void set_sort(core::SortField field, core::SortDirection direction);
     void set_drag_and_edit_enabled(bool enabled, bool allow_edit = true);
     void set_tooltip_paths(QHash<qulonglong, QString> paths);
+    void set_preview(qulonglong id, PreviewRecord record);
     void set_preview(qulonglong id, qulonglong source_size, qint64 modified_unix_ns,
                      QString source_revision, QImage image, int status,
                      std::uint16_t presentation_edge, std::uint32_t page_count,

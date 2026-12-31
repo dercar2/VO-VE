@@ -305,9 +305,11 @@ show_settings_dialog(QWidget *owner, const SettingsDialogData &data,
     buttons->button(QDialogButtonBox::Save)->setText(ui_text(UiTextId::save));
     buttons->button(QDialogButtonBox::Close)->setText(ui_text(UiTextId::close));
     QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog,
-                     [&dialog, start_with_system, set_startup = actions.set_startup_enabled] {
+                     [&dialog, start_with_system, initial = data.startup_enabled,
+                      set_startup = actions.set_startup_enabled] {
+        const bool enabled = start_with_system->isChecked();
         QString error;
-        if (!set_startup(start_with_system->isChecked(), &error)) {
+        if (enabled != initial && !set_startup(enabled, &error)) {
             QMessageBox message(QMessageBox::Warning, ui_text(UiTextId::settings_title),
                                 ui_text(UiTextId::startup_change_failed), QMessageBox::Ok, &dialog);
             message.setInformativeText(error);

@@ -1100,6 +1100,39 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
         return persist_committed(transaction, stop);
     }
 
+    enum class AuditObject { staged_source, publication };
+
+    [[nodiscard]] StepResult finish_rename_step(FileTransferTransaction &transaction,
+                                               const std::size_t index, const FileTransferStep step,
+                                               const OperationResult &result,
+                                               const std::stop_token &stop) {
+#ifdef __APPLE__
+        // A service reply may already be reconciled after a lost response. Verify
+        // ordinary copies here. Replacements are checked at backup cleanup instead.
+        // Directory leaves have a separate proof; MOVE verifies both pinned files.
+        if (step == FileTransferStep::publish_temp && transaction.kind == FileTransferKind::copy &&
+            !active_directory_leaf_request &&
+            transaction.items[index].overwrite_state != OverwriteDestinationState::evacuated) {
+            const auto &item = transaction.items[index];
+            if (!item.content_proof_present ||
+                !snapshot_identity_matches(item.destination_snapshot, result.confirmed_snapshot)) {
+                return preserve_uncertain(transaction, OperationStatus::unknown_outcome,
+                                          OperationEvidence::none, "missing publication proof");
+            }
+            if (const auto failed = verify_stream_proof(transaction, index, result.confirmed_snapshot,
+                                                        AuditObject::publication, stop)) {
+                return *failed;
+            }
+        }
+#endif
+        std::string detail;
+        if (!apply_rename_success(transaction, index, step, result, detail)) {
+            return preserve_uncertain(transaction, OperationStatus::unknown_outcome,
+                                      OperationEvidence::committed, std::move(detail));
+        }
+        return persist_committed(transaction, stop);
+    }
+
     [[nodiscard]] StepResult execute_rename_step(FileTransferTransaction &transaction,
                                                  const std::size_t index,
                                                  const FileTransferStep step,
@@ -1125,11 +1158,7 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
                                  "object will be restored");
         }
         if (mutation_committed(result)) {
-            if (!apply_rename_success(transaction, index, step, result, detail)) {
-                return preserve_uncertain(transaction, OperationStatus::unknown_outcome,
-                                          OperationEvidence::committed, std::move(detail));
-            }
-            return persist_committed(transaction, stop);
+            return finish_rename_step(transaction, index, step, result, stop);
         }
         if (step == FileTransferStep::atomic_move &&
             result.status == OperationStatus::cross_device && confirmed_no_commit(result)) {
@@ -1182,11 +1211,7 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
                                  "object will be restored");
         }
         if (mutation_committed(result)) {
-            if (!apply_rename_success(transaction, index, step, result, detail)) {
-                return preserve_uncertain(transaction, OperationStatus::unknown_outcome,
-                                          OperationEvidence::committed, std::move(detail));
-            }
-            return persist_committed(transaction, stop);
+            return finish_rename_step(transaction, index, step, result, stop);
         }
         if (!confirmed_no_commit(result)) {
             return transaction.phase == FileTransferPhase::prepublish_cleanup
@@ -1207,6 +1232,33 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
         }
         return execute_rename_step(transaction, index, step, progress, stop);
     }
+
+#ifdef __APPLE__
+    [[nodiscard]] std::optional<StepResult>
+    verify_replacement(FileTransferTransaction &transaction, const std::size_t index,
+                       const FileTransferStep step, const std::stop_token &stop) {
+        if (step != FileTransferStep::cleanup_overwrite_destination) return std::nullopt;
+        const auto &item = transaction.items[index];
+        if (item.strategy == FileTransferStrategy::move_atomic) {
+            // A same-volume move has no stream digest. Reconcile without replaying it.
+            const auto observed = submit_rename(
+                rename_request(transaction, index, FileTransferStep::atomic_move), true);
+            if (!mutation_committed(observed) ||
+                !snapshot_exact_matches(item.destination_snapshot, observed.confirmed_snapshot)) {
+                return preserve_uncertain(transaction, OperationStatus::unknown_outcome,
+                                          OperationEvidence::none,
+                                          "cannot confirm moved file before backup cleanup");
+            }
+            return std::nullopt;
+        }
+        if (!item.content_proof_present) {
+            return preserve_uncertain(transaction, OperationStatus::unknown_outcome,
+                                      OperationEvidence::none, "missing replacement proof");
+        }
+        return verify_stream_proof(transaction, index, item.destination_snapshot,
+                                   AuditObject::publication, stop);
+    }
+#endif
 
     [[nodiscard]] StepResult execute_delete_step(FileTransferTransaction &transaction,
                                                  const std::size_t index,
@@ -1231,6 +1283,9 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
                     .detail_utf8 = std::move(detail)};
         }
         publish_progress(progress, transaction, index, step);
+#ifdef __APPLE__
+        if (const auto failed = verify_replacement(transaction, index, step, stop)) return *failed;
+#endif
         const auto result = submit_delete(delete_request(transaction, index, step), false);
         if (mutation_committed(result)) {
             if (!apply_delete_success(transaction, index, step, result, detail)) {
@@ -1252,6 +1307,9 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
                                                  const Progress &progress,
                                                  const std::stop_token &stop) {
         publish_progress(progress, transaction, index, step);
+#ifdef __APPLE__
+        if (const auto failed = verify_replacement(transaction, index, step, stop)) return *failed;
+#endif
         const auto result = submit_delete(delete_request(transaction, index, step), true);
         std::string detail;
         if (mutation_committed(result)) {
@@ -1332,21 +1390,25 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
     }
 
     [[nodiscard]] FileTransferStreamRequest
-    staged_source_audit_request(const FileTransferTransaction &transaction, const std::size_t index,
-                                const SourceSnapshot &observed) const {
+    proof_audit_request(const FileTransferTransaction &transaction, const std::size_t index,
+                        const SourceSnapshot &observed, const AuditObject object) const {
         const auto &item = transaction.items[index];
+        const auto publication = object == AuditObject::publication;
+        const auto &file = publication ? item.destination : item.staged_source;
+        const auto &parent = publication ? item.destination_parent_identity_utf8
+                                         : item.source_parent_identity_utf8;
         return {.operation_id = transaction.operation_id,
                 .item_index = static_cast<std::uint32_t>(index),
                 .request_token = item.request_token,
                 .mode = FileTransferStreamMode::audit_existing,
-                .source = item.staged_source,
+                .source = file,
                 .temp_destination = {},
                 .expected_source = observed,
                 .expected_temp = {},
-                .source_parent_identity_utf8 = item.source_parent_identity_utf8,
+                .source_parent_identity_utf8 = parent,
                 .destination_parent_identity_utf8 = {},
-                .destination_anchor_path = item.staged_source.parent_path(),
-                .destination_anchor_identity_utf8 = item.source_parent_identity_utf8};
+                .destination_anchor_path = file.parent_path(),
+                .destination_anchor_identity_utf8 = parent};
     }
 
     [[nodiscard]] std::optional<StepResult>
@@ -1376,21 +1438,32 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
                                              : observed.detail_utf8);
         }
 
-        const auto expectedSnapshot = observed.snapshot;
+        return verify_stream_proof(transaction, index, observed.snapshot, AuditObject::staged_source, stop);
+    }
+
+    [[nodiscard]] std::optional<StepResult>
+    verify_stream_proof(FileTransferTransaction &transaction, const std::size_t index,
+                        const SourceSnapshot &expectedSnapshot, const AuditObject object,
+                        const std::stop_token &stop) {
+        const auto &item = transaction.items[index];
         const auto expectedDigest = item.content_sha256;
         const auto expectedBytes = item.content_bytes;
+        const auto mismatch = object == AuditObject::publication
+                                  ? "published file does not match the saved transfer proof"
+                                  : "staged source content changed after destination publication";
         auto pending = std::make_shared<PendingAudit>();
         const auto accepted = file_transfers.submit_audit(
-            staged_source_audit_request(transaction, index, expectedSnapshot),
-            [this, &transaction, index, expectedSnapshot, expectedDigest,
+            proof_audit_request(transaction, index, expectedSnapshot, object),
+            [this, &transaction, index, expectedSnapshot, expectedDigest, object, mismatch,
              expectedBytes](const FileTransferStreamResult &result, std::string &detail) {
                 if (!snapshot_exact_matches(expectedSnapshot, result.source_snapshot) ||
                     !snapshot_exact_matches(result.source_snapshot, result.temp_snapshot) ||
                     result.bytes_written != expectedBytes ||
                     result.content_sha256 != expectedDigest) {
-                    detail = "staged source content changed after destination publication";
+                    detail = mismatch;
                     return FileTransferAuditCommitOutcome::rejected_no_commit;
                 }
+                if (object == AuditObject::publication) return FileTransferAuditCommitOutcome::accepted;
                 auto candidate = transaction;
                 candidate.items[index].original_source_snapshot = result.source_snapshot;
                 candidate.items[index].current_source_snapshot = result.source_snapshot;
@@ -1412,7 +1485,7 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
         if (!accepted) {
             return preserve_uncertain(transaction, OperationStatus::io_error,
                                       OperationEvidence::none,
-                                      "file-transfer service rejected source verification");
+                                      "file-transfer service rejected proof verification");
         }
         std::unique_lock lock(pending->mutex);
         pending->completed.wait(lock, [&pending] { return pending->ready; });
@@ -1424,15 +1497,13 @@ struct FileTransferCoordinator::State : std::enable_shared_from_this<State> {
                 result.status == OperationStatus::success ? OperationStatus::source_changed
                                                           : result.status,
                 OperationEvidence::none,
-                result.detail_utf8.empty()
-                    ? "staged source content changed after destination publication"
-                    : result.detail_utf8);
+                result.detail_utf8.empty() ? mismatch : result.detail_utf8);
         }
         if (stop.stop_requested()) {
             return StepResult{.outcome = StepOutcome::stopped,
                               .status = OperationStatus::success,
                               .evidence = OperationEvidence::none,
-                              .detail_utf8 = "file transfer stopped after source verification"};
+                              .detail_utf8 = "file transfer stopped after proof verification"};
         }
         return std::nullopt;
     }

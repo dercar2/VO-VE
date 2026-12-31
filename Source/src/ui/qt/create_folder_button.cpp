@@ -1,4 +1,7 @@
 #include "create_folder_button.hpp"
+#ifdef Q_OS_MACOS
+#include "macos_artwork.hpp"
+#endif
 #include "round_button_artwork.hpp"
 
 #include <QIconEngine>
@@ -100,11 +103,27 @@ CreateFolderButton::CreateFolderButton(QWidget *parent) : QToolButton(parent) {
 }
 
 void CreateFolderButton::paintEvent(QPaintEvent *) {
+#ifdef Q_OS_MACOS
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(width() / 2.0, height() / 2.0);
+    // Fill once so the disabled, translucent glyph has no darker crossing.
+    static const auto plus = [] {
+        constexpr qreal r = 1.45 / 2;
+        QPainterPath path;
+        path.setFillRule(Qt::WindingFill);
+        path.addRoundedRect(QRectF(-5 - r, -r, 10 + 2 * r, 2 * r), r, r);
+        path.addRoundedRect(QRectF(-r, -5 - r, 2 * r, 10 + 2 * r), r, r);
+        return path;
+    }();
+    painter.fillPath(plus, mac::button_ink(*this));
+#else
     const auto active = underMouse() || isDown() ||
                         (hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange));
     const auto mode = !isEnabled() ? QIcon::Disabled : active ? QIcon::Active : QIcon::Normal;
     QPainter painter(this);
     icon().paint(&painter, rect().adjusted(2, 2, -2, -2), Qt::AlignCenter, mode);
+#endif
 }
 
 } // namespace vove::ui

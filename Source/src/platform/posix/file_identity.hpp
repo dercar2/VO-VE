@@ -17,6 +17,22 @@
 
 namespace vove::platform::posix_identity {
 
+[[nodiscard]] inline timespec modified(const struct stat &status) noexcept {
+#ifdef __APPLE__
+    return status.st_mtimespec;
+#else
+    return status.st_mtim;
+#endif
+}
+
+[[nodiscard]] inline timespec accessed(const struct stat &status) noexcept {
+#ifdef __APPLE__
+    return status.st_atimespec;
+#else
+    return status.st_atim;
+#endif
+}
+
 [[nodiscard]] inline std::int64_t timestamp_ns(const timespec &timestamp) noexcept {
     constexpr auto billion = std::int64_t{1'000'000'000};
     const auto seconds = static_cast<std::int64_t>(timestamp.tv_sec);
@@ -60,7 +76,15 @@ birth_time_ns(const int directory, const char *path, const int flags,
                                           const std::optional<std::int64_t> birth) {
     const auto device = std::to_string(static_cast<std::uint64_t>(status.st_dev));
     const auto inode = std::to_string(static_cast<std::uint64_t>(status.st_ino));
+#ifdef __APPLE__
+    const auto changed = std::to_string(timestamp_ns(status.st_ctimespec));
+    if (status.st_birthtimespec.tv_sec > 0) {
+        return "posix2:" + device + ':' + inode + ':' +
+               std::to_string(timestamp_ns(status.st_birthtimespec)) + ':' + changed;
+    }
+#else
     const auto changed = std::to_string(timestamp_ns(status.st_ctim));
+#endif
     if (birth) {
         return "posix2:" + device + ':' + inode + ':' + std::to_string(*birth) + ':' + changed;
     }

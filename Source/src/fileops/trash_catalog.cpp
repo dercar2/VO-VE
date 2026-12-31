@@ -27,7 +27,7 @@
 #include <windows.h>
 #else
 #include <sys/stat.h>
-#include <sys/vfs.h>
+#include "posix/mount.hpp"
 #include <unistd.h>
 #endif
 
@@ -170,10 +170,7 @@ bool is_local_recovery_root(const std::filesystem::path &root) {
         ::statfs(candidate.c_str(), &filesystem) != 0) {
         return false;
     }
-    constexpr std::uint32_t cifs_magic = 0xFF534D42U;
-    constexpr std::uint32_t smb2_magic = 0xFE534D42U;
-    const auto filesystem_magic = static_cast<std::uint32_t>(filesystem.f_type);
-    return filesystem_magic != cifs_magic && filesystem_magic != smb2_magic;
+    return platform::local_mount(filesystem);
 #endif
 }
 

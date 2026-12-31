@@ -7,6 +7,9 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#ifdef Q_OS_MACOS
+#import <ServiceManagement/ServiceManagement.h>
+#endif
 
 namespace vove::ui {
 namespace {
@@ -125,6 +128,8 @@ bool startup_registration_enabled() {
     return !run.value(QString::fromLatin1(registration_name)).toString().trimmed().isEmpty();
 #elif defined(Q_OS_LINUX)
     return startup_detail::file_registration_enabled(desktop_registration_path());
+#elif defined(Q_OS_MACOS)
+    return SMAppService.mainAppService.status == SMAppServiceStatusEnabled;
 #else
     return false;
 #endif
@@ -158,6 +163,20 @@ bool set_startup_registration_enabled(const bool enabled, QString *error) {
 #elif defined(Q_OS_LINUX)
     return startup_detail::set_file_registration_enabled(desktop_registration_path(),
                                                          application_path, enabled, error);
+#elif defined(Q_OS_MACOS)
+    SMAppService *service = SMAppService.mainAppService;
+    if (service.status == (enabled ? SMAppServiceStatusEnabled : SMAppServiceStatusNotRegistered)) {
+        return true;
+    }
+    NSError *reason = nil;
+    const bool registered = enabled ? [service registerAndReturnError:&reason]
+                                    : [service unregisterAndReturnError:&reason];
+    if (registered && (!enabled || service.status == SMAppServiceStatusEnabled)) return true;
+    if (error) {
+        *error = reason ? QString::fromNSString(reason.localizedDescription)
+                        : QCoreApplication::translate("Startup", "Review Login Items in System Settings.");
+    }
+    return false;
 #else
     if (!enabled) {
         return true;

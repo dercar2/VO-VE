@@ -3,6 +3,7 @@
 #include "external_component_detection.hpp"
 
 #include <QApplication>
+#include <QFontDatabase>
 #include <QStringList>
 #include <QToolTip>
 
@@ -17,6 +18,12 @@ QFont interface_font(const AppLanguage language, const QFont &base_font) {
         !line_seed.isEmpty()) {
         candidates.push_back(line_seed);
     }
+#ifdef Q_OS_MACOS
+    // Let Core Text choose the system face, not the previous language's app font.
+    if (language == AppLanguage::chinese_simplified) candidates << QStringLiteral("PingFang SC");
+    if (language == AppLanguage::arabic) candidates << QStringLiteral("Geeza Pro");
+    candidates << QFontDatabase::systemFont(QFontDatabase::GeneralFont).families();
+#else
     switch (language) {
     case AppLanguage::chinese_simplified:
         candidates << QStringLiteral("Microsoft YaHei UI") << QStringLiteral("Noto Sans CJK SC");
@@ -30,6 +37,7 @@ QFont interface_font(const AppLanguage language, const QFont &base_font) {
         break;
     }
     candidates << QStringLiteral("DejaVu Sans");
+#endif
     auto font = base_font;
     font.setFamilies(candidates);
     font.setStyleHint(QFont::SansSerif, QFont::PreferAntialias);

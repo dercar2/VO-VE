@@ -1,7 +1,7 @@
 # Building VO-VE
 
-Generated from clean tracked WORK at commit 9732f7ce7c6f681f1a36c9b024b7ecdad5f47bc0.
-Build label: FILEOPS-20261227
+Generated from clean tracked WORK at commit 8595d68f3bda9ba1498793d90b23278b46cb93f0.
+Build label: DJVU-20261231
 In the public tag archive, this snapshot is the Source/ directory.
 See PUBLIC-DISTRIBUTION.md (added during release assembly) for pinned supplement URLs
 and SHA-256 digests. LICENSE, THIRD_PARTY_NOTES.md and dependency notices accompany the source.
@@ -15,6 +15,10 @@ This lean snapshot excludes developer tests, benchmarks and experimental interfa
 The source-release preset builds the headless libraries/helpers. For the complete viewer,
 use the linux-release preset on Linux, or enable the options below on Windows.
 The Zstd 1.5.7 decoder is included in third_party/zstd; no system Zstd package is required.
+The document worker builds DjVuLibre 3.5.30 from third_party/djvulibre with cmake/djvulibre.
+No system DjVu library or viewer is required.
+For the separate macOS alpha, see packaging/macos/alpha/BUILDING.txt and the
+dependency archive linked in packaging/macos/alpha/COMPONENTS.txt.
 
 For the full viewer on Windows, provision LLVM-MinGW 20260407 and Qt 6.10.3.
 On Linux, provision Qt/OpenSSL development packages and bubblewrap for verification.

@@ -8,6 +8,7 @@
 #include "vove/fileops/durable_journal.hpp"
 #include "vove/platform/read_only_source.hpp"
 
+#include "directory_entry_policy.hpp"
 #include "operation_evidence.hpp"
 #include "trash_coordinator_test_hooks.hpp"
 
@@ -36,6 +37,9 @@
 #include <windows.h>
 #else
 #include <sys/stat.h>
+#ifdef __APPLE__
+#include "posix/mount.hpp"
+#endif
 #endif
 
 namespace vove::fileops {
@@ -1924,6 +1928,25 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
         if (step == TrashStep::purge) {
             return wait_for_delete(purge_request(transaction, index), reconcile);
         }
+        if (!reconcile && step == TrashStep::store && transaction.phase == TrashPhase::moving) {
+            // A nested vault may have received a different operation's payload
+            // since capture. Only recheck those leaves, not the whole SMB tree.
+            const auto &item = transaction.items[index];
+            for (const auto &entry : item.directory_entries) {
+                if (!detail::source_only_vault(entry)) continue;
+                const auto vault = item.original / entry.relative_path;
+                const auto revision = platform::query_directory_revision(vault);
+                std::error_code error;
+                if (!revision || !same_object_identity(entry.source_revision_utf8, revision.revision_utf8) ||
+                    !std::filesystem::is_empty(vault, error) || error) {
+                    return {.operation_id = step_operation_id(transaction, step, index),
+                            .status = OperationStatus::source_changed,
+                            .evidence = OperationEvidence::no_commit,
+                            .confirmed_snapshot = {},
+                            .detail_utf8 = kSourceContainsTrashDetail};
+                }
+            }
+        }
         return wait_for_rename(rename_request(transaction, index, step), reconcile);
     }
 
@@ -3631,7 +3654,20 @@ struct TrashCoordinator::State : std::enable_shared_from_this<State> {
                 source.restore_path = source.path.lexically_normal();
                 // Capture the mount identity before quota filtering so a later SMB remount cannot
                 // hide existing Trash data merely because its transient device number changed.
+#ifdef __APPLE__
+                struct statfs fs{};
+                auto key = ::statfs(source.path.c_str(), &fs) == 0
+                    ? platform::verified_storage_key(fs) : std::nullopt;
+                if (!key) {
+                    return {.status = TrashRunStatus::unsupported,
+                            .operation_status = OperationStatus::unsupported,
+                            .total = sources.size(), .manifest_path = {}, .stored_paths = {},
+                            .detail_utf8 = "Trash could not verify the source volume or SMB share"};
+                }
+                source.storage_identity_utf8 = std::move(*key);
+#else
                 source.storage_identity_utf8 = platform::storage_identity(source.path);
+#endif
             }
         } catch (const std::exception &error) {
             return {.status = TrashRunStatus::invalid_request,

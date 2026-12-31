@@ -93,7 +93,11 @@ struct ViewerWidgets {
     QToolButton *largerThumbnailsButton{};
     CatalogToolButton *recursiveViewButton{};
     CatalogToolButton *refreshButton{};
-    QToolButton *logoButton{};
+#ifdef Q_OS_MACOS
+    QLabel *logo{};
+#else
+    QToolButton *logo{};
+#endif
     WindowControls *windowControls{};
     QMenu *historyMenu{};
     QMenu *mainMenu{};
@@ -167,6 +171,7 @@ class WindowShell final : public QObject {
 
   private:
     void build_ui();
+    void apply_view_metrics();
     void connect_presentation();
     void changed();
 

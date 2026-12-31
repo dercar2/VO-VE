@@ -18,16 +18,16 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#elif defined(__linux__)
+#else
 #include "posix/file_identity.hpp"
 #include <fcntl.h>
 #include <sys/stat.h>
-#include <sys/vfs.h>
+#include "posix/mount.hpp"
 #include <unistd.h>
 #endif
 
 namespace vove::fileops::detail {
-#if defined(VOVE_FILEOP_TEST_HOOKS) && defined(__linux__)
+#if defined(VOVE_FILEOP_TEST_HOOKS) && (defined(__linux__) || defined(__APPLE__))
 static thread_local const char *test_storage_key{};
 void set_observed_smb_key_for_test(const char *key) noexcept { test_storage_key = key; }
 #endif
@@ -130,19 +130,22 @@ ObservedSource observe(const std::filesystem::path &path, const SourceSnapshot &
             revision = platform::windows_detail::matching_revision(identity, expected.source_revision_utf8);
         }
     }
-#elif defined(__linux__)
-    struct statfs filesystem{};
-    constexpr std::uint32_t cifs_magic = 0xFF534D42U;
-    constexpr std::uint32_t smb2_magic = 0xFE534D42U;
-    const auto statfs_ok = ::fstatfs(static_cast<int>(source.native_object()), &filesystem) == 0;
-    const auto filesystem_magic = static_cast<std::uint32_t>(filesystem.f_type);
-    const auto remote_smb =
-        statfs_ok && (filesystem_magic == cifs_magic || filesystem_magic == smb2_magic);
 #else
-    constexpr bool remote_smb = false;
+    struct statfs filesystem{};
+    const auto statfs_ok = ::fstatfs(static_cast<int>(source.native_object()), &filesystem) == 0;
+    const auto remote_smb = statfs_ok && platform::smb_mount(filesystem);
 #endif
+#ifdef __APPLE__
+    const auto key = statfs_ok ? platform::verified_storage_key(filesystem) : std::nullopt;
+    if (require_single_link && !key) {
+        return {.present = true, .storage_identity_utf8 = {}, .failure = OperationStatus::unsupported,
+                .detail = "Trash file volume is unverified", .snapshot = {}};
+    }
+    const auto storage_identity = key.value_or(std::string{});
+#else
     const auto storage_identity =
         remote_smb ? platform::storage_identity(source.native_object()) : std::string{};
+#endif
     const SourceSnapshot observed_snapshot{.size_bytes = source.size_bytes(),
                                            .modified_unix_ns = source.modified_unix_ns(),
                                            .source_revision_utf8 = revision};
@@ -259,18 +262,24 @@ ObservedSource observe_directory(const std::filesystem::path &path,
                 .detail = "trash target is not a physical directory",
                 .snapshot = {}};
     }
-    constexpr std::uint32_t cifs_magic = 0xFF534D42U;
-    constexpr std::uint32_t smb2_magic = 0xFE534D42U;
-    const auto filesystem_magic = static_cast<std::uint32_t>(filesystem.f_type);
-    const auto remote_smb =
-        statfs_ok && (filesystem_magic == cifs_magic || filesystem_magic == smb2_magic);
+    const auto remote_smb = statfs_ok && platform::smb_mount(filesystem);
+#ifdef __APPLE__
+    const auto key = statfs_ok ? platform::verified_storage_key(filesystem) : std::nullopt;
+    if (check_storage && !key) {
+        static_cast<void>(::close(descriptor));
+        return {.present = true, .storage_identity_utf8 = {}, .failure = OperationStatus::unsupported,
+                .detail = "Trash directory volume is unverified", .snapshot = {}};
+    }
+    const auto storage_identity = key.value_or(std::string{});
+#else
     const auto storage_identity =
         remote_smb ? platform::storage_identity(static_cast<platform::NativeFileObject>(descriptor))
                    : std::string{};
+#endif
     SourceSnapshot snapshot{
         .size_bytes = 0,
-        .modified_unix_ns = static_cast<std::int64_t>(status.st_mtim.tv_sec) * 1'000'000'000LL +
-                            status.st_mtim.tv_nsec,
+        .modified_unix_ns = platform::posix_identity::timestamp_ns(
+            platform::posix_identity::modified(status)),
         .source_revision_utf8 =
             platform::posix_identity::revision_from_descriptor(descriptor, status)};
     static_cast<void>(::close(descriptor));
@@ -293,7 +302,7 @@ ObservedSource observe_object(const std::filesystem::path &path, const SourceSna
     auto observed = object_kind == OperationObjectKind::directory
                ? observe_directory(path, expected, require_single_link)
                : observe(path, expected, require_single_link);
-#if defined(VOVE_FILEOP_TEST_HOOKS) && defined(__linux__)
+#if defined(VOVE_FILEOP_TEST_HOOKS) && (defined(__linux__) || defined(__APPLE__))
     if (observed.present && test_storage_key) {
         observed.storage_identity_utf8 = test_storage_key;
         observed.remote_smb = true;
@@ -303,12 +312,11 @@ ObservedSource observe_object(const std::filesystem::path &path, const SourceSna
 }
 
 bool expected_storage_matches(const std::string_view expected,
-                              const ObservedSource &observed) noexcept {
-#ifdef _WIN32
-    // A pre-SMB (local NTFS) Trash record is never an authorization on a share.
-    if (expected.empty() && observed.remote_smb) return false;
-#endif
-    return expected.empty() || (observed.remote_smb && observed.storage_identity_utf8 == expected);
+                              const ObservedSource &observed, const bool trash) noexcept {
+    if (!trash) return true;
+    // Ordinary renames use parent IDs. Only Trash interprets an empty key as local.
+    if (expected.empty()) return !observed.remote_smb;
+    return observed.remote_smb && observed.storage_identity_utf8 == expected;
 }
 
 bool expected_storage_matches_parent(const std::string_view expected,
@@ -400,11 +408,11 @@ OperationResult reconcile_rename(const RenameRequest &request) {
         }
     }
 #endif
-    const auto source_storage_matches = expected_storage_matches(expected_storage, source);
+    const auto source_storage_matches = expected_storage_matches(expected_storage, source, trash_mode);
     const auto destination_storage_matches =
-        expected_storage_matches(expected_storage, destination);
+        expected_storage_matches(expected_storage, destination, trash_mode);
     const auto source_matches = source.matches && source_storage_matches;
-    const auto source_equivalent = source.stable_identity_matches && source_storage_matches;
+    bool source_equivalent = source.stable_identity_matches && source_storage_matches;
     const auto destination_equivalent = destination.stable_identity_matches && destination_storage_matches;
     result.source_present = source.present;
     result.source_matches_expected = source_matches;
@@ -445,6 +453,19 @@ OperationResult reconcile_rename(const RenameRequest &request) {
         result.detail_utf8 = "destination matches, but the original path is occupied or unreadable; "
                              "keep the journal and check both locations before retrying recovery";
         return result;
+    }
+#endif
+#ifdef __APPLE__
+    const bool ordinary_rename = request.mode == RenameMode::single_preserve_extension ||
+                                 request.mode == RenameMode::single_allow_extension_change ||
+                                 request.mode == RenameMode::batch_internal;
+    if (ordinary_rename && source_equivalent && destination_equivalent &&
+        same_source_revision(source.snapshot.source_revision_utf8,
+                             destination.snapshot.source_revision_utf8) &&
+        local_alias_rename_published(request)) {
+        source_equivalent = false;
+        result.source_present = false;
+        result.source_matches_expected = false;
     }
 #endif
     if (!source_equivalent && destination_equivalent) {
@@ -505,10 +526,12 @@ OperationResult execute_rename(const RenameRequest &request) {
         trash_mode ? std::string_view(request.source_parent_identity_utf8) : std::string_view{};
     const auto source =
         observe_object(request.source, request.expected_source, trash_mode, request.object_kind);
-    const auto source_storage_matches = expected_storage_matches(expected_storage, source);
+    const auto source_storage_matches = expected_storage_matches(expected_storage, source, trash_mode);
     const auto source_matches = source.matches && source_storage_matches;
     if (!source.present || !source_matches) {
-        if (transfer_rename(request.mode) && source.present && source.remote_smb &&
+        // Never refresh a user's overwrite authorization from a later SMB observation.
+        if (transfer_rename(request.mode) && request.mode != RenameMode::transfer_overwrite_stage &&
+            source.present && source.remote_smb &&
             source_storage_matches && same_object_after_rename(request.expected_source, source.snapshot)) {
             auto refreshed = request;
             refreshed.expected_source = source.snapshot;
@@ -588,7 +611,7 @@ OperationResult reconcile_delete(const DeleteRequest &request) {
         }
     }
 #endif
-    const auto source_storage_matches = expected_storage_matches(expected_storage, source);
+    const auto source_storage_matches = expected_storage_matches(expected_storage, source, trash_purge);
     result.source_present = source.present;
     result.source_matches_expected = source.matches && source_storage_matches;
     if (!source.present && source.failure == OperationStatus::not_found) {
@@ -672,7 +695,7 @@ OperationResult execute_delete(const DeleteRequest &request) {
     const auto trash_purge = is_trash_purge_mode(request.mode);
     const auto expected_storage =
         trash_purge ? std::string_view(request.source_parent_identity_utf8) : std::string_view{};
-    const auto source_storage_matches = expected_storage_matches(expected_storage, source);
+    const auto source_storage_matches = expected_storage_matches(expected_storage, source, trash_purge);
     const auto source_matches = source.matches && source_storage_matches;
     if (!source.present || !source_matches) {
         if (request.mode == DeleteMode::transfer_temp_cleanup && source.present && source.remote_smb &&

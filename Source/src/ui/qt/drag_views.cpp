@@ -1,4 +1,7 @@
 #include "drag_views.hpp"
+#ifdef Q_OS_MACOS
+#include "macos_places.hpp"
+#endif
 #include <QFrame>
 
 #include <QAction>
@@ -24,9 +27,15 @@
 
 namespace vove::ui {
 
-class FavoritesDropDelegate final : public QStyledItemDelegate {
+#ifdef Q_OS_MACOS
+using FavoritesBaseDelegate = mac::PlaceDelegate;
+#else
+using FavoritesBaseDelegate = QStyledItemDelegate;
+#endif
+
+class FavoritesDropDelegate final : public FavoritesBaseDelegate {
   public:
-    explicit FavoritesDropDelegate(FavoritesView *view) : QStyledItemDelegate(view), view_(view) {}
+    explicit FavoritesDropDelegate(FavoritesView *view) : FavoritesBaseDelegate(view), view_(view) {}
 
     void paint(QPainter *painter, const QStyleOptionViewItem &option,
                const QModelIndex &index) const override {
@@ -36,15 +45,24 @@ class FavoritesDropDelegate final : public QStyledItemDelegate {
             return;
         }
         painter->save();
-        painter->setBrush(Qt::NoBrush);
         painter->setPen(QPen(view_->dropTargetBorder_, 1));
+#ifdef Q_OS_MACOS
+        // Rounded Cocoa rows can mask the delegate's background brush.
+        auto tint = view_->dropTargetBorder_;
+        tint.setAlpha(55);
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setBrush(tint);
+        painter->drawRoundedRect(option.rect.adjusted(0, 0, -1, -1), 5, 5);
+#else
+        painter->setBrush(Qt::NoBrush);
         painter->drawRect(option.rect.adjusted(0, 0, -1, -1));
+#endif
         painter->restore();
     }
 
   protected:
     void initStyleOption(QStyleOptionViewItem *option, const QModelIndex &index) const override {
-        QStyledItemDelegate::initStyleOption(option, index);
+        FavoritesBaseDelegate::initStyleOption(option, index);
         if (view_ == nullptr || view_->dropTarget_ != index ||
             !view_->dropTargetBackground_.isValid()) {
             return;

@@ -12,6 +12,12 @@ namespace {
     QT_TRANSLATE_NOOP("TranslationMetadata", "VOVE_TRANSLATION_PACK_COMPLETE");
 
 QString default_translation_directory() {
+#ifdef Q_OS_MACOS
+    const QDir bin(QCoreApplication::applicationDirPath());
+    if (bin.dirName() == QStringLiteral("MacOS")) {
+        return QDir::cleanPath(bin.filePath(QStringLiteral("../Resources/translations")));
+    }
+#endif
     return QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("translations"));
 }
 

@@ -45,17 +45,17 @@
 #include "windows/file_data_streams.hpp"
 #else
 #include "posix/file_identity.hpp"
+#include "posix/atomic_rename.hpp"
+#include "posix/flush_file.hpp"
+#include "posix/mount.hpp"
+#ifdef __APPLE__
+#include "posix/macos_attributes.hpp"
+#endif
 
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#if defined(__linux__)
-#include <linux/fs.h>
-#include <linux/magic.h>
-#include <sys/syscall.h>
-#include <sys/vfs.h>
-#endif
 #endif
 
 namespace vove::fileops {
@@ -544,12 +544,24 @@ tree_digest(const BasicDirectoryTransferManifest &manifest,
             const std::unordered_map<std::string, FileProof> &proofs) {
     detail::Sha256 hash;
     hash_integer(hash, manifest.entries.size());
+#ifdef __APPLE__
+    const auto root = proofs.find("");
+    if (root == proofs.end()) return std::nullopt;
+    hash.update(std::as_bytes(std::span(root->second.digest)));
+#endif
     for (const auto &entry : manifest.entries) {
         hash_integer(hash, entry.kind);
         const auto relative = path_utf8(entry.relative_path);
         hash_text(hash, relative);
         hash_integer(hash, entry.size_bytes);
-        if (entry.kind == BasicDirectoryTransferEntryKind::regular_file) {
+#ifdef __APPLE__
+        // The source-only leaf is bound by the manifest, not by a copied
+        // directory-attributes proof: there is no such destination directory.
+        if (detail::source_only_vault(entry)) continue;
+#else
+        if (entry.kind == BasicDirectoryTransferEntryKind::regular_file)
+#endif
+        {
             const auto key =
                 directory_transfer_namespace_key(entry.relative_path, manifest.path_semantics);
             const auto found = proofs.find(key);
@@ -813,19 +825,19 @@ BasicDirectoryTransferStatus map_error_status(const std::error_code &error) noex
     return BasicDirectoryTransferStatus::io_error;
 }
 
-#if defined(__linux__)
+#ifndef _WIN32
 bool descriptor_is_cifs(const int descriptor) noexcept {
     struct statfs filesystem{};
     return descriptor >= 0 && ::fstatfs(descriptor, &filesystem) == 0 &&
-           (filesystem.f_type == CIFS_SUPER_MAGIC || filesystem.f_type == SMB2_SUPER_MAGIC);
+           platform::smb_mount(filesystem);
 }
 #endif
 
 bool path_is_cifs(const std::filesystem::path &path) noexcept {
-#if defined(__linux__)
+#ifndef _WIN32
     struct statfs filesystem{};
     return ::statfs(path.c_str(), &filesystem) == 0 &&
-           (filesystem.f_type == CIFS_SUPER_MAGIC || filesystem.f_type == SMB2_SUPER_MAGIC);
+           platform::smb_mount(filesystem);
 #else
     static_cast<void>(path);
     return false;
@@ -834,7 +846,7 @@ bool path_is_cifs(const std::filesystem::path &path) noexcept {
 
 BasicDirectoryTransferStatus map_transfer_error(const std::error_code &error,
                                                 const bool known_cifs) noexcept {
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
     if (known_cifs && error.value() == EIO) {
         return BasicDirectoryTransferStatus::disconnected;
     }
@@ -888,7 +900,7 @@ BasicDirectoryTransferStatus map_source_operation_error(const platform::SourceOp
                                                         const std::int64_t platform_code,
                                                         const bool known_cifs) noexcept {
     auto status = map_source_error(kind, platform_code);
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
     if (status == BasicDirectoryTransferStatus::io_error && known_cifs && platform_code == EIO) {
         status = BasicDirectoryTransferStatus::disconnected;
     }
@@ -979,6 +991,42 @@ class RecoveryManifestLease final {
     ~RecoveryManifestLease() {
         release();
     }
+
+#ifdef __APPLE__
+    // The pinned lease records that the verified retired tree was emptied.
+    // Keep the root until this receipt is durable so a failed write is retryable.
+    [[nodiscard]] bool ready_for_removal() const noexcept {
+        struct stat status{};
+        return ::fstat(descriptor_, &status) == 0 && status.st_nlink == 1 && status.st_size == 0;
+    }
+
+    [[nodiscard]] int record_empty_root(const DirectoryPublicationProof &proof) const {
+        const auto receipt = detail::sha256(encode_publication_proof(proof));
+        std::array<std::byte, receipt.size() + 1> existing{};
+        const auto count = ::pread(descriptor_, existing.data(), existing.size(), 0);
+        if (count < 0) return errno;
+        const auto offset = static_cast<std::size_t>(count);
+        if (offset > receipt.size() || std::memcmp(existing.data(), receipt.data(), offset) != 0)
+            return ESTALE;
+        if (offset < receipt.size()) {
+#ifdef VOVE_BASIC_DIRECTORY_TRANSFER_TEST_HOOKS
+            if (consume_failure_point(BasicDirectoryTransferTestFailurePoint::source_retirement_receipt_write))
+                return ENOSPC;
+#endif
+            const auto written = ::pwrite(descriptor_, receipt.data() + offset, receipt.size() - offset, count);
+            if (written < 0) return errno;
+            if (static_cast<std::size_t>(written) != receipt.size() - offset) return EIO;
+        }
+        return posix::flush_file(descriptor_) == 0 ? 0 : errno;
+    }
+
+    [[nodiscard]] bool confirms_empty_root(const DirectoryPublicationProof &proof) const {
+        const auto expected = detail::sha256(encode_publication_proof(proof));
+        std::array<std::byte, expected.size() + 1> bytes{};
+        return ::pread(descriptor_, bytes.data(), bytes.size(), 0) == static_cast<ssize_t>(expected.size()) &&
+               std::memcmp(bytes.data(), expected.data(), expected.size()) == 0;
+    }
+#endif
 
     void release() noexcept {
 #ifdef _WIN32
@@ -1149,13 +1197,9 @@ SourceShapeResult inspect_source_shape(const std::filesystem::path &path,
                     .detail_utf8 = "source sparse-file state could not be inspected"};
         }
 #endif
-#if defined(__linux__)
-        struct statfs filesystem{};
-        if (::fstatfs(descriptor, &filesystem) == 0 &&
-            (filesystem.f_type == CIFS_SUPER_MAGIC || filesystem.f_type == SMB2_SUPER_MAGIC)) {
+        if (descriptor_is_cifs(descriptor)) {
             allocation_count_reliable = false;
         }
-#endif
         if (allocation_count_reliable && information.st_blocks >= 0) {
             sparse = static_cast<std::uint64_t>(information.st_blocks) * 512U <
                      static_cast<std::uint64_t>(information.st_size);
@@ -1311,13 +1355,28 @@ TreeCapture capture_tree_impl(const std::filesystem::path &source, const bool so
                                             : kSourceContainsTrashDetail;
                 return capture;
             }
+#ifdef __APPLE__
+            if (storage) {
+                core::Sha256Digest attributes{};
+                const int code = posix::directory_attributes(iterator->path(), attributes);
+                if (code || attributes != core::Sha256Digest{}) {
+                    capture.error = {code, std::generic_category()};
+                    capture.platform_code = code;
+                    capture.status = code ? map_transfer_error(capture.error, source_cifs)
+                                          : BasicDirectoryTransferStatus::unsupported;
+                    capture.detail_utf8 = code ? "could not verify nested Trash vault attributes"
+                                               : kSourceContainsTrashDetail;
+                    return capture;
+                }
+            }
+#endif
         } else if (std::filesystem::is_regular_file(status)) {
             entry.kind = BasicDirectoryTransferEntryKind::regular_file;
             const auto opened = platform::open_read_only_source(
                 iterator->path(), std::numeric_limits<std::uint64_t>::max());
             if (!opened.source) {
                 capture.status = map_source_error(opened.error.kind, opened.error.platform_code);
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
                 if (source_cifs && opened.error.platform_code == EIO) {
                     capture.status = BasicDirectoryTransferStatus::disconnected;
                 }
@@ -1745,7 +1804,7 @@ class ExclusiveWriter final {
             return false;
         }
 #else
-        if (::fsync(descriptor_) != 0) {
+        if (posix::flush_file(descriptor_) != 0) {
             error = {errno, std::generic_category()};
             return false;
         }
@@ -1761,10 +1820,14 @@ class ExclusiveWriter final {
             platform::windows_detail::query_supported_transfer_data_streams(source),
             platform::windows_detail::query_supported_transfer_data_streams(handle_));
     }
+#elif defined(__APPLE__)
+    int copy_attributes(const int source, core::Sha256Digest &digest) const noexcept {
+        return posix::copy_attributes(source, descriptor_, digest);
+    }
 #endif
 
     [[nodiscard]] bool on_cifs_filesystem() const noexcept {
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
         return descriptor_is_cifs(descriptor_);
 #else
         return false;
@@ -1803,7 +1866,8 @@ class SourceDeletionGuard final {
     SourceDeletionGuard &operator=(const SourceDeletionGuard &) = delete;
 
     [[nodiscard]] bool acquire(const std::filesystem::path &path, const bool directory,
-                               std::error_code &error, bool &busy) noexcept {
+                               std::error_code &error, bool &busy,
+                               [[maybe_unused]] const SourceDeletionGuard *pinned_parent = nullptr) noexcept {
         release();
         error.clear();
         busy = false;
@@ -1826,7 +1890,11 @@ class SourceDeletionGuard final {
             error = std::make_error_code(std::errc::invalid_argument);
             return false;
         }
-        parent_descriptor_ = ::open(parent.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY);
+        // A marker belongs to the verified retired root, not to whichever
+        // directory later occupies its old pathname.
+        parent_descriptor_ = pinned_parent
+                                 ? ::fcntl(pinned_parent->descriptor_, F_DUPFD_CLOEXEC, 0)
+                                 : ::open(parent.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY);
         if (parent_descriptor_ < 0) {
             error = {errno, std::generic_category()};
             release();
@@ -1868,6 +1936,31 @@ class SourceDeletionGuard final {
 #endif
         return true;
     }
+
+#ifdef __APPLE__
+    int verify_directory(const BasicDirectoryTransferManifest &manifest,
+                         const std::filesystem::path &staged,
+                         const std::string &revision) const {
+        struct stat pinned{}, named{};
+        if (::fstat(descriptor_, &pinned) != 0 ||
+            ::fstatat(parent_descriptor_, filename_.c_str(), &named, AT_SYMLINK_NOFOLLOW) != 0)
+            return errno;
+        if (pinned.st_dev != named.st_dev || pinned.st_ino != named.st_ino) return ESTALE;
+        const auto expected = directory_transfer_canonical_object_identity(
+            revision, manifest.path_semantics);
+        const auto observed = directory_transfer_canonical_object_identity(
+            platform::posix_identity::revision_from_descriptor(descriptor_, pinned),
+            manifest.path_semantics);
+        if (expected.empty() || observed != expected) return ESTALE;
+        core::Sha256Digest original{}, copy{};
+        if (const int code = posix::attribute_proof(descriptor_, original)) return code;
+        // A source-only vault must still have no attributes at retirement.
+        if (!staged.empty()) {
+            if (const int code = posix::directory_attributes(staged, copy)) return code;
+        }
+        return original == copy ? 0 : ESTALE;
+    }
+#endif
 
     [[nodiscard]] bool remove(const std::filesystem::path &path, const bool directory,
                               std::error_code &error) noexcept {
@@ -2371,7 +2464,7 @@ BasicDirectoryTransferResult load_proof_file(const std::filesystem::path &path,
     auto opened = platform::open_read_only_source(path, publicationProofEncodedBytes);
     if (!opened.source) {
         auto status = map_source_error(opened.error.kind, opened.error.platform_code);
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
         if (known_cifs && opened.error.platform_code == EIO) {
             status = BasicDirectoryTransferStatus::disconnected;
         }
@@ -2380,7 +2473,7 @@ BasicDirectoryTransferResult load_proof_file(const std::filesystem::path &path,
                        opened.error.platform_code);
     }
     bool source_cifs = known_cifs;
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
     source_cifs =
         source_cifs || descriptor_is_cifs(static_cast<int>(opened.source->native_object()));
 #endif
@@ -2471,7 +2564,7 @@ load_atomic_move_evidence(const std::filesystem::path &path,
     auto opened = platform::open_read_only_source(path, kDirectoryRootOwnershipMarkerBytes);
     if (!opened.source) {
         auto mapped = map_source_error(opened.error.kind, opened.error.platform_code);
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
         if (known_cifs && opened.error.platform_code == EIO) {
             mapped = BasicDirectoryTransferStatus::disconnected;
         }
@@ -2541,7 +2634,7 @@ load_atomic_move_committed_proof(const BasicDirectoryTransferManifest &manifest,
     auto opened = platform::open_read_only_source(path, atomicMoveProofEncodedBytes);
     if (!opened.source) {
         auto mapped = map_source_error(opened.error.kind, opened.error.platform_code);
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
         if (known_cifs && opened.error.platform_code == EIO) {
             mapped = BasicDirectoryTransferStatus::disconnected;
         }
@@ -2810,7 +2903,7 @@ copy_file_to_staging(const BasicDirectoryTransferManifest &manifest,
                                                   entry.size_bytes == 0U ? 1U : entry.size_bytes);
     if (!opened.source) {
         auto status = map_source_error(opened.error.kind, opened.error.platform_code);
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
         if (source_root_cifs && opened.error.platform_code == EIO) {
             status = BasicDirectoryTransferStatus::disconnected;
         }
@@ -2821,7 +2914,7 @@ copy_file_to_staging(const BasicDirectoryTransferManifest &manifest,
         return result;
     }
     bool source_cifs = source_root_cifs;
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
     source_cifs =
         source_cifs || descriptor_is_cifs(static_cast<int>(opened.source->native_object()));
 #endif
@@ -2938,6 +3031,13 @@ copy_file_to_staging(const BasicDirectoryTransferManifest &manifest,
         result.destination = manifest.destination;
         return result;
     }
+#elif defined(__APPLE__)
+    if (const auto code = writer.copy_attributes(static_cast<int>(opened.source->native_object()),
+                                                 digest)) {
+        const std::error_code ec(code, std::generic_category());
+        return failure(map_transfer_error(ec, writer_cifs),
+                       "could not preserve macOS file attributes", ec, code);
+    }
 #endif
     const auto identity = identity_result_for_transfer(*opened.source, IdentityCheckRole::source);
     if (identity.status != platform::SourceIdentityStatus::unchanged) {
@@ -2993,9 +3093,7 @@ RenameNoReplaceResult rename_no_replace(const std::filesystem::path &source,
     }
     const std::error_code error(static_cast<int>(code), std::system_category());
 #else
-#if defined(__linux__) && defined(SYS_renameat2)
-    if (::syscall(SYS_renameat2, AT_FDCWD, source.c_str(), AT_FDCWD, destination.c_str(),
-                  RENAME_NOREPLACE) == 0) {
+    if (posix::rename_exclusive(AT_FDCWD, source.c_str(), AT_FDCWD, destination.c_str()) == 0) {
         RenameNoReplaceResult result;
         result.status = BasicDirectoryTransferStatus::success;
         return result;
@@ -3020,12 +3118,6 @@ RenameNoReplaceResult rename_no_replace(const std::filesystem::path &source,
                 .detail_utf8 = "no-replace rename crosses filesystem volumes"};
     }
     const std::error_code error(code, std::generic_category());
-#else
-    RenameNoReplaceResult result;
-    result.status = BasicDirectoryTransferStatus::unsupported;
-    result.detail_utf8 = "platform does not provide no-replace rename";
-    return result;
-#endif
 #endif
     return {.status = map_transfer_error(error, known_cifs),
             .error = error,
@@ -3084,7 +3176,7 @@ BasicDirectoryTransferResult hash_file(const std::filesystem::path &path,
     auto opened = platform::open_read_only_source(path, expected_bytes == 0U ? 1U : expected_bytes);
     if (!opened.source) {
         auto status = map_source_error(opened.error.kind, opened.error.platform_code);
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
         if (known_cifs && opened.error.platform_code == EIO) {
             status = BasicDirectoryTransferStatus::disconnected;
         }
@@ -3135,6 +3227,13 @@ BasicDirectoryTransferResult hash_file(const std::filesystem::path &path,
                                 ? changed_status : map_transfer_error(stream_error, known_cifs);
         return failure(status, streams.detail, stream_error, streams.error);
     }
+#elif defined(__APPLE__)
+    if (const auto code = posix::attribute_proof(static_cast<int>(opened.source->native_object()),
+                                                digest)) {
+        const std::error_code ec(code, std::generic_category());
+        return failure(map_transfer_error(ec, known_cifs),
+                       "could not verify macOS file attributes", ec, code);
+    }
 #endif
     const auto role = changed_status == BasicDirectoryTransferStatus::source_changed
                           ? IdentityCheckRole::source
@@ -3171,6 +3270,70 @@ BasicDirectoryTransferResult compare_transfer_files(
     return failure(BasicDirectoryTransferStatus::success, {});
 }
 
+#ifdef __APPLE__
+// APFS can resolve two byte-distinct names to one directory. Compare one
+// destination lookup with identities already captured by the source walk.
+bool check_destination_parent(const BasicDirectoryTransferManifest &manifest,
+                              BasicDirectoryTransferResult &result) {
+    const auto parent = directory_revision_for_transfer(manifest.destination.parent_path());
+    const auto identity = directory_transfer_canonical_object_identity(
+        parent.revision_utf8, manifest.path_semantics);
+    if (!parent || identity.empty()) {
+        result.status = parent ? BasicDirectoryTransferStatus::unsupported
+                               : map_source_operation_error(parent.error.kind,
+                                     parent.error.platform_code,
+                                     path_is_cifs(manifest.destination.parent_path()));
+        result.platform_code = parent.error.platform_code;
+        result.detail_utf8 = "destination parent identity is unavailable";
+        return false;
+    }
+    const auto matches = [&](const auto &revision) {
+        return directory_transfer_canonical_object_identity(revision, manifest.path_semantics) ==
+               identity;
+    };
+    if (matches(manifest.source_revision_utf8) ||
+        std::any_of(manifest.entries.begin(), manifest.entries.end(), [&](const auto &entry) {
+            return entry.kind == BasicDirectoryTransferEntryKind::directory &&
+                   matches(entry.source_revision_utf8);
+        })) {
+        result.status = BasicDirectoryTransferStatus::invalid_request;
+        result.detail_utf8 = "destination parent belongs to the source directory";
+        return false;
+    }
+    return true;
+}
+
+BasicDirectoryTransferResult verify_directory_attributes(
+    const std::filesystem::path &target, const std::filesystem::path &source,
+    const bool known_cifs, const FileProof *copied = nullptr, const bool restarting = false) {
+    core::Sha256Digest expected{}, actual{};
+    if (const int code = posix::directory_attributes(target, actual)) {
+        const std::error_code ec(code, std::generic_category());
+        return failure(map_transfer_error(ec, known_cifs), "cannot audit copied attributes", ec, code);
+    }
+    posix::AttributePrefix prefix{actual, actual == core::Sha256Digest{}};
+    if (copied) {
+        expected = copied->digest;
+    } else if (const int code = posix::directory_attributes(
+                   source, expected, nullptr, restarting && !prefix.matches ? &prefix : nullptr)) {
+        const std::error_code ec(code, std::generic_category());
+        return failure(map_transfer_error(ec, known_cifs), "cannot audit source attributes", ec, code);
+    }
+    if (actual != expected) {
+        // An interrupted mkdir/xattr sequence may be discarded and recreated,
+        // never published as-is. Reject any foreign attributes or child entries.
+        if (restarting && !copied && prefix.matches) {
+            std::error_code error;
+            if (std::filesystem::is_empty(target, error) && !error) {
+                return failure(BasicDirectoryTransferStatus::success, {});
+            }
+        }
+        return failure(BasicDirectoryTransferStatus::staging_changed, "directory attributes changed");
+    }
+    return failure(BasicDirectoryTransferStatus::success, {});
+}
+#endif
+
 auto staged_entries(const BasicDirectoryTransferManifest &manifest) {
     std::unordered_map<std::string, const BasicDirectoryTransferEntry *> expected;
     expected.reserve(manifest.entries.size());
@@ -3197,6 +3360,27 @@ audit_staging(const BasicDirectoryTransferManifest &manifest,
                              : BasicDirectoryTransferStatus::staging_changed,
                        "staging root is no longer an ordinary directory", error, error.value());
     }
+#ifdef __APPLE__
+    const bool source_cifs = manifest.kind == FileTransferKind::copy && path_is_cifs(manifest.source);
+    const auto audit_directory = [&](const auto &path, const std::string &key) {
+        const auto proof = proofs.find(key);
+        if (proof == proofs.end()) {
+            return failure(BasicDirectoryTransferStatus::staging_changed,
+                           "staging directory has no committed copy proof");
+        }
+        if (manifest.kind == FileTransferKind::copy) {
+            const auto source = key.empty() ? manifest.source :
+                manifest.source / path.lexically_relative(manifest.staging_destination);
+            auto check = verify_directory_attributes(source, {}, source_cifs, &proof->second);
+            if (check.status == BasicDirectoryTransferStatus::staging_changed)
+                check.status = BasicDirectoryTransferStatus::source_changed;
+            if (!check.ok()) return check;
+        }
+        return verify_directory_attributes(path, {}, destination_cifs, &proof->second);
+    };
+    auto root_check = audit_directory(manifest.staging_destination, "");
+    if (!root_check.ok()) return root_check;
+#endif
     std::filesystem::recursive_directory_iterator iterator(
         manifest.staging_destination, std::filesystem::directory_options::none, error);
     const std::filesystem::recursive_directory_iterator end;
@@ -3246,6 +3430,11 @@ audit_staging(const BasicDirectoryTransferManifest &manifest,
                 return failure(BasicDirectoryTransferStatus::staging_changed,
                                "staging file content differs from the copied proof");
             }
+#ifdef __APPLE__
+        } else {
+            auto checked = audit_directory(iterator->path(), key);
+            if (!checked.ok()) return checked;
+#endif
         }
         expected.erase(found);
         iterator.increment(error);
@@ -3323,6 +3512,13 @@ BasicDirectoryTransferResult audit_complete_tree_against_proof(
                 return hashed;
             }
             proofs.emplace(key, proof);
+#ifdef __APPLE__
+        } else {
+            if (const int code = posix::directory_attributes(iterator->path(), proofs[key].digest)) {
+                return failure(changed_status, "directory attributes could not be verified",
+                               {code, std::generic_category()}, code);
+            }
+#endif
         }
         expected.erase(found);
         iterator.increment(error);
@@ -3334,6 +3530,12 @@ BasicDirectoryTransferResult audit_complete_tree_against_proof(
     if (!expected.empty()) {
         return failure(changed_status, "audited directory is missing a manifest entry");
     }
+#ifdef __APPLE__
+    if (const int code = posix::directory_attributes(root, proofs[""].digest)) {
+        return failure(changed_status, "root attributes could not be verified",
+                       {code, std::generic_category()}, code);
+    }
+#endif
     const auto digest = tree_digest(manifest, proofs);
     if (!digest || *digest != publication_proof.tree_digest) {
         return failure(changed_status, "audited directory content differs from publication proof");
@@ -3627,6 +3829,7 @@ validate_retired_source_subset(const BasicDirectoryTransferManifest &manifest,
 BasicDirectoryTransferResult
 delete_retired_source(const BasicDirectoryTransferManifest &manifest,
                       const DirectoryPublicationProof &publication_proof,
+                      [[maybe_unused]] const RecoveryManifestLease &lease,
                       const bool retirement_prevalidated) {
     const auto retirement = source_retirement_path(manifest);
     const auto known_cifs = path_is_cifs(retirement);
@@ -3638,6 +3841,9 @@ delete_retired_source(const BasicDirectoryTransferManifest &manifest,
     }
 #ifdef VOVE_BASIC_DIRECTORY_TRANSFER_TEST_HOOKS
     pause_after_source_cleanup_validation_when_requested();
+#endif
+#ifdef __APPLE__
+    const auto destination_cifs = path_is_cifs(manifest.staging_destination);
 #endif
     std::error_code error;
     for (std::size_t remaining = manifest.entries.size(); remaining > 0U; --remaining) {
@@ -3757,6 +3963,25 @@ delete_retired_source(const BasicDirectoryTransferManifest &manifest,
                                "captured source directory identity changed before deletion");
             }
         }
+#ifdef __APPLE__
+        const auto staged = detail::source_only_vault(entry) ? std::filesystem::path{}
+                                                             : manifest.staging_destination / entry.relative_path;
+        if (!directory) {
+            auto verified = compare_transfer_files(captured_path, staged, entry.size_bytes,
+                                                   known_cifs, destination_cifs);
+            if (!verified.ok()) return verified;
+            if (identity_result_for_transfer(*opened->source, IdentityCheckRole::source).status !=
+                platform::SourceIdentityStatus::unchanged) {
+                return failure(BasicDirectoryTransferStatus::source_changed,
+                               "source changed during final copy comparison");
+            }
+        } else if (const int code = deletion_guard.verify_directory(
+                       manifest, staged, entry.source_revision_utf8)) {
+            return failure(BasicDirectoryTransferStatus::staging_changed,
+                           "directory identity or metadata changed before cleanup",
+                           {code, std::generic_category()}, code);
+        }
+#endif
         const auto removed = deletion_guard.remove(captured_path, directory, error);
         if (!removed || error) {
             return failure(error ? map_transfer_error(error, known_cifs)
@@ -3782,10 +4007,34 @@ delete_retired_source(const BasicDirectoryTransferManifest &manifest,
     if (!marker_state.ok()) {
         return marker_state;
     }
+#ifdef __APPLE__
+    // Pin the original root while the marker is still present, including on resume.
+    SourceDeletionGuard retirement_guard;
+    bool retirement_busy{};
+    if (!retirement_guard.acquire(retirement, true, error, retirement_busy)) {
+        return failure(retirement_busy ? BasicDirectoryTransferStatus::file_in_use
+                                       : map_transfer_error(error, known_cifs),
+                       "cannot anchor retired root before marker cleanup", error, error.value());
+    }
+    const auto verify_root = [&] {
+        return retirement_guard.verify_directory(manifest, manifest.staging_destination,
+                                                 manifest.source_revision_utf8);
+    };
+    if (const int code = verify_root()) {
+        return failure(BasicDirectoryTransferStatus::staging_changed,
+                       "retired root identity or metadata changed; marker retained",
+                       {code, std::generic_category()}, code);
+    }
+#endif
     if (marker_present) {
         SourceDeletionGuard marker_guard;
         bool marker_busy{};
-        if (!marker_guard.acquire(marker_path, false, error, marker_busy)) {
+#ifdef __APPLE__
+        const auto *marker_parent = &retirement_guard;
+#else
+        const SourceDeletionGuard *marker_parent = nullptr;
+#endif
+        if (!marker_guard.acquire(marker_path, false, error, marker_busy, marker_parent)) {
             return failure(marker_busy ? BasicDirectoryTransferStatus::file_in_use
                                        : map_transfer_error(error, known_cifs),
                            marker_busy ? "source retirement marker is still open for mutation"
@@ -3813,6 +4062,7 @@ delete_retired_source(const BasicDirectoryTransferManifest &manifest,
         return retirement_state;
     }
     if (retirement_still_present) {
+#ifndef __APPLE__
         SourceDeletionGuard retirement_guard;
         bool retirement_busy{};
         if (!retirement_guard.acquire(retirement, true, error, retirement_busy)) {
@@ -3822,12 +4072,33 @@ delete_retired_source(const BasicDirectoryTransferManifest &manifest,
                                            : "source retirement root could not be anchored",
                            error, error.value());
         }
+#else
+        if (const int code = verify_root()) {
+            return failure(BasicDirectoryTransferStatus::staging_changed,
+                           "retired root changed before cleanup", {code, std::generic_category()}, code);
+        }
+        if (!std::filesystem::is_empty(retirement, error) || error) {
+            if (!error) error = std::make_error_code(std::errc::directory_not_empty);
+            return failure(map_transfer_error(error, known_cifs),
+                           "retired source root could not be removed: " + error.message(),
+                           error, error.value());
+        }
+        if (const int code = lease.record_empty_root(publication_proof)) {
+            return failure(BasicDirectoryTransferStatus::io_error,
+                           "empty source receipt not saved; retired root kept for retry",
+                           {code, std::generic_category()}, code);
+        }
+#endif
         if (!retirement_guard.remove(retirement, true, error)) {
             return failure(error ? map_transfer_error(error, known_cifs)
                                  : BasicDirectoryTransferStatus::source_changed,
                            "source retirement root could not be removed", error, error.value());
         }
     } else {
+#ifdef __APPLE__
+        return failure(BasicDirectoryTransferStatus::unknown_outcome,
+                       "retired root disappeared before its removal was confirmed");
+#else
         const auto parent_revision = directory_revision_for_transfer(retirement.parent_path());
         if (!parent_revision) {
             return failure(map_source_operation_error(parent_revision.error.kind,
@@ -3836,6 +4107,7 @@ delete_retired_source(const BasicDirectoryTransferManifest &manifest,
                            "source retirement root removal could not be reconciled", {},
                            parent_revision.error.platform_code);
         }
+#endif
     }
     return failure(BasicDirectoryTransferStatus::success, {});
 }
@@ -3845,6 +4117,7 @@ continue_move_source_cleanup(const BasicDirectoryTransferManifest &manifest,
                              const DirectoryPublicationProof &publication_proof,
                              const BasicDirectoryTransferProgressCallback &progress,
                              ExecutionBoundaryPhase &boundary_phase,
+                             [[maybe_unused]] const RecoveryManifestLease &lease,
                              const bool staging_durability_confirmed) {
     report_progress(progress, BasicDirectoryTransferPhase::retiring_source, manifest,
                     manifest.entries.size(), manifest.total_bytes, manifest.source);
@@ -3869,6 +4142,13 @@ continue_move_source_cleanup(const BasicDirectoryTransferManifest &manifest,
             "both original and retired source roots exist; source cleanup was not attempted");
     }
     if (!source_present && !retirement_present) {
+#ifdef __APPLE__
+        if (staging_durability_confirmed || !lease.confirms_empty_root(publication_proof)) {
+            return move_recovery_required(
+                manifest, "source disappeared without a removal receipt; staged copy retained",
+                {}, 0, BasicDirectoryTransferStatus::unknown_outcome);
+        }
+#endif
         auto durable_removal = confirm_source_removal_namespace(manifest);
         if (!durable_removal.ok()) {
             return move_recovery_required(
@@ -3877,6 +4157,11 @@ continue_move_source_cleanup(const BasicDirectoryTransferManifest &manifest,
         }
         return failure(BasicDirectoryTransferStatus::success, {});
     }
+#ifdef __APPLE__
+    if ((source_present && !lease.ready_for_removal()) || (staging_durability_confirmed && retirement_present)) {
+        return move_recovery_required(manifest, "source state conflicts with the move receipt");
+    }
+#endif
     if (!staging_durability_confirmed) {
         auto staging_audit = audit_complete_tree_against_proof(
             manifest.staging_destination, manifest, publication_proof,
@@ -3953,6 +4238,7 @@ continue_move_source_cleanup(const BasicDirectoryTransferManifest &manifest,
                                       marker_state.platform_code, marker_state.status);
     }
     if (!marker_present) {
+#ifndef __APPLE__
         std::error_code empty_error;
         const auto empty = std::filesystem::is_empty(retirement, empty_error);
         if (!empty_error && empty) {
@@ -3969,6 +4255,9 @@ continue_move_source_cleanup(const BasicDirectoryTransferManifest &manifest,
                 return failure(BasicDirectoryTransferStatus::success, {});
             }
         }
+#endif
+        // An empty APFS directory may still have valuable attributes. Recheck its
+        // identity and keep it on the ordinary guarded retirement path on resume.
         auto retirement_audit = validate_retired_source_subset(manifest, publication_proof, false);
         if (!retirement_audit.ok()) {
             return move_recovery_required(
@@ -3985,7 +4274,7 @@ continue_move_source_cleanup(const BasicDirectoryTransferManifest &manifest,
                     manifest.entries.size(), manifest.total_bytes, retirement);
     // A continuous run just validated the complete retired tree before writing the marker. Resume
     // must repeat that validation because arbitrary time may have elapsed since the marker write.
-    auto deleted = delete_retired_source(manifest, publication_proof, !marker_present);
+    auto deleted = delete_retired_source(manifest, publication_proof, lease, !marker_present);
     if (!deleted.ok()) {
         return move_recovery_required(
             manifest,
@@ -4096,6 +4385,11 @@ audit_published_tree_against_source(const BasicDirectoryTransferManifest &manife
                              : BasicDirectoryTransferStatus::staging_changed,
                        "published root is not an ordinary directory", error, error.value());
     }
+#ifdef __APPLE__
+    auto root_check = verify_directory_attributes(manifest.destination, manifest.source,
+                                                  source_cifs || destination_cifs);
+    if (!root_check.ok()) return root_check;
+#endif
     std::filesystem::recursive_directory_iterator iterator(
         manifest.destination, std::filesystem::directory_options::none, error);
     const std::filesystem::recursive_directory_iterator end;
@@ -4133,6 +4427,12 @@ audit_published_tree_against_source(const BasicDirectoryTransferManifest &manife
                                                   iterator->path(), entry.size_bytes,
                                                   source_cifs, destination_cifs);
             if (!checked.ok()) return checked;
+#ifdef __APPLE__
+        } else {
+            auto checked = verify_directory_attributes(iterator->path(),
+                manifest.source / entry.relative_path, source_cifs || destination_cifs);
+            if (!checked.ok()) return checked;
+#endif
         }
         expected.erase(found);
         iterator.increment(error);
@@ -4216,6 +4516,11 @@ audit_staging_for_restart(const BasicDirectoryTransferManifest &manifest) {
                              : BasicDirectoryTransferStatus::staging_changed,
                        "restart staging root is not an ordinary directory", error, error.value());
     }
+#ifdef __APPLE__
+    const auto root_check = verify_directory_attributes(
+        manifest.staging_destination, manifest.source, destination_cifs, nullptr, true);
+    if (!root_check.ok()) return root_check;
+#endif
     std::unordered_set<std::size_t> completed_files;
     std::unordered_set<std::size_t> partial_files;
     std::filesystem::recursive_directory_iterator iterator(
@@ -4254,6 +4559,13 @@ audit_staging_for_restart(const BasicDirectoryTransferManifest &manifest) {
                                "restart staging entry kind differs from the manifest", error,
                                error.value());
             }
+#ifdef __APPLE__
+            if (directory_ok) {
+                const auto check = verify_directory_attributes(
+                    iterator->path(), manifest.source / entry->relative_path, destination_cifs, nullptr, true);
+                if (!check.ok()) return check;
+            }
+#endif
             if (entry->kind == BasicDirectoryTransferEntryKind::regular_file) {
                 FileProof source_proof;
                 auto source_result = hash_file(
@@ -4285,7 +4597,7 @@ audit_staging_for_restart(const BasicDirectoryTransferManifest &manifest) {
             auto opened = platform::open_read_only_source(iterator->path(), entry->size_bytes);
             if (!opened.source) {
                 auto status = BasicDirectoryTransferStatus::staging_changed;
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
                 if (destination_cifs && opened.error.platform_code == EIO) {
                     status = BasicDirectoryTransferStatus::disconnected;
                 }
@@ -4991,6 +5303,9 @@ plan_basic_directory_transfer_impl(const BasicDirectoryTransferRequest &request,
         .total_bytes = captured.total_bytes,
         .entries = std::move(captured.entries),
     };
+#ifdef __APPLE__
+    if (!check_destination_parent(result.manifest, result)) return result;
+#endif
     bool manifest_within_budget{};
     try {
         std::size_t serialized_size = serializedManifestFixedBytes;
@@ -5095,6 +5410,9 @@ BasicDirectoryTransferResult execute_basic_directory_copy_impl(
         result.detail_utf8 = "destination state could not be read";
         return result;
     }
+#ifdef __APPLE__
+    if (!check_destination_parent(manifest, result)) return result;
+#endif
     const auto control_directory = result.manifest_path.parent_path();
     if (resume_from_persisted_manifest) {
         if (active_lease == nullptr) {
@@ -5502,6 +5820,19 @@ BasicDirectoryTransferResult execute_basic_directory_copy_impl(
 
     std::unordered_map<std::string, FileProof> proofs;
     proofs.reserve(manifest.entries.size());
+#ifdef __APPLE__
+    const auto copy_directory_attributes = [&](const auto &source, const auto &target, const std::string &key) {
+        const int code = posix::directory_attributes(source, proofs[key].digest, &target);
+        if (code != 0) {
+            result.error = {code, std::generic_category()};
+            result.platform_code = code;
+            result.status = map_transfer_error(result.error, source_cifs || destination_cifs);
+            result.detail_utf8 = "could not preserve macOS directory attributes";
+        }
+        return code == 0;
+    };
+    if (!copy_directory_attributes(manifest.source, manifest.staging_destination, "")) return result;
+#endif
     for (std::size_t index{}; index < manifest.entries.size(); ++index) {
         const auto &entry = manifest.entries[index];
         report_progress(progress, BasicDirectoryTransferPhase::copying, manifest,
@@ -5530,6 +5861,12 @@ BasicDirectoryTransferResult execute_basic_directory_copy_impl(
                                            : "staging subdirectory already exists";
                 return result;
             }
+#ifdef __APPLE__
+            if (!copy_directory_attributes(manifest.source / entry.relative_path, destination,
+                    directory_transfer_namespace_key(entry.relative_path, manifest.path_semantics))) {
+                return result;
+            }
+#endif
         } else {
             FileProof proof;
             auto copied =
@@ -5625,7 +5962,7 @@ BasicDirectoryTransferResult execute_basic_directory_copy_impl(
     }
     if (manifest.kind == FileTransferKind::move) {
         auto cleanup = continue_move_source_cleanup(manifest, publication_proof, progress,
-                                                    boundary_phase, true);
+                                                    boundary_phase, *active_lease, true);
         cleanup.completed_entries = result.completed_entries;
         cleanup.completed_bytes = result.completed_bytes;
         cleanup.destination = manifest.destination;
@@ -6584,7 +6921,7 @@ resume_basic_directory_copy_impl(const std::filesystem::path &manifest_path,
                     source_retirement_present ? ExecutionBoundaryPhase::source_retired
                                               : ExecutionBoundaryPhase::staging_created;
                 auto cleanup = continue_move_source_cleanup(manifest, publication_proof, progress,
-                                                            boundary_phase, false);
+                                                            boundary_phase, lease, false);
                 cleanup.completed_entries = manifest.entries.size();
                 cleanup.completed_bytes = manifest.total_bytes;
                 cleanup.destination = manifest.destination;

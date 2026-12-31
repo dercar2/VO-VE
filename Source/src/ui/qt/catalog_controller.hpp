@@ -169,6 +169,7 @@ class CatalogController final : public QObject {
     bool searchTruncated_{};
     bool savedSearchDirty_{};
     bool automatic_{};
+    bool reconcileTreeOnRefresh_{};
     bool manualRefreshPending_{};
 };
 } // namespace vove::ui

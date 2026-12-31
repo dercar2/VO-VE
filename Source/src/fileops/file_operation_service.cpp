@@ -114,22 +114,35 @@ bool valid_request(const CreateDirectoryRequest &request, std::string &detail) {
     return valid_create_directory_request(request, detail);
 }
 
-std::chrono::milliseconds helper_timeout(const std::shared_ptr<FileOperationService::State> &state,
-                                         const RenameRequest &request) noexcept {
-    if (request.action != RenameAction::execute ||
-        request.mode != RenameMode::transfer_overwrite_stage) {
-        return state->timeout;
-    }
+std::chrono::milliseconds verification_timeout(
+    const std::shared_ptr<FileOperationService::State> &state, std::uint64_t size) noexcept {
     constexpr std::uint64_t assumed_bytes_per_second = 1024U * 1024U;
     constexpr std::uint64_t base_seconds = 15U;
     constexpr std::uint64_t maximum_seconds = 2U * 60U * 60U;
-    const auto blocks = request.expected_source.size_bytes / assumed_bytes_per_second +
-                        (request.expected_source.size_bytes % assumed_bytes_per_second != 0U);
+    const auto blocks = size / assumed_bytes_per_second + (size % assumed_bytes_per_second != 0U);
     const auto estimated_seconds =
         std::min(maximum_seconds, base_seconds + std::min(blocks, maximum_seconds) * 2U);
     return std::max(state->timeout, std::chrono::duration_cast<std::chrono::milliseconds>(
                                         std::chrono::seconds(estimated_seconds)));
 }
+
+std::chrono::milliseconds helper_timeout(const std::shared_ptr<FileOperationService::State> &state,
+                                         const RenameRequest &request) noexcept {
+    return request.action == RenameAction::execute &&
+                   request.mode == RenameMode::transfer_overwrite_stage
+               ? verification_timeout(state, request.expected_source.size_bytes)
+               : state->timeout;
+}
+
+#ifdef __APPLE__
+std::chrono::milliseconds helper_timeout(const std::shared_ptr<FileOperationService::State> &state,
+                                         const DeleteRequest &request) noexcept {
+    return request.action == DeleteAction::execute &&
+                   request.mode == DeleteMode::transfer_source_commit
+               ? verification_timeout(state, request.expected_source.size_bytes)
+               : state->timeout;
+}
+#endif
 
 template <typename Request>
 std::chrono::milliseconds helper_timeout(const std::shared_ptr<FileOperationService::State> &state,

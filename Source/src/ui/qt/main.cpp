@@ -15,6 +15,9 @@
 #include <QLocalSocket>
 #include <QStandardPaths>
 #include <QTimer>
+#ifdef Q_OS_MACOS
+#include <QFileOpenEvent>
+#endif
 
 #include <memory>
 #include <cstring>
@@ -22,6 +25,37 @@
 namespace {
 
 constexpr auto kMaximumLaunchClients = 8;
+#ifdef Q_OS_MACOS
+// Finder sends one FileOpen event per selection instead of passing argv.
+class FinderOpenEvents final : public QObject {
+  public:
+    explicit FinderOpenEvents(std::shared_ptr<vove::ui::WindowSession> windows)
+        : windows_(std::move(windows)) {}
+
+    bool eventFilter(QObject *, QEvent *event) override {
+        if (event->type() != QEvent::FileOpen) return false;
+        const auto url = static_cast<QFileOpenEvent *>(event)->url();
+        if (!url.isLocalFile() || !QDir::isAbsolutePath(url.toLocalFile())) return false;
+        if (paths_.isEmpty()) {
+            QTimer::singleShot(0, this, [this] {
+                QStringList args{QStringLiteral("VO-VE")};
+                args.append(paths_);
+                paths_.clear();
+                if (const auto request = vove::ui::launch_request_from_arguments(args)) {
+                    static_cast<void>(windows_->deliver(request->paths));
+                }
+            });
+        }
+        if (paths_.size() < vove::ui::kMaximumLaunchPaths) paths_.append(url.toLocalFile());
+        event->accept();
+        return true;
+    }
+
+  private:
+    std::shared_ptr<vove::ui::WindowSession> windows_;
+    QStringList paths_;
+};
+#endif
 #ifdef Q_OS_LINUX
 constexpr auto kPackageUpdateMarker = "/run/lock/vo-ve-package-update";
 #endif
@@ -105,6 +139,10 @@ int main(int argc, char *argv[]) {
     auto *window = new vove::ui::MainWindow(request->initial_directory);
     window->setAttribute(Qt::WA_DeleteOnClose);
     const auto windows = window->session();
+#ifdef Q_OS_MACOS
+    FinderOpenEvents finder(windows);
+    application.installEventFilter(&finder);
+#endif
     diagnostic.record("window.constructed");
     if (!request->paths.isEmpty()) {
         window->open_external_paths(request->paths);

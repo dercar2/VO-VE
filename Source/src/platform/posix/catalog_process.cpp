@@ -11,6 +11,7 @@
 #include <exception>
 #include <fcntl.h>
 #include <mutex>
+#include <signal.h>
 #include <spawn.h>
 #include <string>
 #include <thread>
@@ -22,7 +23,12 @@
 #include <vector>
 #include <utility>
 
+#ifdef __APPLE__
+#include <crt_externs.h>
+#include <mach-o/dyld.h>
+#else
 extern "C" char **environ;
+#endif
 
 namespace vove::platform::detail {
 
@@ -168,7 +174,8 @@ class PosixCatalogProcess final : public CatalogProcess {
         if (output_ >= 0) {
             static_cast<void>(shutdown(output_, SHUT_RDWR));
         }
-        if (process_ > 0) {
+        std::scoped_lock lock(pid_mutex_);
+        if (!waited_ && process_ > 0) {
             static_cast<void>(kill(process_, SIGKILL));
         }
     }
@@ -182,6 +189,7 @@ class PosixCatalogProcess final : public CatalogProcess {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
         for (;;) {
             int status{};
+            std::unique_lock pid_lock(pid_mutex_);
             const auto result = waitpid(process_, &status, WNOHANG);
             if (result == process_) {
                 waited_ = true;
@@ -210,12 +218,14 @@ class PosixCatalogProcess final : public CatalogProcess {
                 return exit_code_;
             }
             if (std::chrono::steady_clock::now() >= deadline) {
+                static_cast<void>(kill(process_, SIGKILL));
                 remember_orphaned_process(process_);
                 waited_ = true;
                 exit_code_ = 124;
                 error = "catalog helper did not exit within 500 milliseconds";
                 return exit_code_;
             }
+            pid_lock.unlock();
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
     }
@@ -246,17 +256,28 @@ class PosixCatalogProcess final : public CatalogProcess {
     int output_{-1};
     std::atomic_bool terminated_{false};
     std::mutex wait_mutex_;
+    // Never signal a PID already reaped or handed off to the registry.
+    std::mutex pid_mutex_;
     bool waited_{false};
     int exit_code_{};
 };
 
 std::filesystem::path executable_path() {
     std::array<char, 32'768> buffer{};
+#ifdef __APPLE__
+    auto length = static_cast<std::uint32_t>(buffer.size());
+    if (_NSGetExecutablePath(buffer.data(), &length) != 0) {
+        return {};
+    }
+    std::error_code error;
+    return std::filesystem::canonical(buffer.data(), error);
+#else
     const auto length = readlink("/proc/self/exe", buffer.data(), buffer.size() - 1U);
     if (length <= 0) {
         return {};
     }
     return std::filesystem::path(std::string(buffer.data(), static_cast<std::size_t>(length)));
+#endif
 }
 
 } // namespace
@@ -337,7 +358,12 @@ std::shared_ptr<CatalogProcess> start_catalog_process(const std::filesystem::pat
     const auto native = helper_path.native();
     char *arguments[]{const_cast<char *>(native.c_str()), nullptr};
     if (spawn_error == 0) {
-        spawn_error = posix_spawn(&process, native.c_str(), &actions, nullptr, arguments, environ);
+#ifdef __APPLE__
+        auto **environment = *_NSGetEnviron();
+#else
+        auto **environment = environ;
+#endif
+        spawn_error = posix_spawn(&process, native.c_str(), &actions, nullptr, arguments, environment);
     }
     if (actions_initialized) {
         static_cast<void>(posix_spawn_file_actions_destroy(&actions));

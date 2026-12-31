@@ -34,6 +34,9 @@ class ZoomPreview final : public QLabel {
     // The client handles play/pause/replay and reports the resulting state explicitly.
     std::function<void()> animation_toggle;
     void set_indicator_font(const QFont &font);
+#ifdef Q_OS_MACOS
+    QWidget *make_header(QWidget *page_navigation);
+#endif
     void reset_zoom();
     // Apply the usual wheel gesture at a canvas-local point without changing keyboard focus.
     [[nodiscard]] bool zoom_from_wheel(const QWheelEvent &wheel, const QPointF &anchor);

@@ -113,6 +113,8 @@ AboutDialog::AboutDialog(const QString &version, QWidget *parent) : QDialog(pare
           QT_TRANSLATE_NOOP("AboutDialog",
                             "Instant global name search as you type, inside VO-VE, with the "
                             "outstanding Everything (installed separately)."),
+#elif defined(Q_OS_MACOS)
+          QT_TRANSLATE_NOOP("AboutDialog", "Global name search with Spotlight."),
 #else
           QT_TRANSLATE_NOOP("AboutDialog",
                             "Global name search inside VO-VE with plocate (installed "
@@ -162,6 +164,7 @@ AboutDialog::AboutDialog(const QString &version, QWidget *parent) : QDialog(pare
     for (const auto *component :
          {QT_TRANSLATE_NOOP("AboutDialog", "Qt 6 Widgets: interface."),
           QT_TRANSLATE_NOOP("AboutDialog", "MuPDF: PDF and PDF-compatible AI pages."),
+          QT_TRANSLATE_NOOP("AboutDialog", "DjVuLibre: DjVu and DJV pages."),
           QT_TRANSLATE_NOOP("AboutDialog", "Little CMS: ICC color conversion."),
           QT_TRANSLATE_NOOP("AboutDialog", "resvg: SVG and SVGZ."),
           QT_TRANSLATE_NOOP("AboutDialog", "GNU hp2xx: PLT/HPGL."),
@@ -187,6 +190,10 @@ AboutDialog::AboutDialog(const QString &version, QWidget *parent) : QDialog(pare
               "Windows and Linux - LINE Seed JP (installed separately): interface typeface."),
           QT_TRANSLATE_NOOP("AboutDialog",
                             "Linux - plocate (installed separately): global search."),
+#ifdef Q_OS_MACOS
+          QT_TRANSLATE_NOOP("AboutDialog",
+                            "macOS - Spotlight: global search. Security: update-signature verification."),
+#endif
           QT_TRANSLATE_NOOP("AboutDialog", "Linux - OpenSSL: update-signature verification.")}) {
         html += QStringLiteral("<li>%1</li>").arg(about_text(component));
     }

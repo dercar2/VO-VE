@@ -56,6 +56,18 @@ int open_recursive_directory(const int parent, const std::filesystem::path &name
         how.resolve |= RESOLVE_BENEATH | RESOLVE_NO_XDEV;
     }
     return static_cast<int>(::syscall(SYS_openat2, parent, name.c_str(), &how, sizeof(how)));
+#elif defined(__APPLE__)
+    // Darwin has no openat2. Descents are single readdir names, never arbitrary paths.
+    const int fd = ::openat(parent, name.c_str(), O_RDONLY | O_CLOEXEC | O_DIRECTORY |
+                                                    O_NOFOLLOW_ANY);
+    if (fd < 0 || root) return fd;
+    struct stat from{}, to{};
+    const bool inspected = ::fstat(parent, &from) == 0 && ::fstat(fd, &to) == 0;
+    if (inspected && from.st_dev == to.st_dev) return fd;
+    const int code = inspected ? EXDEV : errno;
+    static_cast<void>(::close(fd));
+    errno = code;
+    return -1;
 #else
     // st_dev alone cannot detect bind mounts. Fail closed when the kernel cannot enforce this.
     static_cast<void>(parent);
@@ -93,6 +105,13 @@ void walk_recursive(RecursiveTraversal &scan, const Directory &directory,
                     const std::filesystem::path &path, const std::uint32_t depth,
                     SampleLevel *sample = nullptr) {
     const auto descriptor = ::dirfd(directory.get());
+#ifdef __APPLE__
+    struct stat parent{};
+    if (::fstat(descriptor, &parent) != 0) {
+        scan.skip(make_error(path, std::error_code(errno, std::generic_category())), depth == 0);
+        return;
+    }
+#endif
     std::size_t records{};
     while (scan.tick()) {
         errno = 0;
@@ -154,19 +173,31 @@ void walk_recursive(RecursiveTraversal &scan, const Directory &directory,
             scan.skip();
             continue;
         }
+#elif defined(__APPLE__)
+        // fstatat above inspected this single component without following links.
+        if (status.st_dev != parent.st_dev) {
+            scan.skip();
+            continue;
+        }
+#else
+        continue;
+#endif
         core::DirectoryEntry entry;
         entry.state = core::EntryState::metadata_ready;
         entry.name_utf8 = name_utf8;
         entry.path_utf8 = path_utf8(child_path);
         entry.id = stable_entry_id(entry.path_utf8);
         entry.size_bytes = status.st_size >= 0 ? static_cast<std::uint64_t>(status.st_size) : 0;
-        entry.modified_unix_ns = posix_identity::timestamp_ns(status.st_mtim);
+        entry.modified_unix_ns = posix_identity::timestamp_ns(posix_identity::modified(status));
+#if defined(__linux__) && defined(SYS_openat2) && defined(RESOLVE_NO_XDEV)
         entry.source_revision_utf8 = posix_identity::revision_from_descriptor(file, status);
         static_cast<void>(::close(file));
+#else
+        entry.source_revision_utf8 = posix_identity::revision_at(descriptor, child_name, status);
+#endif
         if (!scan.emit(std::move(entry))) {
             return;
         }
-#endif
     }
 }
 
@@ -242,9 +273,7 @@ EnumerationResult enumerate_directory(const catalog::CatalogRequest &request,
         if (!is_directory && status.st_size >= 0) {
             entry.size_bytes = static_cast<std::uint64_t>(status.st_size);
         }
-        entry.modified_unix_ns =
-            static_cast<std::int64_t>(status.st_mtim.tv_sec) * 1'000'000'000LL +
-            status.st_mtim.tv_nsec;
+        entry.modified_unix_ns = posix_identity::timestamp_ns(posix_identity::modified(status));
         entry.source_revision_utf8 = posix_identity::revision_from_path(source.path(), status, 0);
 
         if (!on_entry(std::move(entry))) {
@@ -287,8 +316,7 @@ EntryQueryResult query_entry(const std::filesystem::path &path) {
     if (!is_directory && status.st_size >= 0) {
         entry.size_bytes = static_cast<std::uint64_t>(status.st_size);
     }
-    entry.modified_unix_ns =
-        static_cast<std::int64_t>(status.st_mtim.tv_sec) * 1'000'000'000LL + status.st_mtim.tv_nsec;
+    entry.modified_unix_ns = posix_identity::timestamp_ns(posix_identity::modified(status));
     entry.source_revision_utf8 = posix_identity::revision_from_path(path, status, 0);
     return {.entry = std::move(entry)};
 }

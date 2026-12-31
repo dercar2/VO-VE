@@ -1,4 +1,7 @@
 #include "navigation_button.hpp"
+#ifdef Q_OS_MACOS
+#include "macos_artwork.hpp"
+#endif
 #include "round_button_artwork.hpp"
 
 #include <QPainter>
@@ -72,7 +75,9 @@ void NavigationButton::paintEvent(QPaintEvent *) {
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.translate(width() / 2.0, height() / 2.0);
+#ifndef Q_OS_MACOS
     painter.fillPath(artwork::round_button_ring(), QColor(inks.ring));
+#endif
     int rotation = direction_ == NavigationDirection::forward   ? 180
                    : direction_ == NavigationDirection::history ? -90
                    : up                                         ? 90
@@ -82,12 +87,17 @@ void NavigationButton::paintEvent(QPaintEvent *) {
         rotation += 180;
     }
     painter.rotate(rotation);
+#ifdef Q_OS_MACOS
+    Q_UNUSED(inks);
+    mac::chevron(painter, mac::button_ink(*this));
+#else
     QPainterPath triangle;
     triangle.moveTo(1.8206, -5.837);
     triangle.lineTo(1.8206, 5.837);
     triangle.lineTo(-4.0164, 0);
     triangle.closeSubpath();
     painter.fillPath(triangle, QColor(inks.arrow));
+#endif
 }
 
 } // namespace vove::ui

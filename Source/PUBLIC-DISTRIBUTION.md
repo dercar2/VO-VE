@@ -1,7 +1,7 @@
-# VO-VE 1.2.2 Distribution
+# VO-VE 1.2.3 Distribution
 
-Application source commit: 9732f7ce7c6f681f1a36c9b024b7ecdad5f47bc0.
-Build label: FILEOPS-20261227.
+Application source commit: 8595d68f3bda9ba1498793d90b23278b46cb93f0.
+Build label: DJVU-20261231.
 
 The uploaded packages are Windows Setup and Linux DEB, with SHA256SUMS.txt.
 The application snapshot is in Source/ in this release tag's automatic ZIP and TAR.GZ archives.
@@ -21,6 +21,8 @@ The baseline ZIPs cover the unchanged components. The additional Zstd 1.5.7 arch
 the upstream sources, decoder generator and license. The exact decoder and its BSD license are
 in Source/third_party/zstd; see THIRD_PARTY_NOTES.md for the recipe. Use the application sources
 for this release tag, not the supplement baseline.
+The exact DjVuLibre 3.5.30 decoder sources and license are in Source/third_party/djvulibre;
+the build adaptations are in Source/cmake/djvulibre.
 
 Windows now also ships Qt 6.10.3 tls/qschannelbackend.dll, SHA-256 21F87B16F178FF625309D7CE6AE263B7DF320FBFC210F50D60667C8A4C9301AE.
 It uses Windows Schannel and the system certificate store; OpenSSL DLLs are not added.

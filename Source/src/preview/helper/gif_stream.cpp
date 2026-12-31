@@ -342,6 +342,8 @@ int run_gif_stream(const QString &path, const quint64 source_size, const qint64 
         if (result.error != worker::SupervisorError::none) {
             auto failed = failure(result.error == worker::SupervisorError::timed_out
                                       ? worker::ResultStatus::timed_out
+                                  : result.error == worker::SupervisorError::memory_limit
+                                      ? worker::ResultStatus::memory_limit
                                       : worker::ResultStatus::internal_error,
                                   "GIF decoder process failed");
             if (!result.detail.empty())

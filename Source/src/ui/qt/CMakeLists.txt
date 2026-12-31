@@ -34,6 +34,15 @@ foreach(vove_release_value IN ITEMS
 endforeach()
 configure_file(release_configuration_data.hpp.in release_configuration_data.hpp @ONLY)
 
+if(APPLE)
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 20)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    set_source_files_properties(startup_registration.cpp window_controls.cpp PROPERTIES LANGUAGE OBJCXX)
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/ui/window_controls_test.cpp
+                                PROPERTIES LANGUAGE OBJCXX)
+endif()
+
 add_library(vove-update-qt STATIC
     release_configuration.cpp
     release_configuration.hpp
@@ -45,6 +54,9 @@ add_library(vove-update-qt STATIC
 if(WIN32)
     target_sources(vove-update-qt PRIVATE update_signature_windows.cpp)
     target_link_libraries(vove-update-qt PRIVATE bcrypt)
+elseif(APPLE)
+    target_sources(vove-update-qt PRIVATE update_signature_macos.cpp)
+    target_link_libraries(vove-update-qt PRIVATE "-framework Security" "-framework CoreFoundation")
 else()
     find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
     target_sources(vove-update-qt PRIVATE update_signature_posix.cpp)
@@ -190,6 +202,9 @@ add_executable(vove-ui-qt WIN32
     window_placement.cpp
     window_placement.hpp
 )
+if(APPLE)
+    target_link_libraries(vove-ui-qt PRIVATE "-framework ServiceManagement" "-framework Foundation")
+endif()
 
 if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     add_executable(vove-gif-animation-transport-tests
@@ -413,6 +428,13 @@ endif()
 if(TARGET vove-plocate-helper)
     add_dependencies(vove-ui-qt vove-plocate-helper)
 endif()
+if(TARGET vove-spotlight-helper)
+    add_dependencies(vove-ui-qt vove-spotlight-helper)
+    add_custom_command(TARGET vove-ui-qt POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:vove-spotlight-helper> $<TARGET_FILE_DIR:vove-ui-qt>
+        VERBATIM)
+endif()
 add_custom_command(TARGET vove-ui-qt POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         $<TARGET_FILE:vove-catalog-helper>
@@ -634,6 +656,10 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
         ${CMAKE_CURRENT_BINARY_DIR}/toolbar-field-states.png)
     set_tests_properties(vove-toolbar-fields-tests PROPERTIES
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
+    if(APPLE)
+        # Only Cocoa returns keyboard focus to the parent after dismissing a native popup.
+        set_tests_properties(vove-toolbar-fields-tests PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=cocoa")
+    endif()
     if(WIN32)
         set_tests_properties(vove-toolbar-fields-tests PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>\;PATH=path_list_prepend:${VOVE_CXX_RUNTIME_DIR}")
@@ -897,12 +923,22 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     target_link_libraries(vove-translation-catalog-tests PRIVATE Qt6::Core)
     vove_copy_cxx_runtime(vove-translation-catalog-tests)
     vove_enable_warnings(vove-translation-catalog-tests)
+    set(vove_lupdate "$<TARGET_FILE:Qt6::lupdate>")
+    if(APPLE AND DEFINED ENV{VOVE_MAC_LUPDATE})
+        # A minimal Widgets SDK can lack the private QtQml dependency of lupdate.
+        set(vove_lupdate "$ENV{VOVE_MAC_LUPDATE}")
+        execute_process(COMMAND "${vove_lupdate}" -version RESULT_VARIABLE tool_result
+            OUTPUT_VARIABLE tool_version OUTPUT_STRIP_TRAILING_WHITESPACE)
+        if(NOT tool_result EQUAL 0 OR NOT tool_version STREQUAL "lupdate version ${Qt6Core_VERSION}")
+            message(FATAL_ERROR "VOVE_MAC_LUPDATE must match Qt Core ${Qt6Core_VERSION}")
+        endif()
+    endif()
     add_test(NAME vove-translation-catalog-tests
         COMMAND vove-translation-catalog-tests
             ${CMAKE_CURRENT_SOURCE_DIR}/../../../translations/vove_ru.ts ru
             ${CMAKE_CURRENT_SOURCE_DIR}/../../../translations/vove_zh_CN.ts zh-CN
             ${CMAKE_CURRENT_SOURCE_DIR}/../../../translations/vove_ar.ts ar
-            $<TARGET_FILE:Qt6::lupdate>
+            "${vove_lupdate}"
             ${CMAKE_CURRENT_SOURCE_DIR})
     if(WIN32)
         set_tests_properties(vove-translation-catalog-tests PROPERTIES
@@ -972,6 +1008,10 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
         startup_registration.hpp)
     target_include_directories(vove-startup-registration-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(vove-startup-registration-tests PRIVATE Qt6::Core)
+    if(APPLE)
+        target_link_libraries(vove-startup-registration-tests PRIVATE
+            "-framework ServiceManagement" "-framework Foundation")
+    endif()
     vove_copy_cxx_runtime(vove-startup-registration-tests)
     vove_enable_warnings(vove-startup-registration-tests)
     add_test(NAME vove-startup-registration-tests COMMAND vove-startup-registration-tests)
@@ -1067,6 +1107,12 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
     vove_copy_cxx_runtime(vove-global-search-client-tests)
     vove_enable_warnings(vove-global-search-client-tests)
     add_test(NAME vove-global-search-client-tests COMMAND vove-global-search-client-tests)
+    if(APPLE)
+        add_dependencies(vove-global-search-client-tests vove-spotlight-helper)
+        add_test(NAME vove-spotlight-integration-tests COMMAND vove-global-search-client-tests
+            --spotlight "$<TARGET_FILE:vove-spotlight-helper>")
+        set_tests_properties(vove-spotlight-integration-tests PROPERTIES TIMEOUT 45)
+    endif()
     if(WIN32)
         set_tests_properties(vove-global-search-client-tests PROPERTIES
             ENVIRONMENT_MODIFICATION
@@ -1310,6 +1356,9 @@ if(BUILD_TESTING AND VOVE_BUILD_TESTS)
         PREFIX "/artwork"
         BASE "${CMAKE_CURRENT_SOURCE_DIR}/artwork"
         FILES ${vove_author_artwork})
+    if(APPLE)
+        target_link_libraries(vove-qt-shell-tests PRIVATE "-framework ServiceManagement" "-framework Foundation")
+    endif()
     qt_add_resources(vove-qt-shell-tests "vove-test-license"
         PREFIX "/licenses"
         BASE "${PROJECT_SOURCE_DIR}"

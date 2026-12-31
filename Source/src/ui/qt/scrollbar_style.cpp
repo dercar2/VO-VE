@@ -104,6 +104,12 @@ class ScrollbarStyle final : public QProxyStyle {
         painter->rotate(option->state.testFlag(State_Open)
                             ? 180
                             : (option->direction == Qt::RightToLeft ? -90 : 90));
+#ifdef Q_OS_MACOS
+        painter->setPen(QPen(option->palette.color(QPalette::Link), 1.25, Qt::SolidLine, Qt::RoundCap));
+        painter->drawPolyline(QPolygonF{{-3.5, 1.75}, {0, -1.75}, {3.5, 1.75}});
+        painter->restore();
+        return;
+#endif
         QPainterPath arrow;
         arrow.moveTo(-5.837, 2.9185);
         arrow.lineTo(5.837, 2.9185);

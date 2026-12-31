@@ -19,7 +19,11 @@
 #include "vove/worker/windows_runtime_access.hpp"
 #else
 #include <csignal>
+#ifdef __APPLE__
+#include "../../platform/posix/macos_parent.hpp"
+#else
 #include <sys/prctl.h>
+#endif
 #include <unistd.h>
 #endif
 
@@ -204,8 +208,12 @@ class ParentProcessGuard final {
             return;
         }
         process_id_ = static_cast<pid_t>(process_id);
+#ifdef __APPLE__
+        valid_ = vove::platform::watch_parent(process_id_);
+#else
         valid_ = process_id_ > 1 && ::getppid() == process_id_ &&
                  ::prctl(PR_SET_PDEATHSIG, SIGKILL) == 0 && ::getppid() == process_id_;
+#endif
 #endif
     }
 
@@ -454,6 +462,9 @@ int run(int argc, char *argv[]) {
          .client_disconnected = [] { QCoreApplication::quit(); },
 #ifdef __linux__
          .abstract_namespace = true,
+         .expected_peer_process_id = parent_id},
+#elif defined(__APPLE__)
+         .abstract_namespace = false,
          .expected_peer_process_id = parent_id},
 #else
          .abstract_namespace = false,

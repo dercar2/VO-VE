@@ -22,6 +22,7 @@ enum class PreviewHint { raster, design, catalog_only, other };
         {"af", design},       {"afdesign", design}, {"afphoto", design},   {"afpub", design},
         {"aftemplate", design}, {"ai", design},     {"arw", catalog_only}, {"avif", raster},
         {"bmp", raster},      {"cdr", design},      {"cr2", catalog_only}, {"cr3", catalog_only},
+        {"djv", design},      {"djvu", design},
         {"dng", catalog_only}, {"dxf", design},     {"eps", design},       {"gif", raster},
         {"heic", raster},     {"heif", raster},     {"hpgl", design},      {"ico", catalog_only},
         {"idml", design},     {"indd", design},     {"indt", design},      {"jfif", catalog_only},

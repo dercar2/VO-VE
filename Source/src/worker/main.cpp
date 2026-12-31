@@ -13,7 +13,11 @@
 #endif
 #include <windows.h>
 #else
+#ifdef __APPLE__
+#include "posix/macos_controls.hpp"
+#else
 #include <sys/prctl.h>
+#endif
 #include <sys/resource.h>
 #include <csignal>
 #include <unistd.h>
@@ -46,6 +50,8 @@ namespace {
     }
     static_cast<void>(CloseHandle(token));
     return restricted;
+#elif defined(__APPLE__)
+    return vove::worker::macos_worker_controls();
 #elif defined(__linux__)
     rlimit descriptor_limit{};
     return ::prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) == 1 &&

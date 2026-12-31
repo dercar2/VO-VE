@@ -16,7 +16,7 @@ class DirectoryItemDelegate final : public QStyledItemDelegate {
     explicit DirectoryItemDelegate(QObject *parent = nullptr);
 
     void set_thumbnail_extent(int extent);
-    void set_search_paths_visible(bool visible) { searchPathsVisible_ = visible; }
+    void set_search_paths_visible(bool visible);
     [[nodiscard]] int thumbnail_extent() const noexcept;
     void set_placeholder_theme(AppTheme theme);
     [[nodiscard]] const QImage &folder_placeholder() const { return folderPlaceholder_; }
@@ -38,12 +38,19 @@ class DirectoryItemDelegate final : public QStyledItemDelegate {
   private:
     class CatalogNameTip;
     [[nodiscard]] QColor caption_color(bool directory) const {
+#ifdef Q_OS_MACOS
+        // The shell passes the macOS icon ink as the folder outline color.
+        return directory ? folderFrameColor_ : fileTextColor_;
+#else
         return directory ? folderTextColor_ : fileTextColor_;
+#endif
     }
+#ifndef Q_OS_MACOS
     [[nodiscard]] QRect thumbnail_rect(const QStyleOptionViewItem &option) const;
     [[nodiscard]] QRect caption_rect(const QStyleOptionViewItem &option, const QRect &badge) const;
     [[nodiscard]] QRect page_badge_rect(const QStyleOptionViewItem &option,
                                         const QModelIndex &index) const;
+#endif
     QPointer<CatalogNameTip> nameTip_;
     bool searchPathsVisible_{};
     int extent_{160};

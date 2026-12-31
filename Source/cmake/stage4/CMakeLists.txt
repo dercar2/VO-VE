@@ -65,6 +65,11 @@ foreach(required_tool "${VOVE_HEIC_PYTHON}" "${VOVE_HEIC_NASM}"
 endforeach()
 configure_file(dav1d-meson-driver.py.in "${CMAKE_BINARY_DIR}/dav1d-meson-driver.py" @ONLY)
 configure_file(dav1d-native.ini.in "${CMAKE_BINARY_DIR}/dav1d-native.ini" @ONLY)
+if(APPLE AND CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" AND
+    NOT CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "arm64")
+  configure_file(dav1d-apple-arm64.ini.in "${CMAKE_BINARY_DIR}/dav1d-apple-arm64.ini" @ONLY)
+  set(_dav1d_cross --cross-file "${CMAKE_BINARY_DIR}/dav1d-apple-arm64.ini")
+endif()
 set(_meson "${VOVE_HEIC_PYTHON}" -B "${CMAKE_BINARY_DIR}/dav1d-meson-driver.py")
 execute_process(COMMAND ${_meson} --version RESULT_VARIABLE _meson_result
   OUTPUT_VARIABLE _meson_version OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -85,6 +90,10 @@ set(_smoke_cmake_args
   "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF"
   "-DCMAKE_FIND_USE_SYSTEM_PACKAGE_REGISTRY=OFF")
 
+if(APPLE AND CMAKE_OSX_ARCHITECTURES)
+  list(APPEND _common_cmake_args "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
+  list(APPEND _smoke_cmake_args "-DCMAKE_OSX_ARCHITECTURES=${CMAKE_OSX_ARCHITECTURES}")
+endif()
 if(CMAKE_TOOLCHAIN_FILE)
   list(APPEND _common_cmake_args "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
   list(APPEND _smoke_cmake_args "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}")
@@ -149,7 +158,7 @@ ExternalProject_Add(vove_dav1d
   SOURCE_DIR "${CMAKE_BINARY_DIR}/source/dav1d"
   BINARY_DIR "${CMAKE_BINARY_DIR}/build/dav1d"
   CONFIGURE_COMMAND ${_meson} setup --reconfigure <BINARY_DIR> <SOURCE_DIR>
-    --native-file "${CMAKE_BINARY_DIR}/dav1d-native.ini"
+    --native-file "${CMAKE_BINARY_DIR}/dav1d-native.ini" ${_dav1d_cross}
     --prefix "${_dav1d_install_prefix}" --libdir lib --backend=ninja
     --wrap-mode=nodownload --buildtype=release --default-library=static
     -Db_lto=false -Db_ndebug=true -Dbitdepths=8,16 -Denable_asm=true
@@ -297,7 +306,7 @@ ExternalProject_Add(vove_heic_decode_smoke
   USES_TERMINAL_BUILD TRUE
   USES_TERMINAL_TEST TRUE)
 
-add_custom_target(vove-heic-decode-verify ALL
+add_custom_target(vove-heic-decode-audit
   COMMAND "${CMAKE_COMMAND}"
     "-DDE265_CACHE=${CMAKE_BINARY_DIR}/build/libde265/CMakeCache.txt"
     "-DHEIF_CACHE=${CMAKE_BINARY_DIR}/build/libheif/CMakeCache.txt"
@@ -308,5 +317,8 @@ add_custom_target(vove-heic-decode-verify ALL
     "-DARCHIVE_DIR=${VOVE_HEIC_ARCHIVE_DIR}"
     "-DMAX_INSTALLED_MIB=${VOVE_HEIC_MAX_INSTALLED_MIB}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/verify-contour.cmake"
-  DEPENDS vove_heic_decode_smoke
+  DEPENDS vove_heic_decode_finalize
   VERBATIM)
+
+add_custom_target(vove-heic-decode-verify ALL
+  DEPENDS vove-heic-decode-audit vove_heic_decode_smoke)

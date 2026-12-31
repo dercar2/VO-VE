@@ -206,6 +206,19 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 - License: LGPL-2.1-or-later for the selected reader, with retained SPDX notices and license texts
   in [`third_party/kimageformats-xcf`](third_party/kimageformats-xcf).
 
+## DjVuLibre 3.5.30
+
+- Upstream: <https://djvu.sourceforge.net/>. Archive: `djvulibre-3.5.30.tar.gz`,
+  SHA-256 `ee5e457d4cfebe566f94b99e5e3d3cc7f5c79ddb741c2ac2ba2e456f00329644`.
+- GPL-2.0-or-later: [COPYING](third_party/djvulibre/COPYING) and
+  [COPYRIGHT](third_party/djvulibre/COPYRIGHT). The tagged sources include those
+  files and the required unmodified files from the upstream `libdjvu/` directory.
+- [Build recipe](cmake/djvulibre/CMakeLists.txt): link only into the document
+  worker. Generate two adaptations in the build tree: decode the selected page
+  synchronously and use the existing MuPDF libjpeg memory interface with direct
+  RGB conversion. The converter is in [jpeg_memory.inc](cmake/djvulibre/jpeg_memory.inc).
+  There is no system DjVu dependency, external viewer or additional image codec DLL.
+
 ## MuPDF 1.28.0
 
 - Purpose: render PDF and PDF-compatible AI pages inside the lazy document worker.

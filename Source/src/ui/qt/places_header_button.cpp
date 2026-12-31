@@ -55,7 +55,7 @@ void PlacesHeaderButton::paintEvent(QPaintEvent *) {
                                     : hover ? qreal(elapsed - fade_ms) / hover_return_ms : 0.0;
         const auto blend = [amount](int base, int tint) { return qRound(base + (tint - base) * amount); };
         return QColor(blend(ink.red(), accent.red()), blend(ink.green(), accent.green()),
-                      blend(ink.blue(), accent.blue()));
+                      blend(ink.blue(), accent.blue()), blend(ink.alpha(), accent.alpha()));
     };
     const auto ink = ink_for(0xFF7F00);
 

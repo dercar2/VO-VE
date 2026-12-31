@@ -164,8 +164,13 @@ void GifAnimationClient::launch() {
     pending_.reset();
     retiring_ = false;
     runningGeneration_ = generation_;
+    if (request.size > kMaximumSourceBytes) {
+        complete(false, QStringLiteral("GIF exceeds the %1 MiB animation limit")
+                            .arg(kMaximumSourceBytes / (1024 * 1024)));
+        return;
+    }
     if (request.path.isEmpty() || request.path.contains(QChar::Null) || request.size == 0 ||
-        request.size > kMaximumSourceBytes || request.revision.isEmpty() ||
+        request.revision.isEmpty() ||
         request.revision.size() > 4096 || request.revision.contains(QChar::Null)) {
         complete(false, QStringLiteral("GIF source identity is invalid"));
         return;
