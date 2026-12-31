@@ -6,15 +6,15 @@
 
 **VO-VE** - ультралёгкий и быстрый просмотрщик с чистым и понятным интерфейсом. Концепция стоит на двух принципах: только просмотр и просмотр всего (View Only - View Everything). Нет и не будет редактирования графики, тегов и других мусорных функций.
 
-**[Скачать VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Текущая версия: **[VO-VE 1.2.2](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2)**.
+**[Скачать VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Текущая версия: **[VO-VE 1.2.3](https://github.com/dercar2/VO-VE/releases/tag/v1.2.3)**.
 
-- [Установщик Windows x64](https://github.com/dercar2/VO-VE/releases/download/v1.2.2/VO-VE-1.2.2-windows-x64-setup.exe)
-- [Linux amd64: пакет DEB](https://github.com/dercar2/VO-VE/releases/download/v1.2.2/vo-ve_1.2.2_amd64.deb)
-- [Контрольные суммы SHA-256](https://github.com/dercar2/VO-VE/releases/download/v1.2.2/SHA256SUMS.txt)
+- [Установщик Windows x64](https://github.com/dercar2/VO-VE/releases/download/v1.2.3/VO-VE-1.2.3-windows-x64-setup.exe)
+- [Linux amd64: пакет DEB](https://github.com/dercar2/VO-VE/releases/download/v1.2.3/vo-ve_1.2.3_amd64.deb)
+- [Контрольные суммы SHA-256](https://github.com/dercar2/VO-VE/releases/download/v1.2.3/SHA256SUMS.txt)
 - Сайт: [vo-ve.ru](https://vo-ve.ru)
 - Сообщить о проблеме: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
-**[VO-VE для macOS 15+ · Альфа 2](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.2)** · [Apple Silicon (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.2/VO-VE-1.2.2-macOS-Alpha-2-Apple-Silicon.dmg) · [Intel (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.2/VO-VE-1.2.2-macOS-Alpha-2-Intel.dmg)
+**[VO-VE для macOS 15+ · Альфа 3](https://github.com/dercar2/VO-VE/releases/tag/v1.2.3-macos-alpha.3)** · [Apple Silicon (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.3-macos-alpha.3/VO-VE-1.2.3-macOS-Alpha-3-Apple-Silicon.dmg) · [Intel (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.3-macos-alpha.3/VO-VE-1.2.3-macOS-Alpha-3-Intel.dmg) · [Инструкция](https://github.com/dercar2/VO-VE/releases/download/v1.2.3-macos-alpha.3/INSTALL-macOS.md)
 
 Проверяли только на виртуальной машине с Intel. Запуск на Apple Silicon и работу с NAS ещё не проверяли. Используйте локальные копии файлов. Обе сборки без нотариализации Apple и не прошли проверку Gatekeeper. macOS может заблокировать запуск.
 
@@ -34,10 +34,10 @@
 4. Мгновенный локальный фильтр по имени в открытом каталоге по мере ввода.
 5. Глобальный поиск по имени через бесподобный Everything в Windows, plocate в Linux или Spotlight в macOS.
 6. До четырёх макетов на значке папки и в окне просмотра. Если в самой папке превью нет, VO-VE заглянет ещё на два уровня вглубь.
-7. Страницы PDF, анимированные GIF и масштабирование колёсиком мыши.
+7. Страницы PDF и DjVu, анимированные GIF и масштабирование колёсиком мыши.
 8. Добавили кнопку «Новое окно» справа от адресной строки. Она открывает текущую папку в отдельном окне.
 
-**В версии 1.2.2** мы основательно поработали над ошибками в файловых операциях: при удалении папок, восстановлении из Корзины и продолжении прерванного переноса. Например, пустое хранилище Корзины VO-VE внутри папки больше не мешает её удалить или перенести.
+**В версии 1.2.3** добавили просмотр DjVu. Чтобы показать обложку или нужную страницу на сетевом диске, VO-VE не загружает всю книгу.
 
 <details>
 <summary>Поддерживаемые Форматы</summary>
@@ -49,6 +49,7 @@
 | HEIF/HEIC, AVIF | Основное изображение, ориентация, прозрачность и цветовой профиль |
 | JPEG XL | Первое совмещённое SDR-изображение и ICC-профиль |
 | PDF | Миниатюры, большое превью, число страниц и листание |
+| DJVU, DJV | Отдельные страницы и книги в одном файле. Без внешних компонентов и слоёв JPEG 2000 |
 | PDF-совместимый AI | Просмотр через PDF-контур MuPDF |
 | PS, EPS, классический AI | Полный рендер через Ghostscript; для некоторых бинарных EPS доступно встроенное TIFF-превью без Ghostscript |
 | CDR | Лучшее встроенное превью без запуска CorelDRAW и без полного векторного рендера |
@@ -75,7 +76,7 @@ VO-VE не заменяет Photoshop, CorelDRAW, InDesign, Affinity, GIMP ил�
 <details>
 <summary>Исходники и компоненты</summary>
 
-- [Исходники 1.2.2](https://github.com/dercar2/VO-VE/tree/v1.2.2/Source)
+- [Исходники 1.2.3](https://github.com/dercar2/VO-VE/tree/v1.2.3/Source)
 - [Лицензии и уведомления](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
 - [Исходники зависимостей](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip) (для сборки, не нужны при обычной установке)
 - [Исходники и лицензия Zstd 1.5.7](https://github.com/dercar2/VO-VE/releases/download/v1.1.3/zstd-1.5.7.tar.gz)
@@ -83,6 +84,7 @@ VO-VE не заменяет Photoshop, CorelDRAW, InDesign, Affinity, GIMP ил�
 
 - **Qt 6 Widgets** - интерфейс;
 - **MuPDF** - PDF и PDF-совместимые AI;
+- **DjVuLibre** - просмотр DjVu;
 - **Little CMS** - преобразование ICC-профилей;
 - **SQLite и QOI** - индекс и данные постоянного кэша;
 - **resvg** - SVG и SVGZ;
@@ -117,4 +119,4 @@ VO-VE распространяется по лицензии **GPL-3.0-or-later*
 
 Сторонние компоненты сохраняют собственные лицензии и уведомления.
 В частности, PDF-worker включает MuPDF под AGPL-3.0-or-later; условия этой части не заменяются одной только GPL проекта. Полные тексты и уведомления доступны во вложении `VO-VE-0.2.13-notices.zip` и должны сопровождать бинарники при дальнейшем распространении.
-Для альфы macOS используйте папку `Licenses` на образе DMG и исходники зависимостей по ссылке на [странице выпуска для Mac](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.2).
+Для альфы macOS используйте папку `Licenses` на образе DMG и исходники зависимостей по ссылке на [странице выпуска для Mac](https://github.com/dercar2/VO-VE/releases/tag/v1.2.3-macos-alpha.3).

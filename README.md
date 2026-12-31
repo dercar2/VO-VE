@@ -6,15 +6,15 @@
 
 **VO-VE** is an ultra-lightweight, fast viewer with a clean, straightforward interface. The concept rests on two principles: view only and view everything (View Only - View Everything). No graphics editing, tags or other junk features, now or ever.
 
-**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Current version: **[VO-VE 1.2.2](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2)**.
+**[Download VO-VE](https://github.com/dercar2/VO-VE/releases/latest)** · Current version: **[VO-VE 1.2.3](https://github.com/dercar2/VO-VE/releases/tag/v1.2.3)**.
 
-- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.2.2/VO-VE-1.2.2-windows-x64-setup.exe)
-- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.2.2/vo-ve_1.2.2_amd64.deb)
-- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.2.2/SHA256SUMS.txt)
+- [Windows x64 installer](https://github.com/dercar2/VO-VE/releases/download/v1.2.3/VO-VE-1.2.3-windows-x64-setup.exe)
+- [Linux amd64: DEB package](https://github.com/dercar2/VO-VE/releases/download/v1.2.3/vo-ve_1.2.3_amd64.deb)
+- [SHA-256 checksums](https://github.com/dercar2/VO-VE/releases/download/v1.2.3/SHA256SUMS.txt)
 - Website: [vo-ve.ru](https://vo-ve.ru)
 - Report a problem: [GitHub Issues](https://github.com/dercar2/VO-VE/issues)
 
-**[VO-VE for macOS 15+ · Alpha 2](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.2)** · [Apple Silicon (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.2/VO-VE-1.2.2-macOS-Alpha-2-Apple-Silicon.dmg) · [Intel (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.2-macos-alpha.2/VO-VE-1.2.2-macOS-Alpha-2-Intel.dmg)
+**[VO-VE for macOS 15+ · Alpha 3](https://github.com/dercar2/VO-VE/releases/tag/v1.2.3-macos-alpha.3)** · [Apple Silicon (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.3-macos-alpha.3/VO-VE-1.2.3-macOS-Alpha-3-Apple-Silicon.dmg) · [Intel (DMG)](https://github.com/dercar2/VO-VE/releases/download/v1.2.3-macos-alpha.3/VO-VE-1.2.3-macOS-Alpha-3-Intel.dmg) · [Installation guide](https://github.com/dercar2/VO-VE/releases/download/v1.2.3-macos-alpha.3/INSTALL-macOS.md)
 
 Tested on an Intel VM only. Apple Silicon and NAS access are untested. Use local copies of your files. Neither build is notarized by Apple, and both failed Gatekeeper assessment. macOS may block launch.
 
@@ -34,10 +34,10 @@ An ordinary file manager shows names and standard low-resolution icons. A graphi
 4. Instant local filtering by name in the current directory as you type.
 5. Global filename search through the incomparable Everything on Windows, plocate on Linux or Spotlight on macOS.
 6. Up to four designs on the folder icon and in the preview pane. If there are no previews in the folder itself, VO-VE looks up to two levels deeper.
-7. Flip through PDF pages, play animated GIFs and zoom with the mouse wheel.
+7. Flip through PDF and DjVu pages, play animated GIFs and zoom with the mouse wheel.
 8. We added a **New Window** button to the right of the address bar. It opens the current folder in a separate window.
 
-**In version 1.2.2**, we fixed a range of issues with deleting folders, restoring items from Trash and resuming interrupted moves. For example, an empty VO-VE Trash folder inside another folder no longer prevents you from moving or deleting the parent folder.
+**In version 1.2.3**, we added DjVu support. VO-VE can show a cover or jump to a page on a network drive without loading the entire book.
 
 <details>
 <summary>Supported Formats</summary>
@@ -49,6 +49,7 @@ An ordinary file manager shows names and standard low-resolution icons. A graphi
 | HEIF/HEIC, AVIF | Primary image, orientation, transparency and colour profile |
 | JPEG XL | First composited SDR image and ICC profile |
 | PDF | Thumbnails, large preview, page count and page navigation |
+| DJVU, DJV | Single pages and bundled books. No external components or JPEG 2000 layers |
 | PDF-compatible AI | Viewing through the MuPDF PDF pipeline |
 | PS, EPS, classic AI | Full rendering with Ghostscript; supported binary EPS files can also show an embedded TIFF preview without it |
 | CDR | Best embedded preview without launching CorelDRAW or full vector rendering |
@@ -75,7 +76,7 @@ VO-VE does not replace Photoshop, CorelDRAW, InDesign, Affinity, GIMP or CAD. It
 <details>
 <summary>Source code and components</summary>
 
-- [Source code 1.2.2](https://github.com/dercar2/VO-VE/tree/v1.2.2/Source)
+- [Source code 1.2.3](https://github.com/dercar2/VO-VE/tree/v1.2.3/Source)
 - [Licences and notices](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-notices.zip)
 - [Dependency sources](https://github.com/dercar2/VO-VE/releases/download/v0.2.16/VO-VE-0.2.13-dependency-sources.zip) (for building, not needed for a normal installation)
 - [Zstd 1.5.7 source and license](https://github.com/dercar2/VO-VE/releases/download/v1.1.3/zstd-1.5.7.tar.gz)
@@ -83,6 +84,7 @@ VO-VE does not replace Photoshop, CorelDRAW, InDesign, Affinity, GIMP or CAD. It
 
 - **Qt 6 Widgets** - interface;
 - **MuPDF** - PDF and PDF-compatible AI;
+- **DjVuLibre** - DjVu viewing;
 - **Little CMS** - ICC profile conversion;
 - **SQLite and QOI** - persistent cache index and data;
 - **resvg** - SVG and SVGZ;
@@ -117,4 +119,4 @@ VO-VE is distributed under **GPL-3.0-or-later**. You may use, study, copy, modif
 
 Third-party components retain their own licences and notices.
 In particular, the PDF worker includes MuPDF under AGPL-3.0-or-later; the terms for this part are not replaced by the project's GPL alone. Full texts and notices are available in `VO-VE-0.2.13-notices.zip` and must accompany the binaries when redistributed.
-For the macOS alpha, use the `Licenses` folder on the DMG and the dependency sources linked from the [Mac release](https://github.com/dercar2/VO-VE/releases/tag/v1.2.2-macos-alpha.2).
+For the macOS alpha, use the `Licenses` folder on the DMG and the dependency sources linked from the [Mac release](https://github.com/dercar2/VO-VE/releases/tag/v1.2.3-macos-alpha.3).
